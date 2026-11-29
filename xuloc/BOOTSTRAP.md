@@ -232,7 +232,10 @@ on the resulting `unknown` type stay unchecked. Simple structs are modeled:
 field types, constructors with named or positional fields, and member reads; a
 struct whose fields store it back without an indirection is `E0113`.
 Enums are modeled with payload constructors and `match` arms
-(variant, literal, type, binder, wildcard, and guard patterns); a generic enum
+(variant, literal, type, binder, wildcard, and guard patterns); a match's first
+arm fixes its type, a later `unit` arm is ignored, two value arms must unify
+(`E0211`), and `unit` is bottom-like as a value (it satisfies any expected
+type). A generic enum
 instantiation keeps its payload types through construction and binding.
 Template
 strings check their interpolated expressions, an untyped object literal gets

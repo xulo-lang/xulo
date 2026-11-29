@@ -49,10 +49,16 @@ values, and is left to a future standard-library `std/ui` module.
 - A generic function used as a value now carries its first type parameter's
   type (`T`), so a concrete `fn(…)` binding, argument, or return position is
   `E0201`/`E0202`/`E0003` exactly as in stage 0 instead of staying `unknown`.
+- Stage 1's checker now models `unit` as a bottom-like "no value": it can
+  stand in any value position (`let n: number = print(1)` is accepted), while a
+  real value cannot satisfy a `unit` expectation. A `match`'s first arm fixes
+  its type, a later `unit` arm is ignored, and two value arms must unify
+  (`E0211`), so a tail `match` is now checked against the return type too.
+  `reject/return_tail_match_mismatch.xulo` and
+  `reject/unit_return_tail_match.xulo` pin the diagnostics.
 - Stage 1's checker now checks a function/method body's tail expression
   against the declared return type (`E0003`). A statement-ending body (`unit`
-  tail), `main`, and an unmodeled tail stay lenient; a tail `match` is still
-  checked in statement position, so its arms may mix types (known gap).
+  tail), `main`, and an unmodeled tail stay lenient.
   `reject/return_tail_mismatch.xulo` and
   `reject/method_return_tail_mismatch.xulo` pin the diagnostics.
 - Stage 1's checker now models a function's value form: a function with a

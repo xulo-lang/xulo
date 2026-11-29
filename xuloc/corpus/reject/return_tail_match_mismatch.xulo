@@ -1,0 +1,10 @@
+fn label(): number {
+    match 1 {
+        1 => "one"
+        _ => "many"
+    }
+}
+
+fn main() {
+    print(label())
+}

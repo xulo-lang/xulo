@@ -632,13 +632,9 @@ pub fn check_statement(ck: mut Checker, stmt: Node, value_used: bool): string {
             return "unit"
         }
         let expr = stmt.children[0]
-        if !value_used and expr.kind == "Match" {
-            // A statement-position `match` may mix arm types (one arm
-            // prints, another yields a value); only a value-position
-            // match needs a common type.
-            ck_expr::check_match_arms(ck, expr, false)
-            return "unit"
-        }
+        // A `match` always unifies its arms; `unit` arms (a print, a
+        // statement-like block) are ignored by `unify`, so a statement and a
+        // value arm coexist exactly as in stage 0.
         return ck_expr::check_expr(ck, expr)
     }
     if stmt.kind == "Lock" {

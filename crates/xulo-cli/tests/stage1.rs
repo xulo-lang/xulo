@@ -351,6 +351,8 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
             "xuloc/corpus/reject/method_return_tail_mismatch.xulo",
             false,
         ),
+        ("xuloc/corpus/reject/return_tail_match_mismatch.xulo", false),
+        ("xuloc/corpus/reject/unit_return_tail_match.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);

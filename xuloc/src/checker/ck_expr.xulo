@@ -1796,7 +1796,12 @@ pub fn check_match_arms(ck: mut Checker, node: Node, unify_arms: bool): string {
             result = arm_ty
             first = false
         } else if unify_arms {
-            result = ck_types::unify(ck, node, result, arm_ty)
+            // The first arm fixes the match's type. A `unit` first arm means
+            // "no value" and later value arms do not change it; a later
+            // `unit` arm is ignored. Two value arms must unify.
+            if result != "unit" and arm_ty != "unit" {
+                result = ck_types::unify(ck, node, result, arm_ty)
+            }
         }
         i = i + 1
     }

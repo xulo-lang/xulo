@@ -1,0 +1,10 @@
+fn run(): unit {
+    match 1 {
+        1 => 1
+        _ => print(2)
+    }
+}
+
+fn main() {
+    run()
+}

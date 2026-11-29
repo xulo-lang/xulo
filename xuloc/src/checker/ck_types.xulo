@@ -1031,6 +1031,11 @@ pub fn assignable(ck: Checker, expected: string, actual: string): bool {
         // An unmodeled expression is not evidence of a type error.
         return true
     }
+    if actual == "unit" {
+        // `unit` is a bottom-like "no value": it can stand in any value
+        // position, as in stage 0 (`let n: number = print(1)` is accepted).
+        return true
+    }
     if is_number(ck, expected) and is_number(ck, actual) {
         return true
     }
@@ -1146,6 +1151,14 @@ pub fn unify(ck: mut Checker, node: Node, left: string, right: string): string {
         return right
     }
     if right == "unknown" {
+        return left
+    }
+    // `unit` means "no value" (a statement-like branch, arm, element, or
+    // field); it does not constrain the other side, matching stage 0.
+    if left == "unit" {
+        return right
+    }
+    if right == "unit" {
         return left
     }
     if assignable(ck, left, right) {
