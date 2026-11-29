@@ -316,6 +316,7 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/const_arg_omitted.xulo", false),
         ("xuloc/corpus/reject/const_arg_kind.xulo", false),
         ("xuloc/corpus/reject/method_type_args.xulo", false),
+        ("xuloc/corpus/reject/trait_extra_method.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);

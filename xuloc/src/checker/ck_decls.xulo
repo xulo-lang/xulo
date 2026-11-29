@@ -1256,6 +1256,30 @@ pub fn resolve_trait_impls(ck: mut Checker) {
             if !found_trait {
                 // The trait is declared elsewhere; its method set is unknown.
                 ck.complete = false
+            } else {
+                // Every method the impl defines must be one the trait
+                // declares (E0804). Extra methods cannot be dispatched
+                // through the trait.
+                let mut m = 0
+                while m < ck.methods.len and ck.error == "" {
+                    let msig = ck.methods[m]
+                    if msig.module_id == ck.trait_impls[i].module_id
+                        and msig.trait_name == trait_name
+                        and msig.owner == owner
+                    {
+                        let qualified = trait_name + "::" + msig.name
+                        if find_function_in(ck, msig.module_id, qualified) < 0 {
+                            ck_diag::fail(ck,
+                                msig.decl,
+                                "E0804",
+                                "`impl " + trait_name + " for " + type_name
+                                    + "` defines `" + msig.name + "`, which `"
+                                    + trait_name + "` does not declare",
+                            )
+                        }
+                    }
+                    m = m + 1
+                }
             }
         }
         i = i + 1

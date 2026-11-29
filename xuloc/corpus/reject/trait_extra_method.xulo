@@ -1,0 +1,21 @@
+trait Area {
+    fn area(self): number
+}
+
+struct Sq {
+    side: number
+}
+
+impl Area for Sq {
+    fn area(self): number {
+        self.side
+    }
+
+    fn perimeter(self): number {
+        self.side * 4
+    }
+}
+
+fn main() {
+    print(Area::area(Sq(side: 2)))
+}

@@ -47,10 +47,12 @@ values, and is left to a future standard-library `std/ui` module.
   `xuloc/corpus/accept/generic_bounds.xulo` and
   `reject/generic_bound_mismatch.xulo` pin the behavior.
 - Stage 1's checker now validates trait implementation conformance: every
-  `impl Trait for Type` must provide all of the trait's methods (`E0802`), and
-  each method's arity, parameter types, and return type must match the
-  declaration (`E0803`). `reject/trait_signature_mismatch.xulo` and
-  `reject/trait_missing_method.xulo` pin the diagnostics.
+  `impl Trait for Type` must provide all of the trait's methods (`E0802`), it
+  may not define a method the trait does not declare (`E0804`), and each
+  method's arity, parameter types, and return type must match the declaration
+  (`E0803`). `reject/trait_signature_mismatch.xulo`,
+  `reject/trait_missing_method.xulo`, and `reject/trait_extra_method.xulo`
+  pin the diagnostics.
 - Stage 1's checker now registers `impl Trait for Type` methods on `Type`
   (matching the backend's dispatch), so their bodies are checked with `self`
   bound to the implementing type and `recv.method()` resolves alongside
