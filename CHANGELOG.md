@@ -46,6 +46,13 @@ values, and is left to a future standard-library `std/ui` module.
   trait). Imported/opaque traits stay lenient.
   `xuloc/corpus/accept/generic_bounds.xulo` and
   `reject/generic_bound_mismatch.xulo` pin the behavior.
+- Stage 1's checker now checks a type application's arity: `List<T>`,
+  `Map<K, V>`, `Set<T>`, `Array<T, N>`, the prelude `Result<T, E>`, and user
+  structs/enums/aliases must write exactly their declared number of generic
+  arguments (`E0230`); a type parameter takes none. A user `enum Result<…>`
+  keeps its own declared arity. `reject/type_arity_builtin.xulo`,
+  `reject/type_arity_struct.xulo`, and `reject/type_param_args.xulo` pin the
+  diagnostics.
 - Stage 1's checker now rejects a duplicate type name: `struct`, `enum`,
   `type`, and `trait` share one namespace per module, so a repeated name is
   `E0003` (`type X is already defined`); different modules may reuse a name.

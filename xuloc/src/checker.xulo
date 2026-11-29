@@ -45,6 +45,7 @@
 // modeled, `extern "C"` declarations bind their `as` alias with `Ptr` as an
 // opaque address, generic type/const parameters are `unknown` in a body but a
 // call infers them from its arguments (so `first([1, 2])` yields `number`),
+// and a type application must write exactly its declared arity (`E0230`),
 // generic enum instantiations (`Option<int>`) carry their payload types
 // through constructors and `match`, a generic struct instantiation
 // (`Palette<int>`) substitutes field types and keeps its methods reachable,
@@ -191,6 +192,10 @@ pub struct EnumSig {
     pub name: string,
     pub module_id: string,
     pub is_pub: bool,
+    /// The prelude `Result` added by `add_builtin_types`, as opposed to a
+    /// user's `enum Result`. Only the builtin is parameterized at use sites
+    /// (`Result<T, E>`) without declaring generic parameters.
+    pub is_builtin: bool,
     pub is_generic: bool,
     pub generic_params: List<string>,
     pub variant_nodes: List<Node>,
@@ -211,6 +216,9 @@ pub struct AliasSig {
     pub module_id: string,
     pub is_pub: bool,
     pub is_generic: bool,
+    /// Declared type parameters, so a use (`Pair<A, B>`) can be checked for
+    /// arity even though a generic alias's target stays unexpanded.
+    pub generic_params: List<string>,
     pub type_node: Node,
     pub target: string,
 }

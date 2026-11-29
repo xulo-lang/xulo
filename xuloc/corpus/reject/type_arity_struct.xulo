@@ -1,0 +1,9 @@
+struct Pair<A, B> {
+    left: A,
+    right: B
+}
+
+fn main() {
+    let p: Pair<number> = Pair(left: 1, right: 2)
+    print(p.left)
+}

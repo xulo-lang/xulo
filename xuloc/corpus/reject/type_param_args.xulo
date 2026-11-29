@@ -1,0 +1,7 @@
+fn get<U>(x: U<int>): number {
+    1
+}
+
+fn main() {
+    print(1)
+}

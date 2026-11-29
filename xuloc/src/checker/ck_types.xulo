@@ -288,6 +288,39 @@ pub fn apply_subst(template: string, params: List<string>, values: List<string>)
     return out
 }
 
+/// The number of arguments written in a type's `<…>` list. Counting the raw
+/// nodes avoids resolving an argument whose only problem is the arity.
+fn type_arg_count(node: Node): number {
+    let mut count = 0
+    for child in node.children {
+        if child.kind == "TypeArgs" {
+            count = count + child.children.len
+        }
+    }
+    return count
+}
+
+/// A type application must write exactly the declared number of generic
+/// arguments (`List<T>`, `Map<K, V>`, `Palette<T>`, and so on) — `E0230`.
+fn check_type_arity(ck: mut Checker, node: Node, name: string,
+                    expected: number): bool {
+    let found = type_arg_count(node)
+    if found == expected {
+        return true
+    }
+    let mut plural = "s"
+    if expected == 1 {
+        plural = ""
+    }
+    ck_diag::fail(ck,
+        node,
+        "E0230",
+        "`" + name + "` expects " + str(expected) + " generic argument" + plural
+            + ", found " + str(found),
+    )
+    return false
+}
+
 pub fn type_of(ck: mut Checker, node: Node): string {
     if ck.error != "" {
         return "unknown"
@@ -394,32 +427,49 @@ pub fn type_of(ck: mut Checker, node: Node): string {
     }
     if is_generic_name(ck, name) {
         // A type parameter has no concrete definition; its operations are
-        // checked as far as `unknown` allows.
+        // checked as far as `unknown` allows. It is a proper type, so it
+        // cannot take type arguments itself.
+        if type_arg_count(node) > 0 {
+            ck_diag::fail(ck,
+                node,
+                "E0230",
+                "`" + name + "` is a type parameter, so it takes no type arguments",
+            )
+        }
         return "unknown"
     }
     if name == "Ptr" {
         // An opaque FFI address. Equality and optional narrowing are the
         // only operations the checker models.
+        if !check_type_arity(ck, node, name, 0) {
+            return "unknown"
+        }
         return "Ptr"
     }
     if name == "Map" or name == "Set" {
+        let mut expected = 1
+        if name == "Map" {
+            expected = 2
+        }
+        if !check_type_arity(ck, node, name, expected) {
+            return "unknown"
+        }
         let args = type_arguments(ck, node)
         if name == "Map" {
-            if args.len < 2 {
-                ck.complete = false
-                ck_diag::fail(ck, node, "E0101", "`Map` needs key and value type arguments")
-                return "unknown"
-            }
             return "Map<" + args[0] + "," + args[1] + ">"
-        }
-        if args.len < 1 {
-            ck.complete = false
-            ck_diag::fail(ck, node, "E0101", "`Set` needs an element type argument")
-            return "unknown"
         }
         return "Set<" + args[0] + ">"
     }
     if name == "List" or name == "Array" {
+        let mut expected = 1
+        if name == "Array" {
+            // `Array<T, N>`: the element type is modeled; the length is a
+            // value the checker does not carry.
+            expected = 2
+        }
+        if !check_type_arity(ck, node, name, expected) {
+            return "unknown"
+        }
         let mut i = 0
         while i < node.children.len {
             let child = node.children[i]
@@ -429,30 +479,28 @@ pub fn type_of(ck: mut Checker, node: Node): string {
             }
             i = i + 1
         }
-        ck.complete = false
-        ck_diag::fail(ck, node, "E0101", "`" + name + "` needs a type argument")
         return "unknown"
     }
     if name == "Result" {
-        let args = type_arguments(ck, node)
-        if args.len >= 2 {
+        // The prelude `Result` is generic only at use sites; a user's
+        // `enum Result<…>` falls through to the normal enum branch below.
+        let result_index = ck_decls::resolve_enum(ck, ck.current_module, name, 0)
+        if result_index < 0 or ck.enums[result_index].is_builtin {
+            if !check_type_arity(ck, node, name, 2) {
+                return "unknown"
+            }
+            let args = type_arguments(ck, node)
             return "Result<" + args[0] + "," + args[1] + ">"
         }
-        if args.len == 1 {
-            return "Result<" + args[0] + ",unknown>"
-        }
-        return "Result"
     }
     let struct_index = ck_decls::resolve_struct(ck, ck.current_module, name, 0)
     if struct_index >= 0 {
         let params = ck.structs[struct_index].generic_params
+        if !check_type_arity(ck, node, name, params.len) {
+            return "unknown"
+        }
         if params.len > 0 {
             let args = type_arguments(ck, node)
-            if args.len < params.len {
-                // `Palette` without arguments is partially modeled.
-                ck.complete = false
-                return ck_decls::struct_canonical(ck, struct_index)
-            }
             let mut text = ck_decls::struct_canonical(ck, struct_index) + "<"
             let mut i = 0
             while i < params.len {
@@ -469,13 +517,11 @@ pub fn type_of(ck: mut Checker, node: Node): string {
     let enum_index = ck_decls::resolve_enum(ck, ck.current_module, name, 0)
     if enum_index >= 0 {
         let params = ck.enums[enum_index].generic_params
-        if ck.enums[enum_index].is_generic and params.len > 0 {
+        if !check_type_arity(ck, node, name, params.len) {
+            return "unknown"
+        }
+        if params.len > 0 {
             let args = type_arguments(ck, node)
-            if args.len < params.len {
-                // `Option` without arguments is a partially modeled type.
-                ck.complete = false
-                return "unknown"
-            }
             let mut text = ck_decls::enum_canonical(ck, enum_index) + "<"
             let mut i = 0
             while i < params.len {
@@ -491,6 +537,10 @@ pub fn type_of(ck: mut Checker, node: Node): string {
     }
     let alias_index = ck_decls::resolve_alias(ck, ck.current_module, name, 0)
     if alias_index >= 0 {
+        let expected = ck.aliases[alias_index].generic_params.len
+        if !check_type_arity(ck, node, name, expected) {
+            return "unknown"
+        }
         return expand_alias(ck, alias_index, 0)
     }
     if ck_module::is_foreign_type(ck, ck.current_module, name) {

@@ -250,6 +250,9 @@ task type, `spawn`/`lock`/`shared` are modeled, `extern "C"` declarations
 bind their `as` alias and an optional `Ptr?` argument may be omitted, generic
 type/const parameters are `unknown` in a body, while a generic call infers its
 arguments from the actual parameters (and leaves unresolved ones `unknown`),
+a type application must write exactly the declared number of generic
+arguments (`E0230`; a type parameter takes none, and the prelude `Result`
+takes two),
 a generic enum instantiation (`Option<int>`) substitutes its payload types in
 constructors and `match` bindings, a generic struct instantiation
 (`Palette<int>`) substitutes its field types and finds its inherent methods,
