@@ -46,6 +46,12 @@ values, and is left to a future standard-library `std/ui` module.
   trait). Imported/opaque traits stay lenient.
   `xuloc/corpus/accept/generic_bounds.xulo` and
   `reject/generic_bound_mismatch.xulo` pin the behavior.
+- Stage 1's checker now checks an `Array<T, N>` literal's length in a `let`
+  annotation: a literal `N` must match the written elements (`E0815`), and an
+  `N` that is a const parameter cannot be checked statically (`E0818`). A
+  non-literal initializer keeps the partial model.
+  `reject/array_literal_length.xulo` and
+  `reject/array_literal_const_length.xulo` pin the diagnostics.
 - Stage 1's checker now rejects a struct whose field stores it back inline
   (`struct A { a: A }`, a mutual pair, a tuple element, or a union member) as
   `E0113` (`type A has a cyclic field definition`). `T?`, `List`/`Map`/`Set`/

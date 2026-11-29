@@ -1,0 +1,8 @@
+fn size<const N: int>(): number {
+    let a: Array<int, N> = [1, 2]
+    a.len
+}
+
+fn main() {
+    print(size<3>())
+}

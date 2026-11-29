@@ -255,11 +255,17 @@ pub fn check_let(ck: mut Checker, item: Node) {
     let mut ty = ""
     let mut initializer = item
     let mut found = false
+    let mut array_node = item
+    let mut is_array = false
     for child in item.children {
         if child.kind == "Mut" or child.kind == "Pub" or child.kind == "Async" {
             // Mutability is tracked when the checker grows assignment rules.
         } else if ck_types::is_type_node(ck, child) {
             ty = ck_types::type_of(ck, child)
+            if child.kind == "TypeName" and child.value == "Array" {
+                array_node = child
+                is_array = true
+            }
         } else {
             initializer = child
             found = true
@@ -285,6 +291,40 @@ pub fn check_let(ck: mut Checker, item: Node) {
         }
     }
     let actual = ck_expr::check_expr(ck, initializer)
+    if ck.error == "" and is_array and initializer.kind == "List" {
+        // `let a: Array<T, N> = [ … ]`: a literal length is checked against a
+        // literal `N` (E0815); a const parameter is not known statically
+        // (E0818). A non-literal initializer keeps the partial model.
+        let mut len_node = item
+        let mut have_len = false
+        for part in array_node.children {
+            if part.kind == "TypeArgs" and part.children.len >= 2 {
+                len_node = part.children[1]
+                have_len = true
+            }
+        }
+        if have_len {
+            let expected = ck_types::index_text(ck, len_node.value)
+            if len_node.kind != "LiteralType" or expected < 0 {
+                ck_diag::fail(ck,
+                    initializer,
+                    "E0818",
+                    "an array literal's length cannot be checked statically",
+                )
+            } else if initializer.children.len != expected {
+                let mut plural = "s"
+                if expected == 1 {
+                    plural = ""
+                }
+                ck_diag::fail(ck,
+                    initializer,
+                    "E0815",
+                    "an `Array` literal needs " + str(expected) + " element" + plural
+                        + ", found " + str(initializer.children.len),
+                )
+            }
+        }
+    }
     if ty == "" {
         ty = actual
     } else if !ck_types::assignable(ck, ty, actual) {

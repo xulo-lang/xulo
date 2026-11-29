@@ -325,6 +325,8 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/type_param_args.xulo", false),
         ("xuloc/corpus/reject/impl_unused_const_param.xulo", false),
         ("xuloc/corpus/reject/cyclic_field.xulo", false),
+        ("xuloc/corpus/reject/array_literal_length.xulo", false),
+        ("xuloc/corpus/reject/array_literal_const_length.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);

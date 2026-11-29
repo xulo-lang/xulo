@@ -37,8 +37,9 @@
 // call's minimum arity, `Result`/`Error` are prelude types with the payload
 // types of `Result<T, E>` carried through `?`, constructors, and `match`,
 // `Map<K, V>`, `Set<T>`, and `Array<T, N>` carry their element types through
-// literals,
-// constructors, members, iteration, and spread, function types `fn(A)->R` and
+// literals, constructors, members, iteration, and spread (a `let`-annotated
+// array literal checks its length against a literal `N`: `E0815`/`E0818`),
+// function types `fn(A)->R` and
 // closures (block and arrow bodies, captured locals) are checked, union types
 // `A|B` and `is` narrowing are modeled, a heterogeneous literal is
 // `List<unknown>`, an external `use path::*` keeps bare names opaque,
