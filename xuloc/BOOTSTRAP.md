@@ -235,7 +235,9 @@ Enums are modeled with payload constructors and `match` arms
 instantiation keeps its payload types through construction and binding.
 Template
 strings check their interpolated expressions, an untyped object literal gets
-an anonymous shape so its member reads are checked, tuples carry a `(T1,T2)`
+an anonymous shape so its member reads are checked (`let { … }` destructuring
+accepts an object literal, a struct, or a map, and rejects a repeated field,
+`E0003`), tuples carry a `(T1,T2)`
 type through literals, annotations, positional reads/writes, and destructuring
 (a `let (a, b)` pattern must match the tuple's arity, `E0219`),
 `type` aliases expand on demand, inherent `impl Type` methods bind `self` and

@@ -468,11 +468,39 @@ pub fn bind_destructure(ck: mut Checker, pattern: Node, actual: string) {
     if pattern.value == "object" {
         let anon = ck_types::find_anon(ck, actual)
         let struct_index = ck_decls::find_struct_by_type(ck, actual)
+        let is_map_actual = ck_types::is_map(ck, actual)
+        if actual != "unknown" and anon < 0 and struct_index < 0 and !is_map_actual {
+            // Only an object literal, a struct, or a map exposes named fields
+            // (E0003).
+            ck_diag::fail(ck,
+                pattern,
+                "E0003",
+                "cannot destructure as an object (expected an object, found `"
+                    + actual + "`)",
+            )
+        }
+        let mut seen: List<string> = []
         for binding in pattern.children {
             if binding.kind != "NamePattern" or binding.value == "_" {
                 continue
             }
             let name = binding.value
+            let mut duplicate = false
+            let mut s = 0
+            while s < seen.len {
+                if seen[s] == name {
+                    duplicate = true
+                }
+                s = s + 1
+            }
+            if duplicate {
+                ck_diag::fail(ck,
+                    pattern,
+                    "E0003",
+                    "duplicate field name `" + name + "` in object destructuring",
+                )
+            }
+            seen.push(name)
             let mut ty = "unknown"
             if anon >= 0 {
                 let mut f = ck.anon_objects[anon].fields.len
@@ -487,6 +515,8 @@ pub fn bind_destructure(ck: mut Checker, pattern: Node, actual: string) {
                 if f >= 0 {
                     ty = ck.structs[struct_index].fields[f].ty
                 }
+            } else if is_map_actual {
+                ty = ck_types::map_value(ck, actual)
             } else {
                 ck.complete = false
             }

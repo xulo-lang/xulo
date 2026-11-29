@@ -336,6 +336,14 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/print_nested_struct.xulo", false),
         ("xuloc/corpus/reject/destructure_arity.xulo", false),
         ("xuloc/corpus/reject/destructure_not_tuple.xulo", false),
+        (
+            "xuloc/corpus/reject/destructure_object_non_object.xulo",
+            false,
+        ),
+        (
+            "xuloc/corpus/reject/destructure_object_duplicate.xulo",
+            false,
+        ),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);

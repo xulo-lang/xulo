@@ -31,7 +31,8 @@
 // Template
 // strings check their interpolated expressions, and an untyped object literal
 // gets an anonymous shape so its member reads and object destructuring are
-// checked. Tuple types, literals, positional reads, writes, and destructuring
+// checked (object destructuring accepts an object literal, a struct, or a map,
+// and rejects a repeated field, `E0003`). Tuple types, literals, positional reads, writes, and destructuring
 // are modeled as `(T1,T2)` strings (a tuple `let` pattern must match the
 // arity, `E0219`), `type` aliases expand on demand, and an
 // inherent `impl Type` exposes methods with `self`, default parameters relax a
