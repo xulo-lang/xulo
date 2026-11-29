@@ -49,12 +49,17 @@ values, and is left to a future standard-library `std/ui` module.
 - A generic function used as a value now carries its first type parameter's
   type (`T`), so a concrete `fn(…)` binding, argument, or return position is
   `E0201`/`E0202`/`E0003` exactly as in stage 0 instead of staying `unknown`.
-- Stage 1's checker now honors the receiver form: a `self` method cannot assign
-  to `self` or `self.field` (`E0401`), while `mut self` can. Calling a
-  `mut self` method through an immutable binding, and a trait declaring `self`
-  while its impl uses `mut self`, stay legal as in stage 0.
-  `reject/self_mutation_without_mut.xulo` pins the diagnostic. Local/parameter
-  mutability is not modeled yet.
+- Stage 1's checker now tracks local mutability (`E0401`): a `let` binding needs
+  `mut` to be assigned (including `s.x`/`xs[...]`), a parameter needs a `mut`
+  marker (`x: mut T`), a closure parameter is immutable unless written `mut`,
+  and a `for` loop variable is implicitly mutable. A `self` method cannot
+  assign to `self`, while `mut self` can; a trait may declare `self` where the
+  impl writes `mut self`. Method parameter mutability and a prefix
+  `fn f(mut x: T)` stay outside the pass.
+  `reject/self_mutation_without_mut.xulo`, `reject/let_immutable_assign.xulo`,
+  `reject/param_immutable_assign.xulo`,
+  `reject/field_immutable_assign.xulo`, and
+  `reject/closure_param_immutable.xulo` pin the diagnostics.
 - Stage 1's checker now checks a macro definition's shape (`E1010`): a
   `#[macro]`/`#[macro_attr]`/`#[macro_derive]` implementation takes exactly one
   plain parameter (no default) and declares no generic parameters or bounds.

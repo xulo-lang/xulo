@@ -919,7 +919,11 @@ pub fn check_closure(ck: mut Checker, node: Node): string {
     let mut index = 0
     for child in node.children {
         if child.kind == "Param" {
-            ck_diag::bind(ck, child.value, params[index])
+            if ck_stmt::param_is_mut(node, child.value) {
+                ck_diag::bind_mut(ck, child.value, params[index])
+            } else {
+                ck_diag::bind(ck, child.value, params[index])
+            }
             index = index + 1
         }
     }

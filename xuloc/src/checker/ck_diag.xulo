@@ -39,11 +39,36 @@ pub fn scope_active(ck: Checker, scope: number): bool {
 }
 
 pub fn bind(ck: mut Checker, name: string, ty: string) {
+    bind_with_mut(ck, name, ty, false)
+}
+
+pub fn bind_mut(ck: mut Checker, name: string, ty: string) {
+    bind_with_mut(ck, name, ty, true)
+}
+
+fn bind_with_mut(ck: mut Checker, name: string, ty: string, is_mut: bool) {
     if name == "" or name == "_" {
         return
     }
     let scope = ck.scopes[ck.active_scopes - 1]
-    ck.bindings.push(Binding(name: name, ty: ty, scope: scope))
+    ck.bindings.push(Binding(name: name, ty: ty, scope: scope, is_mut: is_mut))
+}
+
+/// `-1` when no active binding has the name, `0` for an immutable binding,
+/// `1` for a mutable one.
+pub fn binding_mutability(ck: Checker, name: string): number {
+    let mut i = ck.bindings.len
+    while i > 0 {
+        i = i - 1
+        let binding = ck.bindings[i]
+        if binding.name == name and scope_active(ck, binding.scope) {
+            if binding.is_mut {
+                return 1
+            }
+            return 0
+        }
+    }
+    return -1
 }
 
 pub fn lookup(ck: Checker, name: string): string {

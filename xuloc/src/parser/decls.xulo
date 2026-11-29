@@ -365,11 +365,23 @@ pub fn dc_closure_parameters(p: mut Parser): List<Node> {
     let mut out: List<Node> = []
     while p.error == "" and !tokens::tk_at(p, ")") and !tokens::tk_at_kind(p, "eof") {
         let start = tokens::tk_current(p)
+        let mut_prefix = tokens::tk_at(p, "mut")
+        let prefix_token = tokens::tk_current(p)
         if tokens::tk_at(p, "mut") or tokens::tk_at(p, "shared") {
             tokens::tk_advance(p)
         }
         let name = tokens::tk_ident_name(p)
         let mut param = node("Param", name, start.start, start.end, start.line, start.column)
+        if mut_prefix {
+            add(param, node(
+                "Mut",
+                "mut",
+                prefix_token.start,
+                prefix_token.end,
+                prefix_token.line,
+                prefix_token.column,
+            ))
+        }
         if tokens::tk_at(p, ":") {
             tokens::tk_advance(p)
             add(param, types::ty_type_expr(p))
@@ -402,6 +414,10 @@ pub fn dc_parameter(p: mut Parser): Node {
         return n
     }
     if tokens::tk_at(p, "mut") or tokens::tk_at(p, "shared") {
+        if tokens::tk_at(p, "mut") {
+            let marker = tokens::tk_current(p)
+            add(n, node("Mut", "mut", marker.start, marker.end, marker.line, marker.column))
+        }
         tokens::tk_advance(p)
     }
     add(n, types::ty_type_expr(p))

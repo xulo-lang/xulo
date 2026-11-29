@@ -369,6 +369,10 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/macro_two_params.xulo", false),
         ("xuloc/corpus/reject/macro_generic.xulo", false),
         ("xuloc/corpus/reject/self_mutation_without_mut.xulo", false),
+        ("xuloc/corpus/reject/let_immutable_assign.xulo", false),
+        ("xuloc/corpus/reject/param_immutable_assign.xulo", false),
+        ("xuloc/corpus/reject/field_immutable_assign.xulo", false),
+        ("xuloc/corpus/reject/closure_param_immutable.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);

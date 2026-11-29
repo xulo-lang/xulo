@@ -120,7 +120,11 @@ pub fn check_function(ck: mut Checker, item: Node) {
     let mut p = 0
     while p < sig.params.len {
         let name = param_name(ck, item, p)
-        ck_diag::bind(ck, name, sig.params[p])
+        if param_is_mut(item, name) {
+            ck_diag::bind_mut(ck, name, sig.params[p])
+        } else {
+            ck_diag::bind(ck, name, sig.params[p])
+        }
         p = p + 1
     }
     let mut body = item
@@ -187,7 +191,12 @@ pub fn check_method(ck: mut Checker, item: Node, owner: string) {
     ck_diag::bind(ck, "self", sig.owner)
     let mut p = 0
     while p < sig.param_names.len and p < sig.params.len {
-        ck_diag::bind(ck, sig.param_names[p], sig.params[p])
+        let name = sig.param_names[p]
+        if param_is_mut(item, name) {
+            ck_diag::bind_mut(ck, name, sig.params[p])
+        } else {
+            ck_diag::bind(ck, name, sig.params[p])
+        }
         p = p + 1
     }
     let mut c = 0
@@ -221,6 +230,20 @@ pub fn check_method(ck: mut Checker, item: Node, owner: string) {
     }
     ck_diag::leave_scope(ck)
     ck.self_mut = saved_self_mut
+}
+
+/// Whether the named `Param` carries a `mut` marker (`x: mut T`).
+pub fn param_is_mut(item: Node, name: string): bool {
+    for child in item.children {
+        if child.kind == "Param" and child.value == name {
+            for part in child.children {
+                if part.kind == "Mut" {
+                    return true
+                }
+            }
+        }
+    }
+    return false
 }
 
 // The parser stores parameter names on the direct `Param` children.
@@ -294,9 +317,12 @@ pub fn check_let(ck: mut Checker, item: Node) {
     let mut found = false
     let mut array_node = item
     let mut is_array = false
+    let mut decl_mut = false
     for child in item.children {
-        if child.kind == "Mut" or child.kind == "Pub" or child.kind == "Async" {
-            // Mutability is tracked when the checker grows assignment rules.
+        if child.kind == "Mut" {
+            decl_mut = true
+        } else if child.kind == "Pub" or child.kind == "Async" {
+            // Visibility and async are not binding properties.
         } else if ck_types::is_type_node(ck, child) {
             ty = ck_types::type_of(ck, child)
             if child.kind == "TypeName" and child.value == "Array" {
@@ -314,7 +340,7 @@ pub fn check_let(ck: mut Checker, item: Node) {
     }
     if ty != "" and ck_types::is_map(ck, ty) and initializer.kind == "Map" {
         check_map_against(ck, initializer, ty)
-        ck_diag::bind(ck, item.value, ty)
+        bind_let(ck, item.value, ty, decl_mut)
         return
     }
     if ty != "" and initializer.kind == "Map" {
@@ -322,7 +348,7 @@ pub fn check_let(ck: mut Checker, item: Node) {
         if struct_index >= 0 {
             check_struct_object(ck, initializer, struct_index)
             if ck.error == "" {
-                ck_diag::bind(ck, item.value, ty)
+                bind_let(ck, item.value, ty, decl_mut)
             }
             return
         }
@@ -371,7 +397,16 @@ pub fn check_let(ck: mut Checker, item: Node) {
             "expected `" + ty + "`, found `" + actual + "`",
         )
     }
-    ck_diag::bind(ck, item.value, ty)
+    bind_let(ck, item.value, ty, decl_mut)
+}
+
+/// Bind a `let` target with its declared mutability.
+fn bind_let(ck: mut Checker, name: string, ty: string, is_mut: bool) {
+    if is_mut {
+        ck_diag::bind_mut(ck, name, ty)
+    } else {
+        ck_diag::bind(ck, name, ty)
+    }
 }
 
 /// Check a `{ k: v }` initializer against an expected `Map<K, V>`.
@@ -722,9 +757,20 @@ pub fn check_assign(ck: mut Checker, stmt: Node) {
         ck_diag::fail(ck, stmt, "E0003", "an assignment needs two operands")
         return
     }
-    // A plain `self` method cannot mutate its receiver (E0401); `mut self`
-    // can.
-    if place_root(stmt.children[0]) == "self" and !ck.self_mut {
+    // A binding must be declared `mut` to be assigned (E0401). A loop
+    // variable is implicitly mutable and a `mut self` receiver is mutable.
+    let root = place_root(stmt.children[0])
+    let mut mutability = -1
+    if root == "self" {
+        if ck.self_mut {
+            mutability = 1
+        } else {
+            mutability = 0
+        }
+    } else if root != "" {
+        mutability = ck_diag::binding_mutability(ck, root)
+    }
+    if mutability == 0 {
         ck_diag::fail(ck,
             stmt.children[0],
             "E0401",
@@ -815,7 +861,7 @@ pub fn check_for(ck: mut Checker, stmt: Node) {
     if iterable == "unknown" {
         ck.complete = false
         ck_diag::enter_scope(ck)
-        ck_diag::bind(ck, stmt.value, "unknown")
+        ck_diag::bind_mut(ck, stmt.value, "unknown")
         if stmt.children.len > 1 {
             check_block(ck, stmt.children[1], false)
         }
@@ -834,13 +880,13 @@ pub fn check_for(ck: mut Checker, stmt: Node) {
     }
     ck_diag::enter_scope(ck)
     if ck_types::is_range(ck, iterable) {
-        ck_diag::bind(ck, stmt.value, "number")
+        ck_diag::bind_mut(ck, stmt.value, "number")
     } else if ck_types::is_map(ck, iterable) {
-        ck_diag::bind(ck, stmt.value, ck_types::map_key(ck, iterable))
+        ck_diag::bind_mut(ck, stmt.value, ck_types::map_key(ck, iterable))
     } else if ck_types::is_set(ck, iterable) {
-        ck_diag::bind(ck, stmt.value, ck_types::set_element(ck, iterable))
+        ck_diag::bind_mut(ck, stmt.value, ck_types::set_element(ck, iterable))
     } else {
-        ck_diag::bind(ck, stmt.value, ck_types::list_element(ck, iterable))
+        ck_diag::bind_mut(ck, stmt.value, ck_types::list_element(ck, iterable))
     }
     if stmt.children.len > 1 {
         check_block(ck, stmt.children[1], false)
