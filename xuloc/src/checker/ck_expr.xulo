@@ -52,10 +52,11 @@ pub fn check_expr(ck: mut Checker, node: Node): string {
                     return "unknown"
                 }
                 if sig.type_params.len > 0 {
-                    // A generic function used as a value has its signature's
-                    // type parameter (`T`), which is not callable; stage 1
-                    // maps that parameter to `unknown` (E0204 on a call).
-                    return "unknown"
+                    // A generic function used as a value has its first type
+                    // parameter's type (`T`), which is neither callable
+                    // (E0204) nor assignable to a concrete `fn(...)` type
+                    // (E0201/E0202), matching stage 0's diagnostic.
+                    return sig.type_params[0]
                 }
                 return ck_types::make_fn_type(ck, sig.params, sig.ret)
             }

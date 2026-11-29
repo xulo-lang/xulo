@@ -2,7 +2,8 @@
 //
 // The checker works on the generic AST and covers the front-end subset stage 1
 // needs for Gate 3: functions, parameters, primitive types, `List<T>`, `T?`,
-// `let`/`const`, assignment, `return`, `if`/`else`, `while`, `for`, calls,
+// `let`/`const`, assignment, `return` (a body's tail expression is its return
+// value), `if`/`else`, `while`, `for`, calls,
 // arithmetic/comparison/logical operators, indexing, and the `print`/`str`/
 // `assert`/`panic` intrinsics.
 //

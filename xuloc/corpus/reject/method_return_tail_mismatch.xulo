@@ -1,0 +1,13 @@
+struct S {
+    x: number
+}
+
+impl S {
+    fn label(self): string {
+        1
+    }
+}
+
+fn main() {
+    print(S(x: 1).label())
+}

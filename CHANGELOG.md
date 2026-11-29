@@ -46,6 +46,15 @@ values, and is left to a future standard-library `std/ui` module.
   trait). Imported/opaque traits stay lenient.
   `xuloc/corpus/accept/generic_bounds.xulo` and
   `reject/generic_bound_mismatch.xulo` pin the behavior.
+- A generic function used as a value now carries its first type parameter's
+  type (`T`), so a concrete `fn(…)` binding, argument, or return position is
+  `E0201`/`E0202`/`E0003` exactly as in stage 0 instead of staying `unknown`.
+- Stage 1's checker now checks a function/method body's tail expression
+  against the declared return type (`E0003`). A statement-ending body (`unit`
+  tail), `main`, and an unmodeled tail stay lenient; a tail `match` is still
+  checked in statement position, so its arms may mix types (known gap).
+  `reject/return_tail_mismatch.xulo` and
+  `reject/method_return_tail_mismatch.xulo` pin the diagnostics.
 - Stage 1's checker now models a function's value form: a function with a
   `const` parameter has none (`E0216`), and a generic function's value carries
   its type parameter, so a call through it is `E0204` (`not a function`).

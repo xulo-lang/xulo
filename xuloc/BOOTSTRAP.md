@@ -215,8 +215,9 @@ that ratchet.
 The parser is deliberately syntactic. `xuloc check` adds the first semantic
 pass: function signatures are collected before bodies, local bindings are
 scoped, calls are checked for arity and argument types, `if`/`while` conditions
-must be `bool`, `for` iterables must be `List`, returns must match the declared
-return type, and operators check their operand types. The fixed corpus in
+must be `bool`, `for` iterables must be `List`, returns (including a body's
+tail expression) must match the declared return type, and operators check
+their operand types. The fixed corpus in
 `xuloc/corpus/` is the Gate 3 evidence; `crates/xulo-cli/tests/stage1.rs`
 requires stage 1 and stage 0 to agree on accept/reject for every file.
 

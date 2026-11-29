@@ -1,0 +1,7 @@
+fn label(): number {
+    "not a number"
+}
+
+fn main() {
+    print(label())
+}

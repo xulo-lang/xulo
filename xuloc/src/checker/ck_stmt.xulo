@@ -132,7 +132,21 @@ pub fn check_function(ck: mut Checker, item: Node) {
     if !found {
         ck_diag::fail(ck, item, "E0003", "a function needs a body")
     } else {
-        check_block(ck, body, false)
+        let body_ty = check_block(ck, body, false)
+        // A tail expression is the return value. `main` may ignore it and an
+        // unmodeled type stays lenient; a `unit` tail (a statement-ending
+        // body) is not checked, matching stage 0 (E0003).
+        if ck.error == "" and item.value != "main" and sig.ret != "unknown"
+            and body_ty != "unknown" and body_ty != "unit"
+            and !ck_types::assignable(ck, sig.ret, body_ty)
+        {
+            ck_diag::fail(ck,
+                body,
+                "E0003",
+                "return type mismatch: expected `" + sig.ret + "`, found `"
+                    + body_ty + "`",
+            )
+        }
     }
     ck_diag::leave_scope(ck)
 }
@@ -181,7 +195,18 @@ pub fn check_method(ck: mut Checker, item: Node, owner: string) {
     if !found {
         ck_diag::fail(ck, item, "E0003", "a method needs a body")
     } else {
-        check_block(ck, body, false)
+        let body_ty = check_block(ck, body, false)
+        if ck.error == "" and sig.ret != "unknown"
+            and body_ty != "unknown" and body_ty != "unit"
+            and !ck_types::assignable(ck, sig.ret, body_ty)
+        {
+            ck_diag::fail(ck,
+                body,
+                "E0003",
+                "return type mismatch: expected `" + sig.ret + "`, found `"
+                    + body_ty + "`",
+            )
+        }
     }
     ck_diag::leave_scope(ck)
 }
