@@ -1,0 +1,8 @@
+#[test]
+fn checks(x: number) {
+    print(x)
+}
+
+fn main() {
+    print(1)
+}

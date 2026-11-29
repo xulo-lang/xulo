@@ -795,6 +795,62 @@ fn reject_derive_target(ck: mut Checker, item: Node, label: string) {
     let _ = reject_attr_names(ck, item, label, names)
 }
 
+/// A `#[test]` must form a test declaration: no parameters, return type,
+/// generics, or `pub`, and only the documented options (`E0110`).
+fn test_shape_fail(ck: mut Checker, node: Node) {
+    ck_diag::fail(ck,
+        node,
+        "E0110",
+        "attribute `test` has an invalid shape: a test takes no parameters, return type, generics, or `pub`, and only the documented options",
+    )
+}
+
+fn check_test_attribute(ck: mut Checker, item: Node) {
+    for child in item.children {
+        if child.kind == "Attribute" and child.value == "test" {
+            if ck_util::has_child_kind(item, "Pub")
+                or ck_util::has_child_kind(item, "GenericParams")
+            {
+                test_shape_fail(ck, child)
+                return
+            }
+            for part in item.children {
+                if part.kind == "Param" {
+                    test_shape_fail(ck, child)
+                    return
+                }
+                if ck_types::is_type_node(ck, part) {
+                    // A return type annotation.
+                    test_shape_fail(ck, child)
+                    return
+                }
+            }
+            let mut expectations = 0
+            let mut timeouts = 0
+            let mut skips = 0
+            let mut total = 0
+            for arg in child.children {
+                if arg.kind == "AttributeArg" {
+                    total = total + 1
+                    if arg.value == "should_fail" or arg.value == "should_panic" {
+                        expectations = expectations + 1
+                    } else if arg.value == "timeout" {
+                        timeouts = timeouts + 1
+                    } else if arg.value == "skip" {
+                        skips = skips + 1
+                    } else {
+                        test_shape_fail(ck, child)
+                        return
+                    }
+                }
+            }
+            if expectations > 1 or timeouts > 1 or (skips > 0 and total > 1) {
+                test_shape_fail(ck, child)
+            }
+        }
+    }
+}
+
 /// Reject every built-in attribute on a non-function declaration.
 fn reject_non_fn_attrs(ck: mut Checker, item: Node, label: string) {
     let names: List<string> = ["derive", "macro", "macro_attr", "macro_derive", "test"]
@@ -1246,6 +1302,16 @@ fn type_mentions_name(node: Node, name: string): bool {
 pub fn add_impl(ck: mut Checker, item: Node, module_id: string) {
     reject_non_fn_attrs(ck, item, "an impl")
     note_generic_params(ck, item)
+    // A `#[test]` on a method does not form a test declaration (E0110).
+    for child in item.children {
+        if child.kind == "Fn" {
+            for attr in child.children {
+                if attr.kind == "Attribute" and attr.value == "test" {
+                    test_shape_fail(ck, attr)
+                }
+            }
+        }
+    }
     let impl_params = generic_param_names(item)
     let mut type_names: List<string> = []
     for child in item.children {
@@ -1834,6 +1900,10 @@ pub fn add_function(ck: mut Checker, item: Node, module_id: string) {
         return
     }
     reject_derive_target(ck, item, "a function")
+    if ck.error != "" {
+        return
+    }
+    check_test_attribute(ck, item)
     if ck.error != "" {
         return
     }

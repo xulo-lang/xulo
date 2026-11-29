@@ -1,0 +1,8 @@
+#[test(nope)]
+fn checks() {
+    print(1)
+}
+
+fn main() {
+    print(1)
+}

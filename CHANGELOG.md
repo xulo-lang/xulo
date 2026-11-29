@@ -49,6 +49,12 @@ values, and is left to a future standard-library `std/ui` module.
 - A generic function used as a value now carries its first type parameter's
   type (`T`), so a concrete `fn(…)` binding, argument, or return position is
   `E0201`/`E0202`/`E0003` exactly as in stage 0 instead of staying `unknown`.
+- Stage 1's checker now checks a `#[test]`'s shape (`E0110`): a test takes
+  no parameters, return type, generics, or `pub`; a method cannot be a test;
+  and only `should_fail`, `should_panic`, `skip`, and `timeout` are accepted as
+  options (at most one expectation and one timeout, `skip` alone).
+  `reject/test_with_parameter.xulo` and `reject/test_bad_option.xulo` pin the
+  diagnostics. A `timeout` value is not inspected (the parser drops it).
 - Stage 1's checker now checks `#[derive(…)]`: a second `#[derive(Debug)]`
   on one type is `E0805`, deriving on a function/impl/trait/type alias/const is
   `E0109`, and deriving on a generic struct/enum is `E0112`. The function-only
