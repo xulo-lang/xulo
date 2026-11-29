@@ -72,7 +72,9 @@
 // accepted with dispatch left opaque, a repeated
 // `struct`/`enum`/`type`/`trait` name in one module is `E0003` (as are a
 // duplicate struct field, enum member, function, `const`, or free-function
-// parameter), macro definition
+// parameter), a `#[derive(…)]` on a function/impl/trait/alias/const is
+// `E0109`, a second `#[derive(Debug)]` is `E0805`, and deriving on a generic
+// type is `E0112`, macro definition
 // bodies are skipped and
 // a macro invocation is `unknown` (a declared macro also makes unresolved
 // names opaque), names imported from an external module are opaque, a named

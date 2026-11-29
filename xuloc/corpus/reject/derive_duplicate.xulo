@@ -1,0 +1,9 @@
+#[derive(Debug)]
+#[derive(Debug)]
+struct S {
+    x: number
+}
+
+fn main() {
+    print(S(x: 1))
+}

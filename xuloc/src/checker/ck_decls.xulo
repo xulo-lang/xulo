@@ -764,6 +764,58 @@ pub fn add_builtin_types(ck: mut Checker) {
     }
 }
 
+/// Reject `#[derive(…)]` on a declaration that cannot carry it (`E0109`).
+fn reject_derive_target(ck: mut Checker, item: Node, label: string) {
+    for child in item.children {
+        if child.kind == "Attribute" and child.value == "derive" {
+            ck_diag::fail(ck,
+                child,
+                "E0109",
+                "attribute `derive` is not valid on " + label,
+            )
+            return
+        }
+    }
+}
+
+/// Validate `#[derive(…)]` on a struct/enum: a generic type cannot derive
+/// (`E0112`), and a second `#[derive(Debug)]` repeats the impl (`E0805`).
+fn check_type_derives(ck: mut Checker, item: Node, is_generic: bool) {
+    let mut debug_attrs = 0
+    for child in item.children {
+        if child.kind == "Attribute" and child.value == "derive" {
+            if is_generic {
+                for arg in child.children {
+                    if arg.kind == "AttributeArg" {
+                        ck_diag::fail(ck,
+                            arg,
+                            "E0112",
+                            "cannot derive `" + arg.value + "` for a generic type",
+                        )
+                    }
+                }
+            }
+            let mut has_debug = false
+            for arg in child.children {
+                if arg.kind == "AttributeArg" and arg.value == "Debug" {
+                    has_debug = true
+                }
+            }
+            if has_debug {
+                debug_attrs = debug_attrs + 1
+                if debug_attrs > 1 {
+                    ck_diag::fail(ck,
+                        child,
+                        "E0805",
+                        "`Debug` is already implemented for `" + item.value
+                            + "` (method `debug`)",
+                    )
+                }
+            }
+        }
+    }
+}
+
 /// Whether a declaration carries `#[derive(Name)]`.
 fn derives(item: Node, name: string): bool {
     for child in item.children {
@@ -782,6 +834,7 @@ pub fn add_struct(ck: mut Checker, item: Node, module_id: string) {
     if find_struct_in(ck, module_id, item.value) >= 0 {
         return
     }
+    check_type_derives(ck, item, ck_util::has_child_kind(item, "GenericParams"))
     note_generic_params(ck, item)
     let mut generic_params: List<string> = []
     for child in item.children {
@@ -945,6 +998,7 @@ pub fn add_enum(ck: mut Checker, item: Node, module_id: string) {
     if find_enum_in(ck, module_id, item.value) >= 0 {
         return
     }
+    check_type_derives(ck, item, ck_util::has_child_kind(item, "GenericParams"))
     note_generic_params(ck, item)
     let mut generic_params: List<string> = []
     for child in item.children {
@@ -1002,6 +1056,7 @@ pub fn add_alias(ck: mut Checker, item: Node, module_id: string) {
     if find_alias_in(ck, module_id, item.value) >= 0 {
         return
     }
+    reject_derive_target(ck, item, "a type alias")
     note_generic_params(ck, item)
     let mut type_node = item
     for child in item.children {
@@ -1078,6 +1133,7 @@ pub fn generic_bounds(item: Node): List<TypeBound> {
 /// pass, so a generic trait keeps the analysis partial.
 pub fn add_trait(ck: mut Checker, item: Node, module_id: string) {
     note_generic_params(ck, item)
+    reject_derive_target(ck, item, "a trait")
     if ck_util::has_child_kind(item, "GenericParams") {
         // A trait is a fixed contract: it may not declare parameters (E0810).
         ck_diag::fail(ck, item, "E0810", "a trait may not declare generic parameters")
@@ -1156,6 +1212,7 @@ fn type_mentions_name(node: Node, name: string): bool {
 }
 
 pub fn add_impl(ck: mut Checker, item: Node, module_id: string) {
+    reject_derive_target(ck, item, "an impl")
     note_generic_params(ck, item)
     let impl_params = generic_param_names(item)
     let mut type_names: List<string> = []
@@ -1744,6 +1801,10 @@ pub fn add_function(ck: mut Checker, item: Node, module_id: string) {
     if ck.error != "" {
         return
     }
+    reject_derive_target(ck, item, "a function")
+    if ck.error != "" {
+        return
+    }
     if find_function_in(ck, module_id, item.value) >= 0 {
         ck_diag::fail(ck,
             item,
@@ -1899,6 +1960,10 @@ pub fn resolve_function_signatures(ck: mut Checker) {
 }
 
 pub fn add_const_sig(ck: mut Checker, item: Node, module_id: string) {
+    if ck.error != "" {
+        return
+    }
+    reject_derive_target(ck, item, "a const binding")
     if ck.error != "" {
         return
     }

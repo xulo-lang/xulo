@@ -1,0 +1,8 @@
+#[derive(Debug)]
+fn value(): number {
+    1
+}
+
+fn main() {
+    print(value())
+}

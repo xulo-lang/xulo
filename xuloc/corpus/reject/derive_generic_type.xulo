@@ -1,0 +1,8 @@
+#[derive(Debug)]
+struct Box<T> {
+    value: T
+}
+
+fn main() {
+    print(1)
+}
