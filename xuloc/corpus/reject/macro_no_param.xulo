@@ -1,0 +1,8 @@
+#[macro]
+fn answer(): Result<number, Error> {
+    Result::Ok(1)
+}
+
+fn main() {
+    print(1)
+}

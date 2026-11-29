@@ -291,7 +291,8 @@ function/impl/trait/alias/const is `E0109`, a second `#[derive(Debug)]` is
 `E0805`, deriving on a generic type is `E0112`, and
 `#[macro]`/`#[macro_attr]`/`#[macro_derive]`/`#[test]` are function-only
 (`E0109` elsewhere) and a `#[test]` must be a plain no-argument, no-return,
-non-`pub` function with documented options (`E0110`); a macro definition body is skipped and a macro
+non-`pub` function with documented options (`E0110`); a macro implementation
+takes one plain parameter and no generics (`E1010`); a macro definition body is skipped and a macro
 invocation is `unknown` (with a declared macro, unresolved names stay opaque),
 a name bound by an external `use` path stays opaque and a named function used
 as a value carries its signature (a generic one's value is not callable,

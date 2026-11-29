@@ -49,6 +49,13 @@ values, and is left to a future standard-library `std/ui` module.
 - A generic function used as a value now carries its first type parameter's
   type (`T`), so a concrete `fn(…)` binding, argument, or return position is
   `E0201`/`E0202`/`E0003` exactly as in stage 0 instead of staying `unknown`.
+- Stage 1's checker now checks a macro definition's shape (`E1010`): a
+  `#[macro]`/`#[macro_attr]`/`#[macro_derive]` implementation takes exactly one
+  plain parameter (no default) and declares no generic parameters or bounds.
+  The input/output `ast::…` types are not compared (stage 1 leaves them
+  opaque), so `examples/macros/macros.xulo` stays accepted.
+  `reject/macro_no_param.xulo`, `reject/macro_two_params.xulo`, and
+  `reject/macro_generic.xulo` pin the diagnostics.
 - Stage 1's checker now checks a `#[test]`'s shape (`E0110`): a test takes
   no parameters, return type, generics, or `pub`; a method cannot be a test;
   and only `should_fail`, `should_panic`, `skip`, and `timeout` are accepted as

@@ -631,11 +631,47 @@ pub fn is_macro_decl(ck: Checker, item: Node): bool {
     return false
 }
 
+/// `#[macro]`/`#[macro_attr]`/`#[macro_derive]` define a compile-time macro:
+/// exactly one plain parameter and no generic parameters (`E1010`).
+fn check_macro_shape(ck: mut Checker, item: Node) {
+    if ck_util::has_child_kind(item, "GenericParams") {
+        ck_diag::fail(ck,
+            item,
+            "E1010",
+            "invalid macro definition: a macro implementation must not declare generic parameters or bounds",
+        )
+        return
+    }
+    let mut params = 0
+    let mut defaults = 0
+    for child in item.children {
+        if child.kind == "Param" {
+            params = params + 1
+            for part in child.children {
+                if !ck_types::is_type_node(ck, part)
+                    and part.kind != "Pub" and part.kind != "Async"
+                    and part.kind != "Mut" and part.kind != "Shared"
+                {
+                    defaults = defaults + 1
+                }
+            }
+        }
+    }
+    if params != 1 or defaults > 0 {
+        ck_diag::fail(ck,
+            item,
+            "E1010",
+            "invalid macro definition: a macro implementation takes exactly one plain parameter",
+        )
+    }
+}
+
 pub fn collect_functions(ck: mut Checker, root: Node, module_id: string) {
     for item in root.children {
         if item.kind == "Fn" {
             if is_macro_decl(ck, item) {
                 ck.has_macros = true
+                check_macro_shape(ck, item)
             } else {
                 add_function(ck, item, module_id)
             }

@@ -75,7 +75,8 @@
 // parameter), a `#[derive(…)]` on a function/impl/trait/alias/const is
 // `E0109`, a second `#[derive(Debug)]` is `E0805`, deriving on a generic type
 // is `E0112`, and `#[macro]`/`#[macro_attr]`/`#[macro_derive]`/`#[test]` are
-// function-only (`E0109` elsewhere), with `#[test]` shape-checked (`E0110`),
+// function-only (`E0109` elsewhere), with `#[test]` shape-checked (`E0110`)
+// and a macro's one-plain-parameter/no-generic shape checked (`E1010`),
 // macro definition
 // bodies are skipped and
 // a macro invocation is `unknown` (a declared macro also makes unresolved
