@@ -71,7 +71,9 @@
 // bodies are skipped and
 // a macro invocation is `unknown` (a declared macro also makes unresolved
 // names opaque), names imported from an external module are opaque, a named
-// function used as a value has its `fn(...)->...` type, and ranges, optional
+// function used as a value has its `fn(...)->...` type (a generic one is not
+// callable, `E0204`; a `const` parameter means no value form, `E0216`), and
+// ranges, optional
 // chaining, `try`, and null narrowing are checked ( `str(x)` and a template's
 // `${x}` require a string form: base types, tuples, unions, and generic
 // parameters render, a local struct/enum needs `impl Display`, `E0212`;

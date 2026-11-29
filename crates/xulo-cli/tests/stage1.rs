@@ -344,6 +344,8 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
             "xuloc/corpus/reject/destructure_object_duplicate.xulo",
             false,
         ),
+        ("xuloc/corpus/reject/const_fn_as_value.xulo", false),
+        ("xuloc/corpus/reject/generic_fn_as_value.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);

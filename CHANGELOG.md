@@ -46,6 +46,12 @@ values, and is left to a future standard-library `std/ui` module.
   trait). Imported/opaque traits stay lenient.
   `xuloc/corpus/accept/generic_bounds.xulo` and
   `reject/generic_bound_mismatch.xulo` pin the behavior.
+- Stage 1's checker now models a function's value form: a function with a
+  `const` parameter has none (`E0216`), and a generic function's value carries
+  its type parameter, so a call through it is `E0204` (`not a function`).
+  Binding a plain function and calling it still works.
+  `reject/const_fn_as_value.xulo` and `reject/generic_fn_as_value.xulo` pin the
+  diagnostics.
 - Stage 1's checker now checks object destructuring: `let { … }` needs an
   object literal, a struct, or a map (`E0003` otherwise), and a repeated field
   name is `E0003` (`duplicate field name`). A map binds its value type.

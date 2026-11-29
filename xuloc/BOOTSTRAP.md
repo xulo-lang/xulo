@@ -284,7 +284,8 @@ dispatch left opaque, `struct`/`enum`/`type`/`trait` names share one namespace
 per module (a duplicate is `E0003`), a macro definition body is skipped and a macro
 invocation is `unknown` (with a declared macro, unresolved names stay opaque),
 a name bound by an external `use` path stays opaque and a named function used
-as a value carries its signature, and
+as a value carries its signature (a generic one's value is not callable,
+`E0204`, and a `const` parameter means no value form, `E0216`), and
 ranges, optional chaining, null narrowing, `try`, block
 expressions, and assignment expressions are checked; `str(x)` and a template's
 `${x}` require a string form (base types and tuples/unions/generic parameters

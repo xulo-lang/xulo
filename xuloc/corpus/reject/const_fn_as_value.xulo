@@ -1,0 +1,8 @@
+fn width<const N: int>(): number {
+    N
+}
+
+fn main() {
+    let f = width
+    print(f())
+}

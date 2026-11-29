@@ -30,6 +30,33 @@ pub fn check_expr(ck: mut Checker, node: Node): string {
             let fn_index = ck_decls::resolve_function(ck, ck.current_module, node.value, 0)
             if fn_index >= 0 {
                 let sig = ck.functions[fn_index]
+                let const_flags = declared_const_flags(sig.decl)
+                let mut needs_args = false
+                let mut c = 0
+                while c < const_flags.len {
+                    if const_flags[c] {
+                        needs_args = true
+                    }
+                    c = c + 1
+                }
+                if needs_args {
+                    // A const parameter cannot be inferred from a call
+                    // through a value, so the function has no value form
+                    // (E0216).
+                    ck_diag::fail(ck,
+                        node,
+                        "E0216",
+                        "`" + node.value
+                            + "` declares const parameters and cannot be used as a function value",
+                    )
+                    return "unknown"
+                }
+                if sig.type_params.len > 0 {
+                    // A generic function used as a value has its signature's
+                    // type parameter (`T`), which is not callable; stage 1
+                    // maps that parameter to `unknown` (E0204 on a call).
+                    return "unknown"
+                }
                 return ck_types::make_fn_type(ck, sig.params, sig.ret)
             }
             if fn_index == -2 {
