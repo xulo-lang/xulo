@@ -46,6 +46,13 @@ values, and is left to a future standard-library `std/ui` module.
   trait). Imported/opaque traits stay lenient.
   `xuloc/corpus/accept/generic_bounds.xulo` and
   `reject/generic_bound_mismatch.xulo` pin the behavior.
+- Stage 1's checker now validates the right side of `is` / `is not`: a type
+  with no runtime tag (a list/map/set/array instance, tuple, function type, or
+  generic instance) is `E0222` "is not testable", and the tested type must fit
+  the subject (`number` does not fit `string`), with stage 0's permissive
+  optional cascade (`number?` still fits `number`).
+  `reject/is_not_testable.xulo` and `reject/is_does_not_fit.xulo` pin the
+  diagnostics.
 - Stage 1's checker now checks an `Array<T, N>` literal's length in a `let`
   annotation: a literal `N` must match the written elements (`E0815`), and an
   `N` that is a const parameter cannot be checked statically (`E0818`). A

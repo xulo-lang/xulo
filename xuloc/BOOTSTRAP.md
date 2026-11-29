@@ -248,7 +248,8 @@ literal `N`, `E0815`, and leaves a const `N` unchecked but reported as
 `E0818`),
 function types `fn(…)->…` and closures bind their parameters and returned
 type, union types `A | B` accept either member and `is` / `is not` narrow the
-tested binding in `if` branches, heterogeneous literals infer `unknown`, an
+tested binding in `if` branches (a tested type must have a runtime tag and fit
+the subject, `E0222`), heterogeneous literals infer `unknown`, an
 external `use path::*` keeps bare names opaque, `await` yields its operand's
 task type, `spawn`/`lock`/`shared` are modeled, `extern "C"` declarations
 bind their `as` alias and an optional `Ptr?` argument may be omitted, generic

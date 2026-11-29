@@ -1,0 +1,6 @@
+fn main() {
+    let x: number = 1
+    if x is string {
+        print(x)
+    }
+}

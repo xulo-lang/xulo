@@ -708,6 +708,48 @@ pub fn set_element(ck: Checker, ty: string): string {
     return args[0]
 }
 
+/// Whether `ty` can appear on the right of `is` (`E0222`). Primitives, null,
+/// unions/optionals of testable types, and plain named types are testable;
+/// generic instances, lists/maps/sets/arrays, tuples, and function types are
+/// not (they have no runtime type tag).
+pub fn is_testable(ck: Checker, ty: string): bool {
+    if ty == "string" or ty == "number" or ty == "bool" or ty == "null" {
+        return true
+    }
+    if ty == "unknown" or ty == "unit" {
+        return false
+    }
+    if is_optional(ck, ty) {
+        return is_testable(ck, optional_inner(ck, ty))
+    }
+    if is_union(ck, ty) {
+        for member in union_members(ck, ty) {
+            if !is_testable(ck, member) {
+                return false
+            }
+        }
+        return true
+    }
+    if is_fn_type(ck, ty) or is_tuple_type(ck, ty) {
+        return false
+    }
+    if is_list(ck, ty) or is_map(ck, ty) or is_set(ck, ty) {
+        return false
+    }
+    // `Named<T>` is not testable; a plain name (struct, enum, imported) is.
+    return ty.split("<").len == 1
+}
+
+/// Whether the tested type fits the subject, mirroring stage 0's permissive
+/// optional cascade (`number?` fits `number`).
+pub fn is_fits(ck: Checker, subject: string, tested: string): bool {
+    let mut target = tested
+    while is_optional(ck, target) {
+        target = optional_inner(ck, target)
+    }
+    return assignable(ck, subject, target)
+}
+
 pub fn is_union(ck: Checker, ty: string): bool {
     let chars = ty.split("")
     let mut depth = 0

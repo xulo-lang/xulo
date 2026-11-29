@@ -1,0 +1,6 @@
+fn main() {
+    let xs: List<number> = [1, 2]
+    if xs is List<number> {
+        print(xs.len)
+    }
+}

@@ -41,7 +41,8 @@
 // array literal checks its length against a literal `N`: `E0815`/`E0818`),
 // function types `fn(A)->R` and
 // closures (block and arrow bodies, captured locals) are checked, union types
-// `A|B` and `is` narrowing are modeled, a heterogeneous literal is
+// `A|B` and `is` narrowing are modeled (a tested type must be testable and fit
+// the subject, `E0222`), a heterogeneous literal is
 // `List<unknown>`, an external `use path::*` keeps bare names opaque,
 // `await` yields its operand's task type, `spawn`/`lock`/`shared` are
 // modeled, `extern "C"` declarations bind their `as` alias with `Ptr` as an

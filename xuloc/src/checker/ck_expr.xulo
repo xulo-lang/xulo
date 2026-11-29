@@ -184,6 +184,22 @@ pub fn check_expr(ck: mut Checker, node: Node): string {
         }
         if left == "unknown" or right == "unknown" {
             ck.complete = false
+        } else {
+            // The tested type must have a runtime tag and fit the subject
+            // (E0222).
+            if !ck_types::is_testable(ck, right) {
+                ck_diag::fail(ck,
+                    node,
+                    "E0222",
+                    "type `" + right + "` is not testable",
+                )
+            } else if !ck_types::is_fits(ck, left, right) {
+                ck_diag::fail(ck,
+                    node,
+                    "E0222",
+                    "type `" + right + "` does not fit `" + left + "`",
+                )
+            }
         }
         return "bool"
     }
