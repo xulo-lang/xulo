@@ -436,16 +436,141 @@ pub fn check_binary(ck: mut Checker, node: Node): string {
     return "unknown"
 }
 
+/// Whether `name` was declared as a `const N: int` parameter somewhere in the
+/// program. A const argument may only be a literal or such a name.
+fn is_const_param(ck: Checker, name: string): bool {
+    let mut i = 0
+    while i < ck.const_names.len {
+        if ck.const_names[i] == name {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+/// A const generic argument: an integer literal or a const parameter name.
+fn is_const_argument(ck: Checker, node: Node): bool {
+    if node.kind == "TypeName" {
+        return is_const_param(ck, node.value)
+    }
+    if node.kind != "LiteralType" {
+        return false
+    }
+    let text = node.value
+    if text.len == 0 {
+        return false
+    }
+    let first = text.slice(0, 1)
+    if first == "\"" or first == "'" or first == "`" {
+        return false
+    }
+    // A const argument is an integer; `2.5` is not.
+    return text.split(".").len == 1
+}
+
+/// Validate a written `f<T, …>` list against the callee's declaration.
+/// `declared` names the generic parameters and `is_const` marks the const
+/// ones. Returns false after reporting the first problem.
+fn check_written_type_args(ck: mut Checker, node: Node, name: string,
+                           written: List<Node>, declared: List<string>,
+                           is_const: List<bool>): bool {
+    if declared.len == 0 {
+        ck_diag::fail(ck, node, "E0807", "`" + name + "` accepts no type arguments")
+        return false
+    }
+    if written.len != declared.len {
+        let mut plural = "s"
+        if declared.len == 1 {
+            plural = ""
+        }
+        ck_diag::fail(ck,
+            node,
+            "E0808",
+            "expected " + str(declared.len) + " generic argument" + plural
+                + ", found " + str(written.len),
+        )
+        return false
+    }
+    let mut i = 0
+    while i < written.len and ck.error == "" {
+        if is_const[i] {
+            if !is_const_argument(ck, written[i]) {
+                ck_diag::fail(ck,
+                    node,
+                    "E0813",
+                    "`" + written[i].value + "` is not a const argument",
+                )
+            }
+        } else if written[i].kind == "LiteralType" {
+            ck_diag::fail(ck,
+                node,
+                "E0813",
+                "`" + written[i].value + "` is not a type argument",
+            )
+        }
+        i = i + 1
+    }
+    return ck.error == ""
+}
+
+/// Whether a declaration has a `const` generic parameter. Such a parameter is
+/// never inferred, so the call must write its full argument list (E0816).
+fn requires_written_args(is_const: List<bool>): bool {
+    let mut i = 0
+    while i < is_const.len {
+        if is_const[i] {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn declared_generic_params(decl: Node): List<string> {
+    let mut out: List<string> = []
+    for child in decl.children {
+        if child.kind == "GenericParams" {
+            for param in child.children {
+                out.push(param.value)
+            }
+        }
+    }
+    return out
+}
+
+fn declared_const_flags(decl: Node): List<bool> {
+    let mut out: List<bool> = []
+    for child in decl.children {
+        if child.kind == "GenericParams" {
+            for param in child.children {
+                out.push(param.kind == "ConstGenericParam")
+            }
+        }
+    }
+    return out
+}
+
 pub fn check_call(ck: mut Checker, node: Node): string {
     if node.children.len == 0 {
         return "unit"
     }
     let mut callee = node.children[0]
     let mut type_args: List<string> = []
+    let mut written: List<Node> = []
+    let mut has_written = false
     if callee.kind == "TypeApply" and callee.children.len > 0 {
         // `f<T>(…)` / `Array::filled<T, N>(…)`: the callee is the first
         // child and the type arguments are a sibling.
+        has_written = true
         type_args = ck_types::type_arguments(ck, callee)
+        for child in callee.children {
+            if child.kind == "TypeArgs" {
+                for arg in child.children {
+                    written.push(arg)
+                }
+            }
+        }
         callee = callee.children[0]
     }
     if callee.kind == "Member" or callee.kind == "OptionalMember" {
@@ -488,7 +613,19 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         return "unknown"
     }
     if ck_types::is_fn_type(ck, ck_diag::lookup(ck, name)) {
+        if has_written {
+            ck_diag::fail(ck, node, "E0807", "`" + name + "` accepts no type arguments")
+            return "unknown"
+        }
         return check_fn_value_call(ck, node, name, ck_diag::lookup(ck, name), arg_types)
+    }
+    if has_written and (name == "print" or name == "println" or name == "str"
+        or name == "assert" or name == "panic" or name == "reply"
+        or name == "Set::from_list")
+    {
+        // These intrinsics declare no generic parameters.
+        ck_diag::fail(ck, node, "E0807", "`" + name + "` accepts no type arguments")
+        return "unknown"
     }
     if name == "print" or name == "println" {
         return "unit"
@@ -520,12 +657,22 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         return "unit"
     }
     if name == "Array::filled" {
-        let mut elem = "unknown"
-        if type_args.len > 0 {
-            elem = type_args[0]
-        } else if arg_types.len > 0 {
-            elem = arg_types[0]
+        // `Array::filled<T, N>(value)`: the element type and length are both
+        // written; the const length is never inferred (E0816).
+        let declared: List<string> = ["T", "N"]
+        let is_const: List<bool> = [false, true]
+        if !has_written {
+            ck_diag::fail(ck,
+                node,
+                "E0816",
+                "`Array::filled` requires a written generic-argument list",
+            )
+            return "List<unknown>"
         }
+        if !check_written_type_args(ck, node, name, written, declared, is_const) {
+            return "List<unknown>"
+        }
+        let elem = type_args[0]
         if arg_types.len != 1 {
             ck_diag::fail(ck, node, "E0207", "`Array::filled` expects 1 argument")
             return "List<" + elem + ">"
@@ -561,11 +708,20 @@ pub fn check_call(ck: mut Checker, node: Node): string {
     }
     let struct_index = ck_decls::resolve_struct(ck, ck.current_module, name, 0)
     if struct_index >= 0 {
+        if has_written {
+            // A constructor infers its type arguments from its fields.
+            ck_diag::fail(ck, node, "E0807", "`" + name + "` accepts no type arguments")
+            return ck_decls::struct_canonical(ck, struct_index)
+        }
         return check_struct_constructor(ck, node, struct_index, arg_names, arg_types)
     }
     if callee.kind == "Path" {
         let enum_index = ck_decls::resolve_variant_path(ck, name)
         if enum_index >= 0 {
+            if has_written {
+                ck_diag::fail(ck, node, "E0807", "`" + name + "` accepts no type arguments")
+                return "unknown"
+            }
             return check_variant_constructor(ck, node, enum_index, name, arg_names, arg_types)
         }
     }
@@ -595,6 +751,23 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         return "unknown"
     }
     let sig = ck.functions[index]
+    // A written `f<T, …>` list must match the declaration. Only a generic
+    // function accepts one, and a const parameter cannot be inferred, so it
+    // must always be written (E0807/E0808/E0813/E0816).
+    let declared = declared_generic_params(sig.decl)
+    let is_const = declared_const_flags(sig.decl)
+    if has_written {
+        if !check_written_type_args(ck, node, name, written, declared, is_const) {
+            return sig.ret
+        }
+    } else if requires_written_args(is_const) {
+        ck_diag::fail(ck,
+            node,
+            "E0816",
+            "`" + name + "` requires a written generic-argument list",
+        )
+        return sig.ret
+    }
     if arg_types.len < sig.min_params or arg_types.len > sig.params.len {
         ck_diag::fail(ck, 
             node,

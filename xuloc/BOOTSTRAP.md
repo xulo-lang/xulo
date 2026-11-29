@@ -258,7 +258,10 @@ site, trait methods register as `Trait::method` signatures with their declared
 return types, `impl Trait for Type` also registers its methods on `Type` (so
 `self` is typed and `recv.method()` works) and must provide every trait method
 with a matching signature, inline `T: Trait` and `where T: Trait` bounds are
-checked against the inferred type at a call site,
+checked against the inferred type at a call site, a written `f<T, …>` list must
+match the declaration (`E0807` when the callee is not generic, `E0808` on a
+count mismatch, `E0813` on a type/const kind mismatch) and a `const N: int`
+parameter always requires one (`E0816`),
 a
 `trait` declaration is accepted with
 dispatch left opaque, a macro definition body is skipped and a macro

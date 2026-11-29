@@ -53,7 +53,9 @@
 // their calls get the declared return type, an `impl Trait for Type` also
 // keeps its methods on `Type` with `self` typed and must match the trait's
 // signatures and full method set, inline `T: Trait` and `where T: Trait`
-// bounds are checked against the inferred type at a call site, and
+// bounds are checked against the inferred type at a call site, a written
+// `f<T, …>` list must match the callee's generic parameters and a const
+// parameter requires one, and
 // a `trait` declaration is
 // accepted with dispatch left opaque, macro definition bodies are skipped and
 // a macro invocation is `unknown` (a declared macro also makes unresolved
@@ -251,6 +253,10 @@ pub struct Checker {
     /// item in the program. They are not concrete types, so `type_of` maps
     /// them to `unknown` instead of reporting E0101.
     pub generic_names: List<string>,
+    /// The subset of `generic_names` declared `const N: int`. A written
+    /// call-site argument in that position must be a const, so the checker
+    /// tells the two kinds apart when it validates `f<T, N>(…)`.
+    pub const_names: List<string>,
     /// Whether the program declares a macro. A macro can generate items the
     /// checker cannot see, so an unresolved name is "not modeled" rather than
     /// a confirmed error.
@@ -285,6 +291,7 @@ pub fn check(root: Node): CheckResult {
         next_scope: 1,
         current_return: "unit",
         generic_names: [],
+        const_names: [],
         has_macros: false,
         external_imports: [],
         complete: true,

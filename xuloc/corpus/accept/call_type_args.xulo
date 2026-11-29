@@ -1,0 +1,20 @@
+// Gate 3: written call-site type arguments and const generics.
+fn first<T>(xs: List<T>): T {
+    xs[0]
+}
+
+fn width<const N: int>(): int {
+    N
+}
+
+fn filled<const N: int>(): Array<int, N> {
+    Array::filled<int, N>(7)
+}
+
+fn main() {
+    let n: number = first<number>([1, 2, 3])
+    print(n)
+    print(width<3>())
+    let arr = filled<3>()
+    print(arr.len, arr[0])
+}

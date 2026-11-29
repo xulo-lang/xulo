@@ -145,6 +145,7 @@ fn checker_accepts_the_bootstrap_corpus() {
         "xuloc/corpus/accept/generic_methods.xulo",
         "xuloc/corpus/accept/traits.xulo",
         "xuloc/corpus/accept/generic_bounds.xulo",
+        "xuloc/corpus/accept/call_type_args.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

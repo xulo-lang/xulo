@@ -608,6 +608,9 @@ pub fn note_generic_params(ck: mut Checker, item: Node) {
                 if param.kind == "GenericParam" or param.kind == "ConstGenericParam" {
                     ck.generic_names.push(param.value)
                 }
+                if param.kind == "ConstGenericParam" {
+                    ck.const_names.push(param.value)
+                }
             }
         }
     }

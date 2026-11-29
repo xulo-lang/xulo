@@ -26,6 +26,13 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker validates written call-site type arguments: a non-generic
+  callee rejects a list (`E0807`), the count must match (`E0808`), a type
+  argument cannot be a numeric literal and a const argument must be an integer
+  or a declared const parameter (`E0813`), and a generic function with a
+  `const N: int` parameter requires the list to be written (`E0816`).
+  `xuloc/corpus/accept/call_type_args.xulo` plus four `reject/` files pin the
+  behavior; `Array::filled<T, N>` also requires its list.
 - Stage 1's parser keeps `where T: Trait, U: Other` clauses and the checker
   records them alongside inline bounds, so a generic call validates every
   declared bound (`E0801`). `reject/where_bound_mismatch.xulo` pins the

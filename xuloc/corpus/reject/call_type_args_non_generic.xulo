@@ -1,0 +1,7 @@
+fn greet(name: string): string {
+    name
+}
+
+fn main() {
+    print(greet<number>("x"))
+}
