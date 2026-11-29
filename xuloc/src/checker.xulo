@@ -59,7 +59,9 @@
 // `f<T, …>` list must match the callee's generic parameters and a const
 // parameter requires one (a method member always rejects the list), and
 // a `trait` declaration is
-// accepted with dispatch left opaque, macro definition bodies are skipped and
+// accepted with dispatch left opaque, a repeated
+// `struct`/`enum`/`type`/`trait` name in one module is `E0003`, macro definition
+// bodies are skipped and
 // a macro invocation is `unknown` (a declared macro also makes unresolved
 // names opaque), names imported from an external module are opaque, a named
 // function used as a value has its `fn(...)->...` type, and ranges, optional
@@ -144,6 +146,13 @@ pub struct TraitImplSig {
     pub type_name: string,
     pub module_id: string,
     pub decl: Node,
+}
+
+/// A `struct`/`enum`/`type`/`trait` name. They share one namespace per module,
+/// so a second declaration of the same name is `E0003`.
+pub struct TypeNameSig {
+    pub name: string,
+    pub module_id: string,
 }
 
 pub struct TypeBound {
@@ -238,6 +247,9 @@ pub struct Checker {
     pub functions: List<FuncSig>,
     pub methods: List<MethodSig>,
     pub trait_impls: List<TraitImplSig>,
+    /// Every declared type name (`struct`/`enum`/`type`/`trait`) by module,
+    /// collected in one pass so a duplicate is `E0003`.
+    pub type_names: List<TypeNameSig>,
     pub structs: List<StructSig>,
     pub enums: List<EnumSig>,
     pub aliases: List<AliasSig>,
@@ -279,6 +291,7 @@ pub fn check(root: Node): CheckResult {
         functions: [],
         methods: [],
         trait_impls: [],
+        type_names: [],
         structs: [],
         enums: [],
         aliases: [],
@@ -304,6 +317,7 @@ pub fn check(root: Node): CheckResult {
     )
     ck_diag::enter_scope(checker)
     ck_module::add_module(checker, "", "#", false)
+    ck_decls::collect_type_names(checker, root, "")
     ck_decls::collect_structs(checker, root, "")
     ck_decls::add_builtin_types(checker)
     ck_decls::collect_functions(checker, root, "")

@@ -1,7 +1,7 @@
 // Checker: declaration collection and signature resolution.
 
 use ast::Node;
-use super::{Checker, FuncSig, MethodSig, ConstSig, FieldSig, StructSig, VariantSig, EnumSig, AliasSig, TraitImplSig, TypeBound};
+use super::{Checker, FuncSig, MethodSig, ConstSig, FieldSig, StructSig, VariantSig, EnumSig, AliasSig, TraitImplSig, TypeBound, TypeNameSig};
 use super::ck_util;
 use super::ck_diag;
 use super::ck_module;
@@ -667,6 +667,38 @@ pub fn collect_functions(ck: mut Checker, root: Node, module_id: string) {
 
 /// Register struct names before function signatures are read, so a
 /// parameter or return type may name a struct declared later.
+fn note_type_name(ck: mut Checker, name: string, module_id: string, item: Node) {
+    let mut i = 0
+    while i < ck.type_names.len {
+        if ck.type_names[i].module_id == module_id and ck.type_names[i].name == name {
+            ck_diag::fail(ck, item, "E0003", "type `" + name + "` is already defined")
+            return
+        }
+        i = i + 1
+    }
+    ck.type_names.push(TypeNameSig(name: name, module_id: module_id))
+}
+
+/// `struct`, `enum`, `type`, and `trait` share one namespace per module, so a
+/// repeated name is `E0003` (stage 0's "type is already defined"). A separate
+/// pass keeps this independent of the idempotent `add_struct`/`add_enum`.
+pub fn collect_type_names(ck: mut Checker, items: Node, module_id: string) {
+    for item in items.children {
+        if item.kind == "Struct" or item.kind == "Enum"
+            or item.kind == "TypeAlias" or item.kind == "Trait"
+        {
+            note_type_name(ck, item.value, module_id, item)
+        } else if item.kind == "Mod" and ck_util::has_child_kind(item, "ModBody") {
+            let child = if module_id == "" {
+                item.value
+            } else {
+                module_id + "::" + item.value
+            }
+            collect_type_names(ck, item, child)
+        }
+    }
+}
+
 pub fn collect_structs(ck: mut Checker, items: Node, module_id: string) {
     for item in items.children {
         if item.kind == "Struct" {

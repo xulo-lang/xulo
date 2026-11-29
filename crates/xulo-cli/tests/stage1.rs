@@ -319,6 +319,7 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/trait_extra_method.xulo", false),
         ("xuloc/corpus/reject/trait_generic_params.xulo", false),
         ("xuloc/corpus/reject/duplicate_trait_method.xulo", false),
+        ("xuloc/corpus/reject/duplicate_type_names.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);

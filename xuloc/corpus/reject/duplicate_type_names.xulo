@@ -1,0 +1,9 @@
+struct S {
+    x: number
+}
+
+type S = number
+
+fn main() {
+    print(1)
+}

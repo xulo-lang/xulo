@@ -46,6 +46,10 @@ values, and is left to a future standard-library `std/ui` module.
   trait). Imported/opaque traits stay lenient.
   `xuloc/corpus/accept/generic_bounds.xulo` and
   `reject/generic_bound_mismatch.xulo` pin the behavior.
+- Stage 1's checker now rejects a duplicate type name: `struct`, `enum`,
+  `type`, and `trait` share one namespace per module, so a repeated name is
+  `E0003` (`type X is already defined`); different modules may reuse a name.
+  `reject/duplicate_type_names.xulo` pins the diagnostic.
 - Stage 1's checker now validates trait declaration and implementation
   consistency: a `trait` may not declare generic parameters (`E0810`), and the
   same `(trait, type, method)` cannot be implemented twice (`E0805`).

@@ -268,7 +268,8 @@ parameter always requires one (`E0816`); a written list on a method member is
 also `E0807`, since methods infer their arguments,
 a
 `trait` declaration is accepted with
-dispatch left opaque, a macro definition body is skipped and a macro
+dispatch left opaque, `struct`/`enum`/`type`/`trait` names share one namespace
+per module (a duplicate is `E0003`), a macro definition body is skipped and a macro
 invocation is `unknown` (with a declared macro, unresolved names stay opaque),
 a name bound by an external `use` path stays opaque and a named function used
 as a value carries its signature, and
