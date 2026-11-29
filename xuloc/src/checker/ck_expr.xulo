@@ -656,6 +656,12 @@ pub fn check_call(ck: mut Checker, node: Node): string {
     if name == "str" {
         if arg_types.len != 1 {
             ck_diag::fail(ck, node, "E0207", "`str` expects 1 argument")
+        } else if !ck_types::has_display(ck, arg_types[0]) {
+            ck_diag::fail(ck,
+                node,
+                "E0212",
+                "`" + arg_types[0] + "` has no string form; implement `Display`",
+            )
         }
         return "string"
     }

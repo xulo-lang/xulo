@@ -1,0 +1,4 @@
+fn main() {
+    let x: number? = 1
+    print(str(x))
+}

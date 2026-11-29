@@ -750,6 +750,36 @@ pub fn is_fits(ck: Checker, subject: string, tested: string): bool {
     return assignable(ck, subject, target)
 }
 
+/// Whether `str`/`${…}` can render `ty`: base types and (per stage 0) tuples,
+/// unions, function values, anonymous objects, and generic parameters can;
+/// `null`, optionals, `List`/`Map`/`Set`/`Array`, and a local struct/enum with
+/// no `impl Display` cannot.
+pub fn has_display(ck: Checker, ty: string): bool {
+    if ty == "unknown" or ty == "unit" {
+        // A generic parameter is `unknown` here; its form is decided at the
+        // instantiation. `unit` is not a value in practice.
+        return true
+    }
+    if ty == "number" or ty == "string" or ty == "bool" {
+        return true
+    }
+    if ty == "null" {
+        return false
+    }
+    if is_optional(ck, ty) {
+        return false
+    }
+    if is_list(ck, ty) or is_map(ck, ty) or is_set(ck, ty) {
+        return false
+    }
+    if ck_decls::find_struct_by_type(ck, ty) >= 0
+        or ck_decls::find_enum_by_type(ck, type_head(ty)) >= 0
+    {
+        return ck_decls::has_display_impl(ck, ty)
+    }
+    return true
+}
+
 pub fn is_union(ck: Checker, ty: string): bool {
     let chars = ty.split("")
     let mut depth = 0

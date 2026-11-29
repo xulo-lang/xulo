@@ -1403,6 +1403,44 @@ pub fn implements_trait(ck: Checker, module_id: string, ty: string,
     return false
 }
 
+/// Whether the program declares `impl Display for Type`. Unlike
+/// `implements_trait`, an undeclared trait is *not* assumed: `Display` is a
+/// prelude contract, so a local struct/enum without an impl has no form.
+pub fn has_display_impl(ck: Checker, ty: string): bool {
+    let head = ck_types::type_head(ty)
+    let mut type_canonical = head
+    let struct_index = find_struct_by_type(ck, ty)
+    if struct_index >= 0 {
+        type_canonical = struct_canonical(ck, struct_index)
+    } else {
+        let enum_index = find_enum_by_type(ck, head)
+        if enum_index >= 0 {
+            type_canonical = enum_canonical(ck, enum_index)
+        }
+    }
+    let mut i = 0
+    while i < ck.trait_impls.len {
+        let impl_sig = ck.trait_impls[i]
+        if impl_sig.trait_name == "Display" {
+            let mut impl_type = impl_sig.type_name
+            let struct_i = resolve_struct(ck, impl_sig.module_id, impl_sig.type_name, 0)
+            if struct_i >= 0 {
+                impl_type = struct_canonical(ck, struct_i)
+            } else {
+                let enum_i = resolve_enum(ck, impl_sig.module_id, impl_sig.type_name, 0)
+                if enum_i >= 0 {
+                    impl_type = enum_canonical(ck, enum_i)
+                }
+            }
+            if impl_type == type_canonical or impl_type == head {
+                return true
+            }
+        }
+        i = i + 1
+    }
+    return false
+}
+
 pub fn check_bounds(ck: mut Checker, module_id: string, bounds: List<TypeBound>,
                     type_params: List<string>, values: List<string>, node: Node) {
     for bound in bounds {

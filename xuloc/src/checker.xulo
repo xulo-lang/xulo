@@ -70,7 +70,9 @@
 // a macro invocation is `unknown` (a declared macro also makes unresolved
 // names opaque), names imported from an external module are opaque, a named
 // function used as a value has its `fn(...)->...` type, and ranges, optional
-// chaining, `try`, and null narrowing are checked. Generic instantiation and
+// chaining, `try`, and null narrowing are checked ( `str(x)` requires a
+// string form: base types, tuples, unions, and generic parameters render, a
+// local struct/enum needs `impl Display`, `E0212`). Generic instantiation and
 // the remaining pattern forms arrive in later WP6 slices.
 //
 // Types are canonical strings (`number`, `string`, `bool`, `unit`, `unknown`,
