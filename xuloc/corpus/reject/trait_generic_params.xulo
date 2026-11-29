@@ -1,0 +1,7 @@
+trait Boxed<T> {
+    fn get(self): T
+}
+
+fn main() {
+    print(1)
+}

@@ -46,6 +46,12 @@ values, and is left to a future standard-library `std/ui` module.
   trait). Imported/opaque traits stay lenient.
   `xuloc/corpus/accept/generic_bounds.xulo` and
   `reject/generic_bound_mismatch.xulo` pin the behavior.
+- Stage 1's checker now validates trait declaration and implementation
+  consistency: a `trait` may not declare generic parameters (`E0810`), and the
+  same `(trait, type, method)` cannot be implemented twice (`E0805`).
+  `reject/trait_generic_params.xulo` and
+  `reject/duplicate_trait_method.xulo` pin the diagnostics. Inherent methods
+  may still be redeclared, matching stage 0.
 - Stage 1's checker now validates trait implementation conformance: every
   `impl Trait for Type` must provide all of the trait's methods (`E0802`), it
   may not define a method the trait does not declare (`E0804`), and each

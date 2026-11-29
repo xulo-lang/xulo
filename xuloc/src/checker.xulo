@@ -52,7 +52,8 @@
 // call site, a trait's methods register as `Trait::method` signatures so
 // their calls get the declared return type, an `impl Trait for Type` also
 // keeps its methods on `Type` with `self` typed and must match the trait's
-// signatures and full method set (no missing or extra methods), inline
+// signatures and full method set (no missing or extra methods, no duplicate
+// `(trait, type, method)` and no generic trait), inline
 // `T: Trait` and `where T: Trait`
 // bounds are checked against the inferred type at a call site, a written
 // `f<T, …>` list must match the callee's generic parameters and a const
