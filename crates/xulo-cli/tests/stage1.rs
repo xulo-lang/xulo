@@ -332,6 +332,8 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/str_no_display.xulo", false),
         ("xuloc/corpus/reject/str_optional.xulo", false),
         ("xuloc/corpus/reject/template_no_display.xulo", false),
+        ("xuloc/corpus/reject/print_struct_no_form.xulo", false),
+        ("xuloc/corpus/reject/print_nested_struct.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);

@@ -46,6 +46,13 @@ values, and is left to a future standard-library `std/ui` module.
   trait). Imported/opaque traits stay lenient.
   `xuloc/corpus/accept/generic_bounds.xulo` and
   `reject/generic_bound_mismatch.xulo` pin the behavior.
+- Stage 1's checker now checks what `print`/`println` can render (`E0212`).
+  A base/prelude type renders; a user struct/enum needs `Display` or `Debug`
+  (a `#[derive(Debug)]` is read from the declaration); otherwise an enum's
+  output-table row renders when every payload renders; lists, maps, sets,
+  optionals, tuples, unions, and anonymous objects are scanned structurally.
+  `reject/print_struct_no_form.xulo` and `reject/print_nested_struct.xulo` pin
+  the diagnostics.
 - Stage 1's checker now checks `str(x)` and a template's `${x}` string form
   (`E0212`): base types, tuples, unions, function values, and generic
   parameters render; `null`, optionals, `List`/`Map`/`Set`/`Array`, and a local

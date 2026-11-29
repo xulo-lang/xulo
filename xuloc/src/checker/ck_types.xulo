@@ -780,6 +780,87 @@ pub fn has_display(ck: Checker, ty: string): bool {
     return true
 }
 
+/// Whether `print` can render `ty` (stage 0 scans an operand structurally):
+/// base and prelude types render, a user struct/enum needs `Display` or
+/// `Debug` (a `#[derive(Debug)]` counts), an enum otherwise renders by its
+/// output-table row when every payload renders, and a list/map/set/optional/
+/// tuple/union/object renders when its contained types do.
+pub fn printable(ck: Checker, ty: string): bool {
+    if ty == "unknown" or ty == "unit" {
+        return true
+    }
+    if is_optional(ck, ty) {
+        return printable(ck, optional_inner(ck, ty))
+    }
+    if is_list(ck, ty) {
+        return printable(ck, list_element(ck, ty))
+    }
+    if is_map(ck, ty) {
+        return printable(ck, map_key(ck, ty)) and printable(ck, map_value(ck, ty))
+    }
+    if is_set(ck, ty) {
+        return printable(ck, set_element(ck, ty))
+    }
+    if is_tuple_type(ck, ty) {
+        for member in tuple_types(ck, ty) {
+            if !printable(ck, member) {
+                return false
+            }
+        }
+        return true
+    }
+    if is_union(ck, ty) {
+        for member in union_members(ck, ty) {
+            if !printable(ck, member) {
+                return false
+            }
+        }
+        return true
+    }
+    let anon = find_anon(ck, ty)
+    if anon >= 0 {
+        for field in ck.anon_objects[anon].fields {
+            if !printable(ck, field.ty) {
+                return false
+            }
+        }
+        return true
+    }
+    let struct_index = ck_decls::find_struct_by_type(ck, ty)
+    if struct_index >= 0 {
+        let sig = ck.structs[struct_index]
+        if sig.is_builtin or sig.derives_debug {
+            return true
+        }
+        return ck_decls::has_display_impl(ck, ty)
+            or ck_decls::has_debug_impl(ck, ty)
+    }
+    let enum_index = ck_decls::find_enum_by_type(ck, type_head(ty))
+    if enum_index >= 0 {
+        let sig = ck.enums[enum_index]
+        if sig.is_builtin or sig.derives_debug {
+            return true
+        }
+        if ck_decls::has_display_impl(ck, ty) or ck_decls::has_debug_impl(ck, ty) {
+            return true
+        }
+        if sig.generic_params.len > 0 {
+            // A generic instantiation's payloads need substitution; stay
+            // lenient rather than report a false error.
+            return true
+        }
+        for variant in sig.variants {
+            for field in variant.fields {
+                if !printable(ck, field.ty) {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+    return true
+}
+
 pub fn is_union(ck: Checker, ty: string): bool {
     let chars = ty.split("")
     let mut depth = 0

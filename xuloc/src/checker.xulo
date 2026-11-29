@@ -72,7 +72,9 @@
 // function used as a value has its `fn(...)->...` type, and ranges, optional
 // chaining, `try`, and null narrowing are checked ( `str(x)` and a template's
 // `${x}` require a string form: base types, tuples, unions, and generic
-// parameters render, a local struct/enum needs `impl Display`, `E0212`). Generic instantiation and
+// parameters render, a local struct/enum needs `impl Display`, `E0212`;
+// `print` scans operands structurally and accepts a user type with `Display`
+// or `Debug`, so a `#[derive(Debug)]` counts). Generic instantiation and
 // the remaining pattern forms arrive in later WP6 slices.
 //
 // Types are canonical strings (`number`, `string`, `bool`, `unit`, `unknown`,
@@ -185,6 +187,12 @@ pub struct StructSig {
     pub name: string,
     pub module_id: string,
     pub is_pub: bool,
+    /// The prelude `Error` added by `add_builtin_types`; it has its own
+    /// output row, so `print` renders it without a `Display` impl.
+    pub is_builtin: bool,
+    /// `#[derive(Debug)]` on the declaration: `print` accepts the type via
+    /// Debug even when it has no `Display`.
+    pub derives_debug: bool,
     pub generic_params: List<string>,
     /// The declaration, used to position a cyclic-field diagnostic.
     pub decl: Node,
@@ -208,6 +216,8 @@ pub struct EnumSig {
     /// (`Result<T, E>`) without declaring generic parameters.
     pub is_builtin: bool,
     pub is_generic: bool,
+    /// `#[derive(Debug)]` on the declaration.
+    pub derives_debug: bool,
     pub generic_params: List<string>,
     pub variant_nodes: List<Node>,
     pub variants: List<VariantSig>,

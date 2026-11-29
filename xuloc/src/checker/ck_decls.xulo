@@ -727,6 +727,8 @@ pub fn add_builtin_types(ck: mut Checker) {
                 name: "Error",
                 module_id: "",
                 is_pub: true,
+                is_builtin: true,
+                derives_debug: false,
                 generic_params: [],
                 decl: node("Struct", "Error", 0, 0, 0, 0),
                 field_nodes: [],
@@ -742,6 +744,7 @@ pub fn add_builtin_types(ck: mut Checker) {
                 is_pub: true,
                 is_builtin: true,
                 is_generic: false,
+                derives_debug: false,
                 generic_params: [],
                 variant_nodes: [],
                 variants: [
@@ -759,6 +762,20 @@ pub fn add_builtin_types(ck: mut Checker) {
             ),
         )
     }
+}
+
+/// Whether a declaration carries `#[derive(Name)]`.
+fn derives(item: Node, name: string): bool {
+    for child in item.children {
+        if child.kind == "Attribute" and child.value == "derive" {
+            for arg in child.children {
+                if arg.kind == "AttributeArg" and arg.value == name {
+                    return true
+                }
+            }
+        }
+    }
+    return false
 }
 
 pub fn add_struct(ck: mut Checker, item: Node, module_id: string) {
@@ -787,6 +804,8 @@ pub fn add_struct(ck: mut Checker, item: Node, module_id: string) {
             name: item.value,
             module_id: module_id,
             is_pub: ck_util::has_child_kind(item, "Pub"),
+            is_builtin: false,
+            derives_debug: derives(item, "Debug"),
             generic_params: generic_params,
             decl: item,
             field_nodes: field_nodes,
@@ -929,6 +948,7 @@ pub fn add_enum(ck: mut Checker, item: Node, module_id: string) {
             is_pub: ck_util::has_child_kind(item, "Pub"),
             is_builtin: false,
             is_generic: ck_util::has_child_kind(item, "GenericParams"),
+            derives_debug: derives(item, "Debug"),
             generic_params: generic_params,
             variant_nodes: variant_nodes,
             variants: [],
@@ -1403,10 +1423,10 @@ pub fn implements_trait(ck: Checker, module_id: string, ty: string,
     return false
 }
 
-/// Whether the program declares `impl Display for Type`. Unlike
-/// `implements_trait`, an undeclared trait is *not* assumed: `Display` is a
-/// prelude contract, so a local struct/enum without an impl has no form.
-pub fn has_display_impl(ck: Checker, ty: string): bool {
+/// Whether the program declares `impl Trait for Type`. Unlike
+/// `implements_trait`, an undeclared trait is *not* assumed: `Display`/`Debug`
+/// are prelude contracts, so a local struct/enum without an impl has no form.
+pub fn has_trait_impl(ck: Checker, ty: string, trait_name: string): bool {
     let head = ck_types::type_head(ty)
     let mut type_canonical = head
     let struct_index = find_struct_by_type(ck, ty)
@@ -1421,7 +1441,7 @@ pub fn has_display_impl(ck: Checker, ty: string): bool {
     let mut i = 0
     while i < ck.trait_impls.len {
         let impl_sig = ck.trait_impls[i]
-        if impl_sig.trait_name == "Display" {
+        if impl_sig.trait_name == trait_name {
             let mut impl_type = impl_sig.type_name
             let struct_i = resolve_struct(ck, impl_sig.module_id, impl_sig.type_name, 0)
             if struct_i >= 0 {
@@ -1439,6 +1459,14 @@ pub fn has_display_impl(ck: Checker, ty: string): bool {
         i = i + 1
     }
     return false
+}
+
+pub fn has_display_impl(ck: Checker, ty: string): bool {
+    return has_trait_impl(ck, ty, "Display")
+}
+
+pub fn has_debug_impl(ck: Checker, ty: string): bool {
+    return has_trait_impl(ck, ty, "Debug")
 }
 
 pub fn check_bounds(ck: mut Checker, module_id: string, bounds: List<TypeBound>,

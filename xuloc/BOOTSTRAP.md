@@ -285,7 +285,9 @@ as a value carries its signature, and
 ranges, optional chaining, null narrowing, `try`, block
 expressions, and assignment expressions are checked; `str(x)` and a template's
 `${x}` require a string form (base types and tuples/unions/generic parameters
-render, a local struct/enum needs `impl Display`, `E0212`). Generic instantiation
+render, a local struct/enum needs `impl Display`, `E0212`), and `print` scans
+its operands structurally (a user struct/enum needs `Display` or `Debug`; a
+`#[derive(Debug)]` counts; collections and tuples recurse). Generic instantiation
 and std calls still report E0003 or leave
 `complete = false` ("not supported / not modeled") rather than being silently
 accepted. `build` runs the checker and stops only on a

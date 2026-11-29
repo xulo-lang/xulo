@@ -659,6 +659,18 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         return "unknown"
     }
     if name == "print" or name == "println" {
+        let mut a = 0
+        while a < arg_types.len {
+            if !ck_types::printable(ck, arg_types[a]) {
+                ck_diag::fail(ck,
+                    node,
+                    "E0212",
+                    "`" + arg_types[a] + "` has no string form; implement `Display`",
+                )
+                return "unit"
+            }
+            a = a + 1
+        }
         return "unit"
     }
     if name == "str" {
