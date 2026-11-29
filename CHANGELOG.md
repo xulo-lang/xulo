@@ -46,6 +46,10 @@ values, and is left to a future standard-library `std/ui` module.
   trait). Imported/opaque traits stay lenient.
   `xuloc/corpus/accept/generic_bounds.xulo` and
   `reject/generic_bound_mismatch.xulo` pin the behavior.
+- Stage 1's checker now checks a tuple `let` pattern's arity: it needs a
+  tuple of exactly its element count (`E0219`), and a non-tuple initializer is
+  `E0003`. `reject/destructure_arity.xulo` and
+  `reject/destructure_not_tuple.xulo` pin the diagnostics.
 - Stage 1's checker now checks what `print`/`println` can render (`E0212`).
   A base/prelude type renders; a user struct/enum needs `Display` or `Debug`
   (a `#[derive(Debug)]` is read from the declaration); otherwise an enum's

@@ -236,7 +236,8 @@ instantiation keeps its payload types through construction and binding.
 Template
 strings check their interpolated expressions, an untyped object literal gets
 an anonymous shape so its member reads are checked, tuples carry a `(T1,T2)`
-type through literals, annotations, positional reads/writes, and destructuring,
+type through literals, annotations, positional reads/writes, and destructuring
+(a `let (a, b)` pattern must match the tuple's arity, `E0219`),
 `type` aliases expand on demand, inherent `impl Type` methods bind `self` and
 are callable with arity/type checks, default parameters relax the minimum
 arity, optional struct fields may be omitted, `Result`/`Error` are prelude

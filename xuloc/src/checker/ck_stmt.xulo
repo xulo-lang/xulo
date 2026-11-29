@@ -495,8 +495,28 @@ pub fn bind_destructure(ck: mut Checker, pattern: Node, actual: string) {
         return
     }
     if pattern.value == "tuple" {
+        if actual != "unknown" {
+            // A tuple pattern needs a tuple of exactly its arity (E0003 for a
+            // non-tuple, E0219 for a length mismatch).
+            let parts = ck_types::tuple_types(ck, actual)
+            if parts.len == 0 {
+                ck_diag::fail(ck,
+                    pattern,
+                    "E0003",
+                    "cannot destructure as a tuple (expected a tuple, found `"
+                        + actual + "`)",
+                )
+            } else if parts.len != pattern.children.len {
+                ck_diag::fail(ck,
+                    pattern,
+                    "E0219",
+                    "expected a tuple of " + str(pattern.children.len)
+                        + " elements, found `" + actual + "`",
+                )
+            }
+        }
         let parts = ck_types::tuple_types(ck, actual)
-        if parts.len != pattern.children.len {
+        if parts.len != pattern.children.len and actual == "unknown" {
             ck.complete = false
         }
         let mut i = 0
