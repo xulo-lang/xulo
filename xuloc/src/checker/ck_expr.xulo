@@ -241,9 +241,17 @@ pub fn check_expr(ck: mut Checker, node: Node): string {
     if node.kind == "Template" {
         for child in node.children {
             if child.kind != "TemplateText" {
-                check_expr(ck, child)
+                let ty = check_expr(ck, child)
                 if ck.error != "" {
                     return "unknown"
+                }
+                // `${x}` renders through the same string form as `str(x)`.
+                if !ck_types::has_display(ck, ty) {
+                    ck_diag::fail(ck,
+                        child,
+                        "E0212",
+                        "`" + ty + "` has no string form; implement `Display`",
+                    )
                 }
             }
         }

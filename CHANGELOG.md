@@ -46,12 +46,13 @@ values, and is left to a future standard-library `std/ui` module.
   trait). Imported/opaque traits stay lenient.
   `xuloc/corpus/accept/generic_bounds.xulo` and
   `reject/generic_bound_mismatch.xulo` pin the behavior.
-- Stage 1's checker now checks `str(x)`'s string form (`E0212`): base types,
-  tuples, unions, function values, and generic parameters render; `null`,
-  optionals, `List`/`Map`/`Set`/`Array`, and a local struct/enum without an
-  `impl Display` do not. A strict `has_display_impl` lookup answers only for a
-  declared impl (the prelude `Display` contract is not assumed).
-  `reject/str_no_display.xulo` and `reject/str_optional.xulo` pin the
+- Stage 1's checker now checks `str(x)` and a template's `${x}` string form
+  (`E0212`): base types, tuples, unions, function values, and generic
+  parameters render; `null`, optionals, `List`/`Map`/`Set`/`Array`, and a local
+  struct/enum without an `impl Display` do not. A strict `has_display_impl`
+  lookup answers only for a declared impl (the prelude `Display` contract is
+  not assumed). `reject/str_no_display.xulo`,
+  `reject/str_optional.xulo`, and `reject/template_no_display.xulo` pin the
   diagnostics.
 - Stage 1's checker now validates the right side of `is` / `is not`: a type
   with no runtime tag (a list/map/set/array instance, tuple, function type, or
