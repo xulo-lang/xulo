@@ -113,6 +113,8 @@ pub fn check_function(ck: mut Checker, item: Node) {
     }
     let sig = ck.functions[index]
     ck.current_return = sig.ret
+    let saved_self_mut = ck.self_mut
+    ck.self_mut = false
     ck_diag::enter_scope(ck)
     bind_const_params(ck, item)
     let mut p = 0
@@ -149,6 +151,7 @@ pub fn check_function(ck: mut Checker, item: Node) {
         }
     }
     ck_diag::leave_scope(ck)
+    ck.self_mut = saved_self_mut
 }
 
 pub fn check_method(ck: mut Checker, item: Node, owner: string) {
@@ -172,6 +175,14 @@ pub fn check_method(ck: mut Checker, item: Node, owner: string) {
     }
     let sig = ck.methods[index]
     ck.current_return = sig.ret
+    let mut receiver_mut = false
+    for child in sig.decl.children {
+        if child.kind == "Param" and child.value == "mut self" {
+            receiver_mut = true
+        }
+    }
+    let saved_self_mut = ck.self_mut
+    ck.self_mut = receiver_mut
     ck_diag::enter_scope(ck)
     ck_diag::bind(ck, "self", sig.owner)
     let mut p = 0
@@ -209,6 +220,7 @@ pub fn check_method(ck: mut Checker, item: Node, owner: string) {
         }
     }
     ck_diag::leave_scope(ck)
+    ck.self_mut = saved_self_mut
 }
 
 // The parser stores parameter names on the direct `Param` children.
@@ -678,9 +690,47 @@ pub fn check_statement(ck: mut Checker, stmt: Node, value_used: bool): string {
     return "unit"
 }
 
+/// The base name of an assignment target (`s` in `s.x[0]`).
+fn place_root(node: Node): string {
+    if node.kind == "Name" {
+        return node.value
+    }
+    if (node.kind == "Member" or node.kind == "OptionalMember" or node.kind == "Index")
+        and node.children.len > 0
+    {
+        return place_root(node.children[0])
+    }
+    return ""
+}
+
+/// A readable form of an assignment target for `E0401`.
+fn place_text(node: Node): string {
+    if node.kind == "Name" {
+        return node.value
+    }
+    if (node.kind == "Member" or node.kind == "OptionalMember") and node.children.len > 0 {
+        return place_text(node.children[0]) + "." + node.value
+    }
+    if node.kind == "Index" and node.children.len > 0 {
+        return place_text(node.children[0]) + "[...]"
+    }
+    return ""
+}
+
 pub fn check_assign(ck: mut Checker, stmt: Node) {
     if stmt.children.len < 2 {
         ck_diag::fail(ck, stmt, "E0003", "an assignment needs two operands")
+        return
+    }
+    // A plain `self` method cannot mutate its receiver (E0401); `mut self`
+    // can.
+    if place_root(stmt.children[0]) == "self" and !ck.self_mut {
+        ck_diag::fail(ck,
+            stmt.children[0],
+            "E0401",
+            "cannot assign to `" + place_text(stmt.children[0])
+                + "`: variable is not declared `mut`",
+        )
         return
     }
     let lhs = place_type(ck, stmt.children[0])

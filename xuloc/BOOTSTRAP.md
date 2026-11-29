@@ -270,7 +270,8 @@ constructors and `match` bindings, a generic struct instantiation
 (`Palette<int>`) substitutes its field types and finds its inherent methods,
 an `impl<T> Type<T>` method refines its `T` from the receiver type at the call
 site, an impl's `const N: int` must occur in the implemented type (`E0817`) and
-is bound as a value in its methods, trait methods register as `Trait::method` signatures with their declared
+is bound as a value in its methods, a `self` method cannot assign to the
+receiver (`E0401`) while `mut self` can, trait methods register as `Trait::method` signatures with their declared
 return types, `impl Trait for Type` also registers its methods on `Type` (so
 `self` is typed and `recv.method()` works), must provide every trait method
 with a matching signature, and may not define a method the trait does not

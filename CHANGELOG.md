@@ -49,6 +49,12 @@ values, and is left to a future standard-library `std/ui` module.
 - A generic function used as a value now carries its first type parameter's
   type (`T`), so a concrete `fn(…)` binding, argument, or return position is
   `E0201`/`E0202`/`E0003` exactly as in stage 0 instead of staying `unknown`.
+- Stage 1's checker now honors the receiver form: a `self` method cannot assign
+  to `self` or `self.field` (`E0401`), while `mut self` can. Calling a
+  `mut self` method through an immutable binding, and a trait declaring `self`
+  while its impl uses `mut self`, stay legal as in stage 0.
+  `reject/self_mutation_without_mut.xulo` pins the diagnostic. Local/parameter
+  mutability is not modeled yet.
 - Stage 1's checker now checks a macro definition's shape (`E1010`): a
   `#[macro]`/`#[macro_attr]`/`#[macro_derive]` implementation takes exactly one
   plain parameter (no default) and declares no generic parameters or bounds.

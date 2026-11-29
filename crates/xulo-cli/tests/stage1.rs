@@ -368,6 +368,7 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/macro_no_param.xulo", false),
         ("xuloc/corpus/reject/macro_two_params.xulo", false),
         ("xuloc/corpus/reject/macro_generic.xulo", false),
+        ("xuloc/corpus/reject/self_mutation_without_mut.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);

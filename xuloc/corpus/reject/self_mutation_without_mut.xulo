@@ -1,0 +1,13 @@
+struct S {
+    x: number
+}
+
+impl S {
+    fn set(self, v: number) {
+        self.x = v
+    }
+}
+
+fn main() {
+    S(x: 1).set(2)
+}

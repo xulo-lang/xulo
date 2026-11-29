@@ -59,7 +59,8 @@
 // (`Palette<int>`) substitutes field types and keeps its methods reachable,
 // an `impl<T> Type<T>` method refines its `T` from the receiver type at the
 // call site (an impl's const parameter must occur in the type, `E0817`, and is
-// bound as a value in its methods), a trait's methods register as `Trait::method` signatures so
+// bound as a value in its methods; a `self` method cannot assign to the
+// receiver, `E0401`, while `mut self` can), a trait's methods register as `Trait::method` signatures so
 // their calls get the declared return type, an `impl Trait for Type` also
 // keeps its methods on `Type` with `self` typed and must match the trait's
 // signatures and full method set (no missing or extra methods, no duplicate
@@ -306,6 +307,8 @@ pub struct Checker {
     pub active_scopes: number,
     pub next_scope: number,
     pub current_return: string,
+    /// Whether `self` is mutable in the method body being checked (`mut self`).
+    pub self_mut: bool,
     /// Type and const parameter names (`T`, `N`) declared by any generic
     /// item in the program. They are not concrete types, so `type_of` maps
     /// them to `unknown` instead of reporting E0101.
@@ -348,6 +351,7 @@ pub fn check(root: Node): CheckResult {
         active_scopes: 0,
         next_scope: 1,
         current_return: "unit",
+        self_mut: false,
         generic_names: [],
         const_names: [],
         has_macros: false,
