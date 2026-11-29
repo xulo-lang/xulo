@@ -980,6 +980,35 @@ fn has_duplicate_impl_method(ck: Checker, module_id: string, trait_name: string,
     return false
 }
 
+/// The `const N: int` parameters a declaration writes.
+fn generic_const_names(node: Node): List<string> {
+    let mut out: List<string> = []
+    for child in node.children {
+        if child.kind == "GenericParams" {
+            for param in child.children {
+                if param.kind == "ConstGenericParam" {
+                    out.push(param.value)
+                }
+            }
+        }
+    }
+    return out
+}
+
+/// Whether a type expression mentions `name` anywhere (including inside type
+/// arguments). Used to check that an impl's const parameter is constrained.
+fn type_mentions_name(node: Node, name: string): bool {
+    if node.kind == "TypeName" and node.value == name {
+        return true
+    }
+    for child in node.children {
+        if type_mentions_name(child, name) {
+            return true
+        }
+    }
+    return false
+}
+
 pub fn add_impl(ck: mut Checker, item: Node, module_id: string) {
     note_generic_params(ck, item)
     let impl_params = generic_param_names(item)
@@ -1011,6 +1040,39 @@ pub fn add_impl(ck: mut Checker, item: Node, module_id: string) {
         ck.complete = false
         return
     }
+    // `impl<const N: int> Type<N>`: a const parameter that does not occur in
+    // the implemented type cannot be recovered from a receiver (E0817).
+    let want = if trait_name == "" {
+        1
+    } else {
+        2
+    }
+    let mut impl_type = item
+    let mut seen = 0
+    for child in item.children {
+        if child.kind == "TypeName" {
+            seen = seen + 1
+            if seen == want {
+                impl_type = child
+            }
+        }
+    }
+    for child in item.children {
+        if child.kind == "GenericParams" {
+            for param in child.children {
+                if param.kind == "ConstGenericParam" {
+                    if !type_mentions_name(impl_type, param.value) {
+                        ck_diag::fail(ck,
+                            param,
+                            "E0817",
+                            "const parameter `" + param.value
+                                + "` does not occur in the implemented type",
+                        )
+                    }
+                }
+            }
+        }
+    }
     for child in item.children {
         if child.kind == "Fn" {
             note_generic_params(ck, child)
@@ -1027,6 +1089,13 @@ pub fn add_impl(ck: mut Checker, item: Node, module_id: string) {
             }
             for b in generic_bounds(child) {
                 method_bounds.push(b)
+            }
+            let mut method_consts: List<string> = []
+            for c in generic_const_names(item) {
+                method_consts.push(c)
+            }
+            for c in generic_const_names(child) {
+                method_consts.push(c)
             }
             if trait_name != "" and has_duplicate_impl_method(ck, module_id, trait_name,
                 owner, child.value) {
@@ -1053,6 +1122,7 @@ pub fn add_impl(ck: mut Checker, item: Node, module_id: string) {
                     param_templates: [],
                     ret_template: "unknown",
                     bounds: method_bounds,
+                    const_params: method_consts,
                     trait_name: trait_name,
                     decl: child,
                 ),

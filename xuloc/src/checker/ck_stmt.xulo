@@ -165,6 +165,11 @@ pub fn check_method(ck: mut Checker, item: Node, owner: string) {
         ck_diag::bind(ck, sig.param_names[p], sig.params[p])
         p = p + 1
     }
+    let mut c = 0
+    while c < sig.const_params.len {
+        ck_diag::bind(ck, sig.const_params[c], "number")
+        c = c + 1
+    }
     let mut body = item
     let mut found = false
     for child in item.children {

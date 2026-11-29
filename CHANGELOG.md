@@ -46,6 +46,11 @@ values, and is left to a future standard-library `std/ui` module.
   trait). Imported/opaque traits stay lenient.
   `xuloc/corpus/accept/generic_bounds.xulo` and
   `reject/generic_bound_mismatch.xulo` pin the behavior.
+- Stage 1's checker now rejects an `impl<const N: int>` whose const parameter
+  does not occur in the implemented type (`E0817`), and binds the impl's and
+  method's const parameters as `number` values inside the method body, so
+  `impl<const N: int> Arr<N> { fn size(self): number { N } }` checks.
+  `reject/impl_unused_const_param.xulo` pins the diagnostic.
 - Stage 1's checker now checks a type application's arity: `List<T>`,
   `Map<K, V>`, `Set<T>`, `Array<T, N>`, the prelude `Result<T, E>`, and user
   structs/enums/aliases must write exactly their declared number of generic

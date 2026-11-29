@@ -1,0 +1,17 @@
+trait Area {
+    fn area(self): number
+}
+
+struct Sq {
+    side: number
+}
+
+impl<const N: int> Area for Sq {
+    fn area(self): number {
+        N
+    }
+}
+
+fn main() {
+    print(Area::area(Sq(side: 2)))
+}

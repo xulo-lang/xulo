@@ -50,7 +50,8 @@
 // through constructors and `match`, a generic struct instantiation
 // (`Palette<int>`) substitutes field types and keeps its methods reachable,
 // an `impl<T> Type<T>` method refines its `T` from the receiver type at the
-// call site, a trait's methods register as `Trait::method` signatures so
+// call site (an impl's const parameter must occur in the type, `E0817`, and is
+// bound as a value in its methods), a trait's methods register as `Trait::method` signatures so
 // their calls get the declared return type, an `impl Trait for Type` also
 // keeps its methods on `Type` with `self` typed and must match the trait's
 // signatures and full method set (no missing or extra methods, no duplicate
@@ -137,6 +138,9 @@ pub struct MethodSig {
     pub param_templates: List<string>,
     pub ret_template: string,
     pub bounds: List<TypeBound>,
+    /// `const N: int` parameters from the method and its `impl`, bound as
+    /// `number` values while the body is checked.
+    pub const_params: List<string>,
     /// The trait named by `impl Trait for Type`, or `""` for an inherent impl.
     pub trait_name: string,
     pub decl: Node,
