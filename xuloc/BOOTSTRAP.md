@@ -261,7 +261,8 @@ with a matching signature, inline `T: Trait` and `where T: Trait` bounds are
 checked against the inferred type at a call site, a written `f<T, …>` list must
 match the declaration (`E0807` when the callee is not generic, `E0808` on a
 count mismatch, `E0813` on a type/const kind mismatch) and a `const N: int`
-parameter always requires one (`E0816`),
+parameter always requires one (`E0816`); a written list on a method member is
+also `E0807`, since methods infer their arguments,
 a
 `trait` declaration is accepted with
 dispatch left opaque, a macro definition body is skipped and a macro

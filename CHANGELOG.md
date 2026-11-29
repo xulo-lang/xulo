@@ -32,7 +32,9 @@ values, and is left to a future standard-library `std/ui` module.
   or a declared const parameter (`E0813`), and a generic function with a
   `const N: int` parameter requires the list to be written (`E0816`).
   `xuloc/corpus/accept/call_type_args.xulo` plus four `reject/` files pin the
-  behavior; `Array::filled<T, N>` also requires its list.
+  behavior; `Array::filled<T, N>` also requires its list. A written list after
+  a method member (`recv.method<T>(…)`) now parses and is rejected the same way
+  (`E0807`), instead of failing as an unrelated syntax/field error.
 - Stage 1's parser keeps `where T: Trait, U: Other` clauses and the checker
   records them alongside inline bounds, so a generic call validates every
   declared bound (`E0801`). `reject/where_bound_mismatch.xulo` pins the

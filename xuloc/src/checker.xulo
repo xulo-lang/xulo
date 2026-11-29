@@ -55,7 +55,7 @@
 // signatures and full method set, inline `T: Trait` and `where T: Trait`
 // bounds are checked against the inferred type at a call site, a written
 // `f<T, …>` list must match the callee's generic parameters and a const
-// parameter requires one, and
+// parameter requires one (a method member always rejects the list), and
 // a `trait` declaration is
 // accepted with dispatch left opaque, macro definition bodies are skipped and
 // a macro invocation is `unknown` (a declared macro also makes unresolved

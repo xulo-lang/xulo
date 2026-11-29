@@ -74,7 +74,8 @@ pub fn pr_postfix(p: mut Parser): Node {
                 value = n
             }
         } else if tokens::tk_at(p, "<")
-            and (value.kind == "Name" or value.kind == "Path")
+            and (value.kind == "Name" or value.kind == "Path"
+                or value.kind == "Member" or value.kind == "OptionalMember")
             and pr_call_type_args_ahead(p)
         {
             let args = types::ty_type_args(p)

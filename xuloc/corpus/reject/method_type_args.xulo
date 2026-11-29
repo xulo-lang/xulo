@@ -1,0 +1,14 @@
+struct Box2<T> {
+    v: T
+}
+
+impl<T> Box2<T> {
+    fn get<U>(self, other: U): U {
+        other
+    }
+}
+
+fn main() {
+    let b = Box2(v: 1)
+    print(b.get<number>(2))
+}
