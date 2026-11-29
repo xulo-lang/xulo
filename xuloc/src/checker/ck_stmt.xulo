@@ -725,33 +725,6 @@ pub fn check_statement(ck: mut Checker, stmt: Node, value_used: bool): string {
     return "unit"
 }
 
-/// The base name of an assignment target (`s` in `s.x[0]`).
-fn place_root(node: Node): string {
-    if node.kind == "Name" {
-        return node.value
-    }
-    if (node.kind == "Member" or node.kind == "OptionalMember" or node.kind == "Index")
-        and node.children.len > 0
-    {
-        return place_root(node.children[0])
-    }
-    return ""
-}
-
-/// A readable form of an assignment target for `E0401`.
-fn place_text(node: Node): string {
-    if node.kind == "Name" {
-        return node.value
-    }
-    if (node.kind == "Member" or node.kind == "OptionalMember") and node.children.len > 0 {
-        return place_text(node.children[0]) + "." + node.value
-    }
-    if node.kind == "Index" and node.children.len > 0 {
-        return place_text(node.children[0]) + "[...]"
-    }
-    return ""
-}
-
 pub fn check_assign(ck: mut Checker, stmt: Node) {
     if stmt.children.len < 2 {
         ck_diag::fail(ck, stmt, "E0003", "an assignment needs two operands")
@@ -759,7 +732,7 @@ pub fn check_assign(ck: mut Checker, stmt: Node) {
     }
     // A binding must be declared `mut` to be assigned (E0401). A loop
     // variable is implicitly mutable and a `mut self` receiver is mutable.
-    let root = place_root(stmt.children[0])
+    let root = ck_util::place_root(stmt.children[0])
     let mut mutability = -1
     if root == "self" {
         if ck.self_mut {
@@ -774,7 +747,7 @@ pub fn check_assign(ck: mut Checker, stmt: Node) {
         ck_diag::fail(ck,
             stmt.children[0],
             "E0401",
-            "cannot assign to `" + place_text(stmt.children[0])
+            "cannot assign to `" + ck_util::place_text(stmt.children[0])
                 + "`: variable is not declared `mut`",
         )
         return

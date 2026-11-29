@@ -1201,6 +1201,33 @@ pub fn add_alias(ck: mut Checker, item: Node, module_id: string) {
     )
 }
 
+/// Whether the `index`-th argument corresponds to a `mut` parameter. A
+/// method's implicit receiver is skipped when `skip_self` is true.
+pub fn param_mut_at(decl: Node, index: number, skip_self: bool): bool {
+    let mut seen = 0
+    for child in decl.children {
+        if child.kind == "Param" {
+            let is_self = child.value == "self" or child.value == "mut self"
+            if is_self and skip_self {
+                continue
+            }
+            if seen == index {
+                if is_self {
+                    return false
+                }
+                for part in child.children {
+                    if part.kind == "Mut" {
+                        return true
+                    }
+                }
+                return false
+            }
+            seen = seen + 1
+        }
+    }
+    return false
+}
+
 pub fn generic_param_names(item: Node): List<string> {
     let mut out: List<string> = []
     for child in item.children {

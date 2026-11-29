@@ -49,6 +49,11 @@ values, and is left to a future standard-library `std/ui` module.
 - A generic function used as a value now carries its first type parameter's
   type (`T`), so a concrete `fn(…)` binding, argument, or return position is
   `E0201`/`E0202`/`E0003` exactly as in stage 0 instead of staying `unknown`.
+- A `mut` parameter's call site is now checked (`E0404`): the argument must be
+  a mutable place (`let mut` binding, mutable field/element, `mut` parameter, or
+  `mut self`); a literal/expression is "not a place" and an immutable binding
+  is "cannot borrow `x` as mutable". `reject/mut_arg_not_place.xulo` and
+  `reject/mut_arg_immutable.xulo` pin the diagnostics.
 - Stage 1's checker now refuses `Map` subscripting (`E0215`, maps are keyed
   through `get`/`set`) for both read and write, and accepts a string index on
   the left of a read (stage 0 leaves the element untyped); assigning to a

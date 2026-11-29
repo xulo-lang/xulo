@@ -30,3 +30,30 @@ for child in node.children {
 }
 return false
 }
+
+/// The base name of an assignment target (`s` in `s.x[0]`).
+pub fn place_root(node: Node): string {
+if node.kind == "Name" {
+    return node.value
+}
+if (node.kind == "Member" or node.kind == "OptionalMember" or node.kind == "Index")
+    and node.children.len > 0
+{
+    return place_root(node.children[0])
+}
+return ""
+}
+
+/// A readable form of an assignment target for diagnostics.
+pub fn place_text(node: Node): string {
+if node.kind == "Name" {
+    return node.value
+}
+if (node.kind == "Member" or node.kind == "OptionalMember") and node.children.len > 0 {
+    return place_text(node.children[0]) + "." + node.value
+}
+if node.kind == "Index" and node.children.len > 0 {
+    return place_text(node.children[0]) + "[...]"
+}
+return ""
+}

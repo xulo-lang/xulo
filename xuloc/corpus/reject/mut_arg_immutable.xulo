@@ -1,0 +1,9 @@
+fn bump(x: mut number): number {
+    x = x + 1
+    x
+}
+
+fn main() {
+    let value = 1
+    print(bump(value))
+}

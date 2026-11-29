@@ -603,6 +603,50 @@ fn declared_const_flags(decl: Node): List<bool> {
     return out
 }
 
+/// A `mut` parameter takes a mutable place argument (`E0404`).
+fn check_mut_argument(ck: mut Checker, arg: Node, call: Node) {
+    let root = ck_util::place_root(arg)
+    if root == "" {
+        ck_diag::fail(ck,
+            call,
+            "E0404",
+            "cannot borrow as mutable: the argument is not a place",
+        )
+        return
+    }
+    let mut mutability = ck_diag::binding_mutability(ck, root)
+    if root == "self" {
+        if ck.self_mut {
+            mutability = 1
+        } else {
+            mutability = 0
+        }
+    } else if mutability < 0 {
+        // A module constant is a value, never a mutable place.
+        if ck_decls::value_type(ck, ck.current_module, root, 0) != "" {
+            mutability = 0
+        }
+    }
+    if mutability == 0 {
+        ck_diag::fail(ck,
+            call,
+            "E0404",
+            "cannot borrow `" + ck_util::place_text(arg) + "` as mutable",
+        )
+    }
+}
+
+fn verify_mut_arguments(ck: mut Checker, call: Node, decl: Node,
+                        skip_self: bool, args: List<Node>) {
+    let mut i = 0
+    while i < args.len and ck.error == "" {
+        if ck_decls::param_mut_at(decl, i, skip_self) {
+            check_mut_argument(ck, args[i], call)
+        }
+        i = i + 1
+    }
+}
+
 pub fn check_call(ck: mut Checker, node: Node): string {
     if node.children.len == 0 {
         return "unit"
@@ -641,6 +685,7 @@ pub fn check_call(ck: mut Checker, node: Node): string {
     }
     let mut arg_types: List<string> = []
     let mut arg_names: List<string> = []
+    let mut arg_nodes: List<Node> = []
     let mut i = 1
     while i < node.children.len {
         let mut arg = node.children[i]
@@ -652,6 +697,7 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         } else {
             arg_names.push("")
         }
+        arg_nodes.push(arg)
         arg_types.push(check_expr(ck, arg))
         i = i + 1
     }
@@ -866,6 +912,7 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         }
         p = p + 1
     }
+    verify_mut_arguments(ck, node, sig.decl, false, arg_nodes)
     if sig.type_params.len > 0 {
         let mut values: List<string> = []
         let mut v = 0
@@ -976,6 +1023,7 @@ pub fn check_fn_value_call(ck: mut Checker, node: Node, label: string, ty: strin
 
 pub fn check_method_call(ck: mut Checker, node: Node, callee: Node): string {
     let mut arg_types: List<string> = []
+    let mut arg_nodes: List<Node> = []
     let mut i = 1
     while i < node.children.len {
         let mut arg = node.children[i]
@@ -984,6 +1032,7 @@ pub fn check_method_call(ck: mut Checker, node: Node, callee: Node): string {
                 arg = arg.children[0]
             }
         }
+        arg_nodes.push(arg)
         arg_types.push(check_expr(ck, arg))
         i = i + 1
     }
@@ -1035,6 +1084,7 @@ pub fn check_method_call(ck: mut Checker, node: Node, callee: Node): string {
         }
         p = p + 1
     }
+    verify_mut_arguments(ck, node, sig.decl, true, arg_nodes)
     if sig.type_params.len > 0 {
         let mut values: List<string> = []
         let mut v = 0
