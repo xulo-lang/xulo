@@ -804,6 +804,13 @@ pub fn place_type(ck: mut Checker, node: Node): string {
         return ty
     }
     if node.kind == "Index" {
+        if node.children.len >= 1 {
+            let recv = ck_expr::check_expr(ck, node.children[0])
+            if recv == "string" {
+                ck_diag::fail(ck, node, "E0003", "a string index cannot be assigned")
+                return "unknown"
+            }
+        }
         return ck_expr::check_index(ck, node)
     }
     if node.kind == "Member" {

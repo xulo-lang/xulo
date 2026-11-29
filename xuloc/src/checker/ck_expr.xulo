@@ -1601,14 +1601,14 @@ pub fn check_index(ck: mut Checker, node: Node): string {
         return "unknown"
     }
     if ck_types::is_map(ck, recv) {
-        if !ck_types::assignable(ck, ck_types::map_key(ck, recv), index) {
-            ck_diag::fail(ck, 
-                node.children[1],
-                "E0201",
-                "map key expects `" + ck_types::map_key(ck, recv) + "`, found `" + index + "`",
-            )
-        }
-        return ck_types::map_value(ck, recv)
+        // A map is keyed with `get`/`set`, not subscripting (E0215).
+        ck_diag::fail(ck, node, "E0215", "`Map` is not subscriptable")
+        return "unknown"
+    }
+    if recv == "string" {
+        // Stage 0 accepts any string index and leaves the result untyped.
+        ck.complete = false
+        return "unknown"
     }
     if !ck_types::is_number(ck, index) {
         ck_diag::fail(ck, 

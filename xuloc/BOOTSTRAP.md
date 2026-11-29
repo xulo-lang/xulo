@@ -252,7 +252,8 @@ constructors, and `match` bindings, `Map<K, V>`, `Set<T>`, and `Array<T, N>` car
 through literals, constructors, members, indexing, iteration, and spread (a
 `let`-annotated `Array<T, N> = [ … ]` checks the literal's length against a
 literal `N`, `E0815`, and leaves a const `N` unchecked but reported as
-`E0818`),
+`E0818`; a `Map` is keyed through `get`/`set`, not subscripting, `E0215`; a
+string index reads as untyped),
 function types `fn(…)->…` and closures bind their parameters and returned
 type, union types `A | B` accept either member and `is` / `is not` narrow the
 tested binding in `if` branches (a tested type must have a runtime tag and fit

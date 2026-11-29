@@ -1,0 +1,4 @@
+fn main() {
+    let m: Map<string, number> = { a: 1 }
+    print(m["a"])
+}

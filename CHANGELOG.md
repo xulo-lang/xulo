@@ -49,6 +49,11 @@ values, and is left to a future standard-library `std/ui` module.
 - A generic function used as a value now carries its first type parameter's
   type (`T`), so a concrete `fn(…)` binding, argument, or return position is
   `E0201`/`E0202`/`E0003` exactly as in stage 0 instead of staying `unknown`.
+- Stage 1's checker now refuses `Map` subscripting (`E0215`, maps are keyed
+  through `get`/`set`) for both read and write, and accepts a string index on
+  the left of a read (stage 0 leaves the element untyped); assigning to a
+  string index is `E0003`. `reject/map_subscript_read.xulo` and
+  `reject/map_subscript_write.xulo` pin the diagnostics.
 - Stage 1's checker now tracks local mutability (`E0401`): a `let` binding needs
   `mut` to be assigned (including `s.x`/`xs[...]`), a parameter needs a `mut`
   marker (`x: mut T`), a closure parameter is immutable unless written `mut`,

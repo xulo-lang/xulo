@@ -1,0 +1,5 @@
+fn main() {
+    let mut m: Map<string, number> = { a: 1 }
+    m["a"] = 2
+    print(m.size)
+}

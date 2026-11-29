@@ -43,7 +43,8 @@
 // types of `Result<T, E>` carried through `?`, constructors, and `match`,
 // `Map<K, V>`, `Set<T>`, and `Array<T, N>` carry their element types through
 // literals, constructors, members, iteration, and spread (a `let`-annotated
-// array literal checks its length against a literal `N`: `E0815`/`E0818`),
+// array literal checks its length against a literal `N`: `E0815`/`E0818`; a
+// `Map` is keyed through `get`/`set`, not subscripting, `E0215`),
 // function types `fn(A)->R` and
 // closures (block and arrow bodies, captured locals) are checked, union types
 // `A|B` and `is` narrowing are modeled (a tested type must be testable and fit
