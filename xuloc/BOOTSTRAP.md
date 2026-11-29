@@ -228,7 +228,8 @@ A file-backed module is opaque (the checker has no loader), so calls into it
 leave `CheckResult.complete = false` instead of producing a false "not found";
 `use type` from such a module marks the name as a foreign type, and operations
 on the resulting `unknown` type stay unchecked. Simple structs are modeled:
-field types, constructors with named or positional fields, and member reads.
+field types, constructors with named or positional fields, and member reads; a
+struct whose fields store it back without an indirection is `E0113`.
 Enums are modeled with payload constructors and `match` arms
 (variant, literal, type, binder, wildcard, and guard patterns); a generic enum
 instantiation keeps its payload types through construction and binding.

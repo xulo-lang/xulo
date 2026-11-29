@@ -1,6 +1,6 @@
 // Checker: declaration collection and signature resolution.
 
-use ast::Node;
+use ast::{Node, node};
 use super::{Checker, FuncSig, MethodSig, ConstSig, FieldSig, StructSig, VariantSig, EnumSig, AliasSig, TraitImplSig, TypeBound, TypeNameSig};
 use super::ck_util;
 use super::ck_diag;
@@ -728,6 +728,7 @@ pub fn add_builtin_types(ck: mut Checker) {
                 module_id: "",
                 is_pub: true,
                 generic_params: [],
+                decl: node("Struct", "Error", 0, 0, 0, 0),
                 field_nodes: [],
                 fields: [FieldSig(name: "message", ty: "string")],
             ),
@@ -787,6 +788,7 @@ pub fn add_struct(ck: mut Checker, item: Node, module_id: string) {
             module_id: module_id,
             is_pub: ck_util::has_child_kind(item, "Pub"),
             generic_params: generic_params,
+            decl: item,
             field_nodes: field_nodes,
             fields: [],
         ),
@@ -815,6 +817,88 @@ pub fn resolve_structs(ck: mut Checker) {
         i = i + 1
     }
     ck.current_module = saved_module
+}
+
+/// Collect the structs a field type stores *inline*. `T?`, `List<T>`,
+/// `Map`/`Set`/`Array`, function types, and enums are indirections; a direct
+/// struct field, a tuple element, and a union member are not.
+fn collect_storage_deps(ck: Checker, ty: string, out: mut List<number>) {
+    if ty == "" or ty == "unknown" {
+        return
+    }
+    if ck_types::is_optional(ck, ty) or ck_types::is_fn_type(ck, ty) {
+        return
+    }
+    if ck_types::is_union(ck, ty) {
+        for member in ck_types::union_members(ck, ty) {
+            collect_storage_deps(ck, member, out)
+        }
+        return
+    }
+    if ck_types::is_tuple_type(ck, ty) {
+        for member in ck_types::tuple_types(ck, ty) {
+            collect_storage_deps(ck, member, out)
+        }
+        return
+    }
+    let index = find_struct_by_type(ck, ty)
+    if index >= 0 {
+        out.push(index)
+    }
+}
+
+fn struct_field_deps(ck: Checker, index: number): List<number> {
+    let mut out: List<number> = []
+    let fields = ck.structs[index].fields
+    let mut f = 0
+    while f < fields.len {
+        collect_storage_deps(ck, fields[f].ty, out)
+        f = f + 1
+    }
+    return out
+}
+
+fn reaches_struct(ck: Checker, start: number, target: number,
+                  visited: mut List<number>): bool {
+    let mut i = 0
+    while i < visited.len {
+        if visited[i] == start {
+            return false
+        }
+        i = i + 1
+    }
+    visited.push(start)
+    let deps = struct_field_deps(ck, start)
+    let mut d = 0
+    while d < deps.len {
+        if deps[d] == target {
+            return true
+        }
+        if reaches_struct(ck, deps[d], target, visited) {
+            return true
+        }
+        d = d + 1
+    }
+    return false
+}
+
+/// A struct whose fields store it (directly, through a tuple, or a union)
+/// without an indirection has no finite size (E0113).
+pub fn check_field_cycles(ck: mut Checker) {
+    let mut i = 0
+    while i < ck.structs.len and ck.error == "" {
+        let mut visited: List<number> = []
+        if reaches_struct(ck, i, i, visited) {
+            let decl = ck.structs[i].decl
+            let name = ck.structs[i].name
+            ck_diag::fail(ck,
+                decl,
+                "E0113",
+                "type `" + name + "` has a cyclic field definition",
+            )
+        }
+        i = i + 1
+    }
 }
 
 pub fn add_enum(ck: mut Checker, item: Node, module_id: string) {

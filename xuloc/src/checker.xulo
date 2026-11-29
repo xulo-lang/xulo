@@ -23,7 +23,8 @@
 // not understand instead of silently accepting them. Inline modules, their
 // `use` paths (aliases, groups, globs), and `pub use` re-exports are modeled;
 // a file-backed module is opaque because the checker has no loader. Simple
-// structs are modeled too: field types, constructors, and member reads.
+// structs are modeled too: field types, constructors, and member reads (a
+// struct whose fields store it back inline is `E0113`).
 // Enums are modeled with payload constructors and `match` arms (variant,
 // literal, type, binder, wildcard, and guard patterns); a generic enum
 // instantiation keeps its payload types through construction and binding.
@@ -181,6 +182,8 @@ pub struct StructSig {
     pub module_id: string,
     pub is_pub: bool,
     pub generic_params: List<string>,
+    /// The declaration, used to position a cyclic-field diagnostic.
+    pub decl: Node,
     /// Field type annotations, resolved after every struct name is known.
     pub field_nodes: List<Node>,
     pub fields: List<FieldSig>,
@@ -335,6 +338,7 @@ pub fn check(root: Node): CheckResult {
     ck_decls::collect_functions(checker, root, "")
     ck_module::resolve_uses(checker)
     ck_decls::resolve_structs(checker)
+    ck_decls::check_field_cycles(checker)
     ck_decls::resolve_enums(checker)
     ck_decls::resolve_function_signatures(checker)
     ck_decls::resolve_method_signatures(checker)
