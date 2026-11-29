@@ -799,6 +799,27 @@ pub fn add_struct(ck: mut Checker, item: Node, module_id: string) {
             field_nodes.push(child)
         }
     }
+    // A struct field name is unique (E0003).
+    let mut seen_fields: List<string> = []
+    for field in field_nodes {
+        let mut duplicate = false
+        let mut s = 0
+        while s < seen_fields.len {
+            if seen_fields[s] == field.value {
+                duplicate = true
+            }
+            s = s + 1
+        }
+        if duplicate {
+            ck_diag::fail(ck,
+                field,
+                "E0003",
+                "struct `" + item.value + "` has a duplicate field `"
+                    + field.value + "`",
+            )
+        }
+        seen_fields.push(field.value)
+    }
     ck.structs.push(
         StructSig(
             name: item.value,
@@ -940,6 +961,27 @@ pub fn add_enum(ck: mut Checker, item: Node, module_id: string) {
         if child.kind == "Variant" {
             variant_nodes.push(child)
         }
+    }
+    // An enum member name is unique (E0003).
+    let mut seen_variants: List<string> = []
+    for variant in variant_nodes {
+        let mut duplicate = false
+        let mut s = 0
+        while s < seen_variants.len {
+            if seen_variants[s] == variant.value {
+                duplicate = true
+            }
+            s = s + 1
+        }
+        if duplicate {
+            ck_diag::fail(ck,
+                variant,
+                "E0003",
+                "enum `" + item.value + "` has a duplicate member `"
+                    + variant.value + "`",
+            )
+        }
+        seen_variants.push(variant.value)
     }
     ck.enums.push(
         EnumSig(
@@ -1665,8 +1707,60 @@ pub fn collect_mod(ck: mut Checker, item: Node, parent: string) {
     }
 }
 
+/// Free-function parameter names are unique (E0003). Methods are exempt:
+/// stage 0 allows a method to repeat a parameter name.
+fn check_parameter_names(ck: mut Checker, item: Node): bool {
+    let mut names: List<string> = []
+    for child in item.children {
+        if child.kind == "Param" {
+            let name = child.value
+            if name == "self" or name == "mut self" {
+                continue
+            }
+            let mut duplicate = false
+            let mut i = 0
+            while i < names.len {
+                if names[i] == name {
+                    duplicate = true
+                }
+                i = i + 1
+            }
+            if duplicate {
+                ck_diag::fail(ck,
+                    child,
+                    "E0003",
+                    "parameter `" + name + "` shadows an earlier parameter of `"
+                        + item.value + "`",
+                )
+                return false
+            }
+            names.push(name)
+        }
+    }
+    return true
+}
+
 pub fn add_function(ck: mut Checker, item: Node, module_id: string) {
     if ck.error != "" {
+        return
+    }
+    if find_function_in(ck, module_id, item.value) >= 0 {
+        ck_diag::fail(ck,
+            item,
+            "E0003",
+            "function `" + item.value + "` is already defined",
+        )
+        return
+    }
+    if find_const_in(ck, module_id, item.value) >= 0 {
+        ck_diag::fail(ck,
+            item,
+            "E0003",
+            "binding `" + item.value + "` is already declared in this scope",
+        )
+        return
+    }
+    if !check_parameter_names(ck, item) {
         return
     }
     note_generic_params(ck, item)
@@ -1806,6 +1900,16 @@ pub fn resolve_function_signatures(ck: mut Checker) {
 
 pub fn add_const_sig(ck: mut Checker, item: Node, module_id: string) {
     if ck.error != "" {
+        return
+    }
+    if find_const_in(ck, module_id, item.value) >= 0
+        or find_function_in(ck, module_id, item.value) >= 0
+    {
+        ck_diag::fail(ck,
+            item,
+            "E0003",
+            "binding `" + item.value + "` is already declared in this scope",
+        )
         return
     }
     ck.current_module = module_id

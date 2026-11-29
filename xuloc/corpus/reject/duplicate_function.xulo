@@ -1,0 +1,11 @@
+fn value(): number {
+    1
+}
+
+fn value(): number {
+    2
+}
+
+fn main() {
+    print(value())
+}

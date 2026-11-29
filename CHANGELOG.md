@@ -49,6 +49,11 @@ values, and is left to a future standard-library `std/ui` module.
 - A generic function used as a value now carries its first type parameter's
   type (`T`), so a concrete `fn(…)` binding, argument, or return position is
   `E0201`/`E0202`/`E0003` exactly as in stage 0 instead of staying `unknown`.
+- Stage 1's checker now rejects duplicate declarations (`E0003`): a struct
+  field name, an enum member name, a function name, a `const` name (including a
+  function/const collision), and a free function's parameter name. Methods may
+  repeat a parameter name, and duplicate generic parameters remain accepted,
+  matching stage 0. `reject/duplicate_*.xulo` pin the diagnostics.
 - Stage 1's checker now models `unit` as a bottom-like "no value": it can
   stand in any value position (`let n: number = print(1)` is accepted), while a
   real value cannot satisfy a `unit` expectation. A `match`'s first arm fixes

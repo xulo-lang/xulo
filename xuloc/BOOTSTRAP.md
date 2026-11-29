@@ -285,7 +285,8 @@ also `E0807`, since methods infer their arguments,
 a
 `trait` declaration is accepted with
 dispatch left opaque, `struct`/`enum`/`type`/`trait` names share one namespace
-per module (a duplicate is `E0003`), a macro definition body is skipped and a macro
+per module (a duplicate is `E0003`; so are a duplicate struct field, enum
+member, function, `const`, or free-function parameter), a macro definition body is skipped and a macro
 invocation is `unknown` (with a declared macro, unresolved names stay opaque),
 a name bound by an external `use` path stays opaque and a named function used
 as a value carries its signature (a generic one's value is not callable,

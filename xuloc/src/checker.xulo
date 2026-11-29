@@ -70,7 +70,9 @@
 // parameter requires one (a method member always rejects the list), and
 // a `trait` declaration is
 // accepted with dispatch left opaque, a repeated
-// `struct`/`enum`/`type`/`trait` name in one module is `E0003`, macro definition
+// `struct`/`enum`/`type`/`trait` name in one module is `E0003` (as are a
+// duplicate struct field, enum member, function, `const`, or free-function
+// parameter), macro definition
 // bodies are skipped and
 // a macro invocation is `unknown` (a declared macro also makes unresolved
 // names opaque), names imported from an external module are opaque, a named

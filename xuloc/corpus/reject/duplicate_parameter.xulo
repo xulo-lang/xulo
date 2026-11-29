@@ -1,0 +1,7 @@
+fn add(x: number, x: number): number {
+    x
+}
+
+fn main() {
+    print(add(1, 2))
+}

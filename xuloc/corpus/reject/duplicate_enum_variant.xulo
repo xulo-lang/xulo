@@ -1,0 +1,8 @@
+enum E {
+    A,
+    A
+}
+
+fn main() {
+    print(E::A)
+}
