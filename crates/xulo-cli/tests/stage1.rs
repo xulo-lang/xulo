@@ -361,6 +361,8 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/derive_duplicate.xulo", false),
         ("xuloc/corpus/reject/derive_on_function.xulo", false),
         ("xuloc/corpus/reject/derive_generic_type.xulo", false),
+        ("xuloc/corpus/reject/macro_on_struct.xulo", false),
+        ("xuloc/corpus/reject/test_on_struct.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);

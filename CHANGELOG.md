@@ -51,10 +51,14 @@ values, and is left to a future standard-library `std/ui` module.
   `E0201`/`E0202`/`E0003` exactly as in stage 0 instead of staying `unknown`.
 - Stage 1's checker now checks `#[derive(…)]`: a second `#[derive(Debug)]`
   on one type is `E0805`, deriving on a function/impl/trait/type alias/const is
-  `E0109`, and deriving on a generic struct/enum is `E0112`. An unknown
-  attribute name (`E0108`) and an unknown derive macro (`E1005`) stay lenient.
-  `reject/derive_duplicate.xulo`, `reject/derive_on_function.xulo`, and
-  `reject/derive_generic_type.xulo` pin the diagnostics.
+  `E0109`, and deriving on a generic struct/enum is `E0112`. The function-only
+  attributes `#[macro]`, `#[macro_attr]`, `#[macro_derive]`, and `#[test]` are
+  also `E0109` on a struct/enum/impl/trait/alias/const. An unknown attribute
+  name (`E0108`), an unknown derive macro (`E1005`), and a `#[test]`/`#[macro]`
+  shape error (`E0110`/`E1010`) stay lenient.
+  `reject/derive_duplicate.xulo`, `reject/derive_on_function.xulo`,
+  `reject/derive_generic_type.xulo`, `reject/macro_on_struct.xulo`, and
+  `reject/test_on_struct.xulo` pin the diagnostics.
 - Stage 1's checker now rejects duplicate declarations (`E0003`): a struct
   field name, an enum member name, a function name, a `const` name (including a
   function/const collision), and a free function's parameter name. Methods may

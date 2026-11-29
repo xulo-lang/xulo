@@ -1,0 +1,8 @@
+#[test]
+struct S {
+    x: number
+}
+
+fn main() {
+    print(1)
+}

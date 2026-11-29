@@ -288,7 +288,9 @@ dispatch left opaque, `struct`/`enum`/`type`/`trait` names share one namespace
 per module (a duplicate is `E0003`; so are a duplicate struct field, enum
 member, function, `const`, or free-function parameter), a `#[derive(…)]` on a
 function/impl/trait/alias/const is `E0109`, a second `#[derive(Debug)]` is
-`E0805`, and deriving on a generic type is `E0112`; a macro definition body is skipped and a macro
+`E0805`, deriving on a generic type is `E0112`, and
+`#[macro]`/`#[macro_attr]`/`#[macro_derive]`/`#[test]` are function-only
+(`E0109` elsewhere); a macro definition body is skipped and a macro
 invocation is `unknown` (with a declared macro, unresolved names stay opaque),
 a name bound by an external `use` path stays opaque and a named function used
 as a value carries its signature (a generic one's value is not callable,

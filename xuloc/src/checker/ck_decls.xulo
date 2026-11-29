@@ -764,18 +764,48 @@ pub fn add_builtin_types(ck: mut Checker) {
     }
 }
 
-/// Reject `#[derive(…)]` on a declaration that cannot carry it (`E0109`).
-fn reject_derive_target(ck: mut Checker, item: Node, label: string) {
+/// Fail the first attribute whose name is in `names` on a declaration that
+/// cannot carry it (`E0109`).
+fn reject_attr_names(ck: mut Checker, item: Node, label: string,
+                     names: List<string>): bool {
     for child in item.children {
-        if child.kind == "Attribute" and child.value == "derive" {
-            ck_diag::fail(ck,
-                child,
-                "E0109",
-                "attribute `derive` is not valid on " + label,
-            )
-            return
+        if child.kind == "Attribute" {
+            let mut hit = false
+            for name in names {
+                if child.value == name {
+                    hit = true
+                }
+            }
+            if hit {
+                ck_diag::fail(ck,
+                    child,
+                    "E0109",
+                    "attribute `" + child.value + "` is not valid on " + label,
+                )
+                return false
+            }
         }
     }
+    return true
+}
+
+/// Reject `#[derive(…)]` on a declaration that cannot carry it (`E0109`).
+fn reject_derive_target(ck: mut Checker, item: Node, label: string) {
+    let names: List<string> = ["derive"]
+    let _ = reject_attr_names(ck, item, label, names)
+}
+
+/// Reject every built-in attribute on a non-function declaration.
+fn reject_non_fn_attrs(ck: mut Checker, item: Node, label: string) {
+    let names: List<string> = ["derive", "macro", "macro_attr", "macro_derive", "test"]
+    let _ = reject_attr_names(ck, item, label, names)
+}
+
+/// Reject the function-only macro/test attributes on a struct/enum (a
+/// `#[derive]` is checked separately).
+fn reject_macro_test_attrs(ck: mut Checker, item: Node, label: string) {
+    let names: List<string> = ["macro", "macro_attr", "macro_derive", "test"]
+    let _ = reject_attr_names(ck, item, label, names)
 }
 
 /// Validate `#[derive(…)]` on a struct/enum: a generic type cannot derive
@@ -835,6 +865,7 @@ pub fn add_struct(ck: mut Checker, item: Node, module_id: string) {
         return
     }
     check_type_derives(ck, item, ck_util::has_child_kind(item, "GenericParams"))
+    reject_macro_test_attrs(ck, item, "a struct")
     note_generic_params(ck, item)
     let mut generic_params: List<string> = []
     for child in item.children {
@@ -999,6 +1030,7 @@ pub fn add_enum(ck: mut Checker, item: Node, module_id: string) {
         return
     }
     check_type_derives(ck, item, ck_util::has_child_kind(item, "GenericParams"))
+    reject_macro_test_attrs(ck, item, "an enum")
     note_generic_params(ck, item)
     let mut generic_params: List<string> = []
     for child in item.children {
@@ -1056,7 +1088,7 @@ pub fn add_alias(ck: mut Checker, item: Node, module_id: string) {
     if find_alias_in(ck, module_id, item.value) >= 0 {
         return
     }
-    reject_derive_target(ck, item, "a type alias")
+    reject_non_fn_attrs(ck, item, "a type alias")
     note_generic_params(ck, item)
     let mut type_node = item
     for child in item.children {
@@ -1133,7 +1165,7 @@ pub fn generic_bounds(item: Node): List<TypeBound> {
 /// pass, so a generic trait keeps the analysis partial.
 pub fn add_trait(ck: mut Checker, item: Node, module_id: string) {
     note_generic_params(ck, item)
-    reject_derive_target(ck, item, "a trait")
+    reject_non_fn_attrs(ck, item, "a trait")
     if ck_util::has_child_kind(item, "GenericParams") {
         // A trait is a fixed contract: it may not declare parameters (E0810).
         ck_diag::fail(ck, item, "E0810", "a trait may not declare generic parameters")
@@ -1212,7 +1244,7 @@ fn type_mentions_name(node: Node, name: string): bool {
 }
 
 pub fn add_impl(ck: mut Checker, item: Node, module_id: string) {
-    reject_derive_target(ck, item, "an impl")
+    reject_non_fn_attrs(ck, item, "an impl")
     note_generic_params(ck, item)
     let impl_params = generic_param_names(item)
     let mut type_names: List<string> = []
@@ -1963,7 +1995,7 @@ pub fn add_const_sig(ck: mut Checker, item: Node, module_id: string) {
     if ck.error != "" {
         return
     }
-    reject_derive_target(ck, item, "a const binding")
+    reject_non_fn_attrs(ck, item, "a const binding")
     if ck.error != "" {
         return
     }
