@@ -744,6 +744,7 @@ pub fn check_const(ck: mut Checker, item: Node) {
         )
     }
     ck_diag::bind(ck, item.value, ty)
+    ck_diag::note_binding_width(ck, item.value, width)
 }
 
 pub fn check_let(ck: mut Checker, item: Node) {
@@ -877,6 +878,32 @@ pub fn check_let(ck: mut Checker, item: Node) {
     }
     let actual = ck_expr::check_expr_move(ck, initializer)
     if ck.error == "" and is_array and initializer.kind == "List" {
+        let mut elem_width = ""
+        for part in array_node.children {
+            if part.kind == "TypeArgs" and part.children.len > 0 {
+                let elem = part.children[0]
+                if elem.kind == "TypeName" and is_integer_width(elem.value) {
+                    elem_width = elem.value
+                }
+            }
+        }
+        if elem_width != "" {
+            for element in initializer.children {
+                let value_w = value_width(ck, element)
+                if value_w == "@skip" or value_w == "@literal" {
+                    continue
+                }
+                if value_w != elem_width {
+                    ck_diag::fail(ck,
+                        element,
+                        "E0202",
+                        "array element must be `" + elem_width
+                            + "`, found `" + width_display(value_w) + "`",
+                    )
+                    return
+                }
+            }
+        }
         // `let a: Array<T, N> = [ … ]`: a literal length is checked against a
         // literal `N` (E0815); a const parameter is not known statically
         // (E0818). A non-literal initializer keeps the partial model.

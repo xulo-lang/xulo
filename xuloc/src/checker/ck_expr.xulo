@@ -992,7 +992,7 @@ pub fn check_call(ck: mut Checker, node: Node): string {
                 ck_diag::fail(ck, node, "E0807", "`" + name + "` accepts no type arguments")
                 return "unknown"
             }
-            return check_variant_constructor(ck, node, enum_index, name, arg_names, arg_types)
+            return check_variant_constructor(ck, node, enum_index, name, arg_names, arg_types, arg_nodes)
         }
     }
     let index = ck_decls::resolve_function(ck, ck.current_module, name, 0)
@@ -1251,15 +1251,6 @@ pub fn check_method_call(ck: mut Checker, node: Node, callee: Node): string {
     }
     verify_mut_arguments(ck, node, sig.decl, true, arg_nodes)
     verify_shared_arguments(ck, node, sig.decl, true, arg_nodes)
-    let mut w = 0
-    while w < arg_nodes.len and ck.error == "" {
-        ck_stmt::check_literal_width(
-            ck,
-            arg_nodes[w],
-            ck_decls::param_width_at(sig.decl, w, true),
-        )
-        w = w + 1
-    }
     if sig.type_params.len > 0 {
         let mut values: List<string> = []
         let mut v = 0
@@ -1570,7 +1561,8 @@ pub fn check_struct_constructor(ck: mut Checker, node: Node, index: number,
 }
 
 pub fn check_variant_constructor(ck: mut Checker, node: Node, enum_index: number,
-                             path: string, labels: List<string>, types: List<string>): string {
+                             path: string, labels: List<string>, types: List<string>,
+                             nodes: List<Node>): string {
     let parts = ck_util::split_path(path)
     let variant = parts[parts.len - 1]
     let v = ck_decls::variant_index(ck, enum_index, variant)
@@ -1654,6 +1646,29 @@ pub fn check_variant_constructor(ck: mut Checker, node: Node, enum_index: number
                 )
             }
             return ck_decls::enum_canonical(ck, enum_index)
+        }
+        let field_width = fields[target].written_width
+        if field_width != "" and i < nodes.len {
+            let value_w = ck_stmt::value_width(ck, nodes[i])
+            let mut fits = true
+            let mut found = ck_stmt::width_display(value_w)
+            if value_w == "@skip" {
+                fits = true
+            } else if value_w == "@literal" {
+                found = "number"
+                fits = ck_stmt::literal_fits_width_node(nodes[i], field_width)
+            } else if value_w != field_width {
+                fits = false
+            }
+            if !fits {
+                ck_diag::fail(ck,
+                    node,
+                    "E0003",
+                    "argument to `" + path + "` must be `" + field_width
+                        + "`, found `" + found + "`",
+                )
+                return ck_decls::enum_canonical(ck, enum_index)
+            }
         }
         i = i + 1
     }

@@ -1,0 +1,8 @@
+enum Small {
+    Value(u8)
+}
+
+fn main() {
+    let item = Small::Value(256)
+    print(1)
+}

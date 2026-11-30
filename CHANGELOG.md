@@ -31,9 +31,12 @@ values, and is left to a future standard-library `std/ui` module.
   `u8` free-function parameter (`E0202`), stored in a `u8` struct field
   (`E0202`), or returned from a `u8` function (`E0203`); a binding that is
   itself `u8` is accepted. A non-empty `List<u8>` literal is `List<number>`
-  (`E0201`) unless its elements are `u8` bindings, and an empty list is
-  accepted. Method parameters, field assignment, and expressions stay with the
-  partial `number` model. `reject/width_*.xulo` pin the diagnostics.
+  (`E0201`) unless its elements are `u8` bindings, an `Array<u8, N>` element
+  rejects a `number` binding (`E0202`) but accepts a literal, an enum payload
+  rejects a `number` or an out-of-range literal (`E0003`), and a `const`
+  binding carries its width. Method parameters, field assignment, and
+  expressions stay with the partial `number` model. `reject/width_*.xulo` pin
+  the diagnostics.
 - Stage 1's checker rejects a free function named `main` that requires
   arguments (`E0003`, listing the required parameters): both runtimes call
   `main` with none, while defaulted parameters are allowed. A method named

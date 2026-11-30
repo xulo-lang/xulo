@@ -2597,25 +2597,37 @@ pub fn resolve_enums(ck: mut Checker) {
                     for part in child.children {
                         if part.kind == "PayloadField" {
                             let mut ty = "unknown"
+                            let mut width = ""
                             let mut node = part
                             for type_child in part.children {
                                 if ck_types::is_type_node(ck, type_child) {
                                     ty = ck_types::type_of(ck, type_child)
                                     node = type_child
+                                    if type_child.kind == "TypeName"
+                                        and ck_types::is_integer_width(type_child.value)
+                                    {
+                                        width = type_child.value
+                                    }
                                 }
                             }
                             variant_fields.push(FieldSig(
                                 name: part.value,
                                 ty: ty,
-                                written_width: "",
+                                written_width: width,
                             ))
                             type_nodes.push(node)
                         } else if ck_types::is_type_node(ck, part) {
+                            let mut width = ""
+                            if part.kind == "TypeName"
+                                and ck_types::is_integer_width(part.value)
+                            {
+                                width = part.value
+                            }
                             variant_fields.push(
                                 FieldSig(
                                     name: "",
                                     ty: ck_types::type_of(ck, part),
-                                    written_width: "",
+                                    written_width: width,
                                 ),
                             )
                             type_nodes.push(part)

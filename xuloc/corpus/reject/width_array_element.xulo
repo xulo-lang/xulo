@@ -1,0 +1,5 @@
+fn main() {
+    let value = 1
+    let items: Array<u8, 1> = [value]
+    print(items)
+}
