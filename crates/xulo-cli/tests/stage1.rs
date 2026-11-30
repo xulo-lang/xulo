@@ -442,6 +442,8 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/duplicate_let_object.xulo", false),
         ("xuloc/corpus/reject/duplicate_module_let.xulo", false),
         ("xuloc/corpus/reject/duplicate_let_const.xulo", false),
+        ("xuloc/corpus/reject/relative_self_path.xulo", false),
+        ("xuloc/corpus/reject/relative_super_path.xulo", false),
         ("xuloc/corpus/reject/width_arg_literal_sum.xulo", false),
         ("xuloc/corpus/reject/import_duplicate.xulo", false),
         ("xuloc/corpus/reject/import_local_collision.xulo", false),

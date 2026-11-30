@@ -1,0 +1,7 @@
+fn helper(): number {
+    return 1
+}
+
+fn main() {
+    print(self::helper())
+}

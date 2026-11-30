@@ -26,6 +26,10 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker rejects a relative `self::…`/`super::…` path in
+  expression position (`E0003`, `unknown enum`), matching stage 0; `use
+  self::…`/`use super::…` remains the supported form. `reject/relative_*_path.xulo`
+  pin it.
 - Stage 1's checker rejects a repeated binding in the same lexical scope
   (`E0003`): a second `let`/`const` with the same name, a `let` against a
   `const`, a destructuring name that repeats or collides with an existing

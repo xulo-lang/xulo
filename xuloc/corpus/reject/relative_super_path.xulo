@@ -1,0 +1,19 @@
+mod outer {
+    fn helper(): number {
+        return 1
+    }
+
+    mod inner {
+        pub fn run(): number {
+            return super::helper()
+        }
+    }
+
+    pub fn start(): number {
+        return inner::run()
+    }
+}
+
+fn main() {
+    print(outer::start())
+}

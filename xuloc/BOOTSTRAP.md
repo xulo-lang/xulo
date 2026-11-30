@@ -228,9 +228,10 @@ child's parent (including the package root), and module bodies are checked. A
 module's bound names are unique (`E0104`: duplicate imports, an import against
 a declaration or child module, or a glob member against an existing name), and
 a `use m::x` from an inline module must name an export (`E0601`) that is
-`pub` (`E0602`), and a qualified `m::f`/`m::K`/`m::S` from outside `m` must be
+`pub` (`E0602`), a qualified `m::f`/`m::K`/`m::S` from outside `m` must be
 `pub` (`E0602`; access from `m` itself and opaque/external modules are
-unchecked). A free function named `main` (in any module) must not have
+unchecked), and a relative `self::…`/`super::…` path in expression position is
+`E0003` (`use self::…`/`use super::…` is the supported form). A free function named `main` (in any module) must not have
 required parameters (`E0003`; defaulted parameters are fine), since both
 runtimes call it with none. An unknown package head stays opaque, since the checker has
 no manifest. A file-backed module is opaque (the checker has no loader), so calls into it

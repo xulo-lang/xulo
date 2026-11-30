@@ -640,6 +640,9 @@ pub fn check_qualified_privacy(ck: mut Checker, node: Node, path: string) {
     }
     let head = parts[0]
     if head == "self" or head == "super" {
+        // Stage 0 does not resolve a relative path in expression position;
+        // `use self::…`/`use super::…` is the supported form.
+        ck_diag::fail(ck, node, "E0003", "unknown enum `" + head + "`")
         return
     }
     let member = parts[parts.len - 1]
