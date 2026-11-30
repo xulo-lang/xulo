@@ -10,6 +10,16 @@ use super::ck_decls;
 use super::ck_stmt;
 
 pub fn check_expr(ck: mut Checker, node: Node): string {
+    return check_expr_with(ck, node, false)
+}
+
+/// Like `check_expr`, but a `move` at this node is in an allowed position
+/// (a `let` initializer, an argument, or a `return`).
+pub fn check_expr_move(ck: mut Checker, node: Node): string {
+    return check_expr_with(ck, node, true)
+}
+
+fn check_expr_with(ck: mut Checker, node: Node, allow_move: bool): string {
     if ck.error != "" {
         return "unknown"
     }
@@ -17,6 +27,14 @@ pub fn check_expr(ck: mut Checker, node: Node): string {
         return ck_types::literal_type(ck, node.value)
     }
     if node.kind == "Name" {
+        if ck_diag::is_moved(ck, node.value) {
+            ck_diag::fail(ck,
+                node,
+                "E0403",
+                "cannot use moved value `" + node.value + "`",
+            )
+            return "unknown"
+        }
         let mut ty = ck_diag::lookup(ck, node.value)
         if ty == "" {
             ty = ck_decls::value_type(ck, ck.current_module, node.value, 0)
@@ -111,13 +129,13 @@ pub fn check_expr(ck: mut Checker, node: Node): string {
         if node.children.len == 0 {
             return "unit"
         }
-        return check_expr(ck, node.children[0])
+        return check_expr_with(ck, node.children[0], allow_move)
     }
     if node.kind == "Binary" {
         return check_binary(ck, node)
     }
     if node.kind == "Unary" {
-        return check_unary(ck, node)
+        return check_unary(ck, node, allow_move)
     }
     if node.kind == "Call" {
         return check_call(ck, node)
@@ -375,9 +393,42 @@ pub fn check_lock(ck: mut Checker, node: Node): string {
     return result
 }
 
-pub fn check_unary(ck: mut Checker, node: Node): string {
+pub fn check_unary(ck: mut Checker, node: Node, allow_move: bool): string {
     if node.children.len == 0 {
         return "unit"
+    }
+    if node.value == "move" {
+        if !allow_move {
+            ck_diag::fail(ck,
+                node,
+                "E0403",
+                "`move` is only allowed in a `let` initializer, an argument, or a `return`",
+            )
+            return "unknown"
+        }
+        let operand = node.children[0]
+        if operand.kind != "Name" {
+            ck_diag::fail(ck,
+                node,
+                "E0403",
+                "a transfer moves a whole binding, never a part of one or a computed value",
+            )
+            return "unknown"
+        }
+        if ck_diag::binding_borrow(ck, operand.value) {
+            ck_diag::fail(ck,
+                node,
+                "E0403",
+                "cannot move `" + operand.value + "`: it is a borrow, not an owned binding",
+            )
+            return "unknown"
+        }
+        let ty = check_expr(ck, operand)
+        if ck.error != "" {
+            return "unknown"
+        }
+        ck_diag::mark_moved(ck, operand.value)
+        return ty
     }
     let ty = check_expr(ck, node.children[0])
     if ck.error != "" {
@@ -410,7 +461,7 @@ pub fn check_unary(ck: mut Checker, node: Node): string {
         }
         return "number"
     }
-    if node.value == "shared" or node.value == "copy" or node.value == "move" {
+    if node.value == "shared" or node.value == "copy" {
         return ty
     }
     ck_diag::fail(ck, node, "E0003", "stage 1 checker does not support `" + node.value + "` yet")
@@ -765,6 +816,16 @@ pub fn check_call(ck: mut Checker, node: Node): string {
     if callee.kind == "Name" or callee.kind == "Path" {
         name = callee.value
     }
+    // A struct/enum constructor's field values are not argument positions:
+    // `S(v: move x)` is `E0403`, while a function/method argument may move.
+    let mut allow_arg_move = true
+    if callee.kind == "Name" or callee.kind == "Path" {
+        if ck_decls::resolve_struct(ck, ck.current_module, name, 0) >= 0
+            or ck_decls::resolve_variant_path(ck, name) >= 0
+        {
+            allow_arg_move = false
+        }
+    }
     let mut arg_types: List<string> = []
     let mut arg_names: List<string> = []
     let mut arg_nodes: List<Node> = []
@@ -780,7 +841,11 @@ pub fn check_call(ck: mut Checker, node: Node): string {
             arg_names.push("")
         }
         arg_nodes.push(arg)
-        arg_types.push(check_expr(ck, arg))
+        if allow_arg_move {
+            arg_types.push(check_expr_move(ck, arg))
+        } else {
+            arg_types.push(check_expr(ck, arg))
+        }
         i = i + 1
     }
     if ck.error != "" {
@@ -1050,9 +1115,9 @@ pub fn check_closure(ck: mut Checker, node: Node): string {
     for child in node.children {
         if child.kind == "Param" {
             if ck_stmt::param_is_mut(node, child.value) {
-                ck_diag::bind_mut(ck, child.value, params[index])
+                ck_diag::bind_param(ck, child.value, params[index], true, false)
             } else {
-                ck_diag::bind(ck, child.value, params[index])
+                ck_diag::bind_param(ck, child.value, params[index], false, false)
             }
             index = index + 1
         }
@@ -1116,7 +1181,7 @@ pub fn check_method_call(ck: mut Checker, node: Node, callee: Node): string {
             }
         }
         arg_nodes.push(arg)
-        arg_types.push(check_expr(ck, arg))
+        arg_types.push(check_expr_move(ck, arg))
         i = i + 1
     }
     if callee.children.len == 0 {

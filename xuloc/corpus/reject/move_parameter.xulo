@@ -1,0 +1,12 @@
+fn consume(value: number): number {
+    return value
+}
+
+fn take(value: number): number {
+    let owned = move value
+    return consume(owned)
+}
+
+fn main() {
+    print(take(1))
+}

@@ -1,0 +1,9 @@
+fn take(value: number): number {
+    return value
+}
+
+fn main() {
+    let value = 1
+    let other = move (value + 1)
+    print(take(other))
+}

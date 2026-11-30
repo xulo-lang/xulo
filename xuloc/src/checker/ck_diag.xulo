@@ -39,19 +39,26 @@ pub fn scope_active(ck: Checker, scope: number): bool {
 }
 
 pub fn bind(ck: mut Checker, name: string, ty: string) {
-    bind_with(ck, name, ty, false, false)
+    bind_with(ck, name, ty, false, false, false)
 }
 
 pub fn bind_mut(ck: mut Checker, name: string, ty: string) {
-    bind_with(ck, name, ty, true, false)
+    bind_with(ck, name, ty, true, false, false)
 }
 
 pub fn bind_shared(ck: mut Checker, name: string, ty: string, is_mut: bool) {
-    bind_with(ck, name, ty, is_mut, true)
+    bind_with(ck, name, ty, is_mut, true, false)
+}
+
+/// A function, method, or closure parameter is a borrow, so `move` cannot
+/// transfer it out.
+pub fn bind_param(ck: mut Checker, name: string, ty: string, is_mut: bool,
+                  is_shared: bool) {
+    bind_with(ck, name, ty, is_mut, is_shared, true)
 }
 
 fn bind_with(ck: mut Checker, name: string, ty: string, is_mut: bool,
-             is_shared: bool) {
+             is_shared: bool, is_borrow: bool) {
     if name == "" or name == "_" {
         return
     }
@@ -62,6 +69,8 @@ fn bind_with(ck: mut Checker, name: string, ty: string, is_mut: bool,
         scope: scope,
         is_mut: is_mut,
         is_shared: is_shared,
+        is_moved: false,
+        is_borrow: is_borrow,
     ))
 }
 
@@ -93,6 +102,42 @@ pub fn binding_shared(ck: Checker, name: string): bool {
         }
     }
     return false
+}
+
+pub fn binding_borrow(ck: Checker, name: string): bool {
+    let mut i = ck.bindings.len
+    while i > 0 {
+        i = i - 1
+        let binding = ck.bindings[i]
+        if binding.name == name and scope_active(ck, binding.scope) {
+            return binding.is_borrow
+        }
+    }
+    return false
+}
+
+pub fn is_moved(ck: Checker, name: string): bool {
+    let mut i = ck.bindings.len
+    while i > 0 {
+        i = i - 1
+        let binding = ck.bindings[i]
+        if binding.name == name and scope_active(ck, binding.scope) {
+            return binding.is_moved
+        }
+    }
+    return false
+}
+
+pub fn mark_moved(ck: mut Checker, name: string) {
+    let mut i = ck.bindings.len
+    while i > 0 {
+        i = i - 1
+        let active = ck.bindings[i].scope
+        if ck.bindings[i].name == name and scope_active(ck, active) {
+            ck.bindings[i].is_moved = true
+            return
+        }
+    }
 }
 
 pub fn push_lock(ck: mut Checker, name: string) {

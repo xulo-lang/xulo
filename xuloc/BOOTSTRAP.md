@@ -280,8 +280,11 @@ an `impl<T> Type<T>` method refines its `T` from the receiver type at the call
 site, an impl's `const N: int` must occur in the implemented type (`E0817`) and
 is bound as a value in its methods, assignment requires a `mut` binding
 (`let mut`, `x: mut T`, `mut self`; a loop variable is implicitly mutable) so
-a `self` method cannot assign to its receiver (`E0401`), and a `mut`
-parameter's argument must be a mutable place (`E0404`), trait methods register as `Trait::method` signatures with their declared
+a `self` method cannot assign to its receiver (`E0401`), a `mut`
+parameter's argument must be a mutable place (`E0404`), and `move` transfers a
+whole owned binding only as a `let` initializer, an argument, or a `return`
+(not a parameter/receiver and never a field or computed value), after which a
+use is `E0403`, trait methods register as `Trait::method` signatures with their declared
 return types, `impl Trait for Type` also registers its methods on `Type` (so
 `self` is typed and `recv.method()` works), must provide every trait method
 with a matching signature, and may not define a method the trait does not

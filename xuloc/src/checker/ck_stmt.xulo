@@ -121,11 +121,11 @@ pub fn check_function(ck: mut Checker, item: Node) {
     while p < sig.params.len {
         let name = param_name(ck, item, p)
         if param_is_shared(item, name) {
-            ck_diag::bind_shared(ck, name, sig.params[p], param_is_mut(item, name))
+            ck_diag::bind_param(ck, name, sig.params[p], param_is_mut(item, name), true)
         } else if param_is_mut(item, name) {
-            ck_diag::bind_mut(ck, name, sig.params[p])
+            ck_diag::bind_param(ck, name, sig.params[p], true, false)
         } else {
-            ck_diag::bind(ck, name, sig.params[p])
+            ck_diag::bind_param(ck, name, sig.params[p], false, false)
         }
         p = p + 1
     }
@@ -190,16 +190,16 @@ pub fn check_method(ck: mut Checker, item: Node, owner: string) {
     let saved_self_mut = ck.self_mut
     ck.self_mut = receiver_mut
     ck_diag::enter_scope(ck)
-    ck_diag::bind(ck, "self", sig.owner)
+    ck_diag::bind_param(ck, "self", sig.owner, receiver_mut, false)
     let mut p = 0
     while p < sig.param_names.len and p < sig.params.len {
         let name = sig.param_names[p]
         if param_is_shared(item, name) {
-            ck_diag::bind_shared(ck, name, sig.params[p], param_is_mut(item, name))
+            ck_diag::bind_param(ck, name, sig.params[p], param_is_mut(item, name), true)
         } else if param_is_mut(item, name) {
-            ck_diag::bind_mut(ck, name, sig.params[p])
+            ck_diag::bind_param(ck, name, sig.params[p], true, false)
         } else {
-            ck_diag::bind(ck, name, sig.params[p])
+            ck_diag::bind_param(ck, name, sig.params[p], false, false)
         }
         p = p + 1
     }
@@ -549,7 +549,7 @@ pub fn check_let(ck: mut Checker, item: Node) {
             return
         }
     }
-    let actual = ck_expr::check_expr(ck, initializer)
+    let actual = ck_expr::check_expr_move(ck, initializer)
     if ck.error == "" and is_array and initializer.kind == "List" {
         // `let a: Array<T, N> = [ … ]`: a literal length is checked against a
         // literal `N` (E0815); a const parameter is not known statically
@@ -1007,7 +1007,7 @@ pub fn place_type(ck: mut Checker, node: Node): string {
 pub fn check_return(ck: mut Checker, stmt: Node) {
     let mut actual = "unit"
     if stmt.children.len > 0 {
-        actual = ck_expr::check_expr(ck, stmt.children[0])
+        actual = ck_expr::check_expr_move(ck, stmt.children[0])
     }
     if ck.error != "" {
         return

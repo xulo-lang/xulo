@@ -26,6 +26,13 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker models `move` (`E0403`): it transfers a whole owned
+  binding only as a `let` initializer, a call argument, or a `return`; a
+  parameter/receiver is a borrow, a field or computed value is not movable,
+  and any later use of the moved binding is rejected. `copy` stays a plain
+  read. `reject/move_not_place.xulo`, `reject/move_parameter.xulo`,
+  `reject/move_use_after.xulo`, `reject/move_disallowed_position.xulo`, and
+  `reject/move_double.xulo` pin the diagnostics.
 - Stage 1's checker validates constant integer arithmetic (`E0210`): a
   division or remainder by zero and a shift outside `0..=63` in a `const`
   initializer are rejected, including folded sub-expressions such as

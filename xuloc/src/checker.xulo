@@ -68,7 +68,9 @@
 // bound as a value in its methods; assignment requires a `mut` binding —
 // `let mut`, `x: mut T`, `mut self` — so a `self` method cannot assign to the
 // receiver, `E0401`, and a `mut` parameter needs a mutable place argument,
-// `E0404`), a trait's methods register as `Trait::method` signatures so
+// `E0404`; `move` transfers a whole owned binding only as a `let`
+// initializer, an argument, or a `return` (parameters/receivers are borrows,
+// and a field/computed value or a later use is `E0403`), a trait's methods register as `Trait::method` signatures so
 // their calls get the declared return type, an `impl Trait for Type` also
 // keeps its methods on `Type` with `self` typed and must match the trait's
 // signatures and full method set (no missing or extra methods, no duplicate
@@ -149,6 +151,11 @@ pub struct Binding {
     /// Whether the binding is a `shared` state cell (`let x = shared …`,
     /// `x: shared T`). Its writes must happen inside `lock`.
     pub is_shared: bool,
+    /// Whether a `move` has consumed this binding (`E0403`).
+    pub is_moved: bool,
+    /// Whether the binding is a borrow (a parameter or receiver), so it
+    /// cannot be moved out.
+    pub is_borrow: bool,
 }
 
 pub struct FuncSig {
