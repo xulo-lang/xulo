@@ -260,7 +260,8 @@ tested binding in `if` branches (a tested type must have a runtime tag and fit
 the subject, `E0222`), heterogeneous literals infer `unknown`, an
 external `use path::*` keeps bare names opaque, `await` yields its operand's
 task type, `spawn`/`lock`/`shared` are modeled, `extern "C"` declarations
-bind their `as` alias and an optional `Ptr?` argument may be omitted, generic
+bind their `as` alias and an optional `Ptr?` argument may be omitted (an ABI
+tag outside `"C"`/`"system"` is `E0902`), generic
 type/const parameters are `unknown` in a body, while a generic call infers its
 arguments from the actual parameters (and leaves unresolved ones `unknown`),
 a type application must write exactly the declared number of generic
@@ -281,7 +282,10 @@ with a matching signature, and may not define a method the trait does not
 declare (a trait may not declare generic parameters and the same
 trait/type/method pair may not be implemented twice), inline
 `T: Trait` and `where T: Trait` bounds are
-checked against the inferred type at a call site, a written `f<T, …>` list must
+checked against the inferred type at a call site (a free function's or
+impl's bound must name a visible trait, `E0806`; `Display`/`Debug` are prelude
+traits, and a derived `Debug` counts), a const parameter must be `int` (or
+`number`, `E0812`), a written `f<T, …>` list must
 match the declaration (`E0807` when the callee is not generic, `E0808` on a
 count mismatch, `E0813` on a type/const kind mismatch) and a `const N: int`
 parameter always requires one (`E0816`); a written list on a method member is

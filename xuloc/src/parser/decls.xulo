@@ -259,6 +259,10 @@ pub fn dc_extern_decl(p: mut Parser): Node {
     let start = tokens::tk_advance(p)
     let mut n = nodes::nd_mk(p, "Extern", "", start)
     if tokens::tk_at_kind(p, "string") {
+        let raw = tokens::tk_current(p).text
+        if raw.len >= 2 {
+            n.value = raw.slice(1, raw.len - 1)
+        }
         tokens::tk_advance(p)
     }
     // `pub extern "C" fn … { … }` exports an implementation; inside the

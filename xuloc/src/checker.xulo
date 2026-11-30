@@ -52,7 +52,8 @@
 // `List<unknown>`, an external `use path::*` keeps bare names opaque,
 // `await` yields its operand's task type, `spawn`/`lock`/`shared` are
 // modeled, `extern "C"` declarations bind their `as` alias with `Ptr` as an
-// opaque address, generic type/const parameters are `unknown` in a body but a
+// opaque address (an ABI tag outside `"C"`/`"system"` is `E0902`), generic
+// type/const parameters are `unknown` in a body but a
 // call infers them from its arguments (so `first([1, 2])` yields `number`),
 // and a type application must write exactly its declared arity (`E0230`),
 // generic enum instantiations (`Option<int>`) carry their payload types
@@ -69,7 +70,9 @@
 // signatures and full method set (no missing or extra methods, no duplicate
 // `(trait, type, method)` and no generic trait), inline
 // `T: Trait` and `where T: Trait`
-// bounds are checked against the inferred type at a call site, a written
+// bounds are checked against the inferred type at a call site (a free
+// function's or impl's bound names a visible trait, `E0806`, and a const
+// parameter is `int`/`number`, `E0812`), a written
 // `f<T, …>` list must match the callee's generic parameters and a const
 // parameter requires one (a method member always rejects the list), and
 // a `trait` declaration is
@@ -192,6 +195,9 @@ pub struct TraitImplSig {
 pub struct TypeNameSig {
     pub name: string,
     pub module_id: string,
+    /// Whether the declaration is a `trait`, so a generic bound can tell a
+    /// trait from a struct/enum/alias (`E0806`).
+    pub is_trait: bool,
 }
 
 pub struct TypeBound {
@@ -393,6 +399,8 @@ pub fn check(root: Node): CheckResult {
     ck_decls::collect_functions(checker, root, "")
     ck_module::resolve_uses(checker)
     ck_decls::validate_attributes(checker, root)
+    ck_decls::validate_generics(checker, root)
+    ck_decls::validate_externs(checker, root)
     ck_decls::resolve_structs(checker)
     ck_decls::check_field_cycles(checker)
     ck_decls::resolve_enums(checker)

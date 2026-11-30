@@ -1,0 +1,11 @@
+struct Widget {
+    id: number
+}
+
+fn show<T: Widget>(value: T): T {
+    return value
+}
+
+fn main() {
+    print(show(1))
+}

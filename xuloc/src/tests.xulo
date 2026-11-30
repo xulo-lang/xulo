@@ -199,6 +199,9 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/macro_body_call.xulo",
         "xuloc/corpus/reject/macro_forbidden_fs.xulo",
         "xuloc/corpus/reject/macro_forbidden_spawn.xulo",
+        "xuloc/corpus/reject/bound_unknown_trait.xulo",
+        "xuloc/corpus/reject/const_param_type.xulo",
+        "xuloc/corpus/reject/abi_unregistered.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

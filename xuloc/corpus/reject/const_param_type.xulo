@@ -1,0 +1,7 @@
+fn count<const N: string>(): number {
+    return N
+}
+
+fn main() {
+    print(count<"a">())
+}

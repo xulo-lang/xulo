@@ -1086,7 +1086,11 @@ fn note_type_name(ck: mut Checker, name: string, module_id: string, item: Node) 
         }
         i = i + 1
     }
-    ck.type_names.push(TypeNameSig(name: name, module_id: module_id))
+    ck.type_names.push(TypeNameSig(
+        name: name,
+        module_id: module_id,
+        is_trait: item.kind == "Trait",
+    ))
 }
 
 /// `struct`, `enum`, `type`, and `trait` share one namespace per module, so a
@@ -1449,6 +1453,193 @@ pub fn validate_attributes(ck: mut Checker, items: Node) {
             check_decl_attributes(ck, item, "a const binding", false)
         } else if item.kind == "Let" {
             check_decl_attributes(ck, item, "a let binding", false)
+        }
+    }
+}
+
+/// `1` for a known trait, `0` for a known non-trait type, `-1` for an
+/// unknown name. `Display`/`Debug` are prelude traits.
+fn trait_bound_status(ck: Checker, name: string): number {
+    if name == "Display" or name == "Debug" {
+        return 1
+    }
+    let mut found = false
+    let mut is_trait = false
+    let mut i = 0
+    while i < ck.type_names.len {
+        if ck.type_names[i].name == name {
+            found = true
+            if ck.type_names[i].is_trait {
+                is_trait = true
+            }
+        }
+        i = i + 1
+    }
+    if is_trait {
+        return 1
+    }
+    if found {
+        return 0
+    }
+    return -1
+}
+
+/// A const generic parameter must be declared `int` (or its `number`
+/// synonym), `E0812`.
+fn check_const_param_types(ck: mut Checker, item: Node) {
+    for child in item.children {
+        if child.kind == "GenericParams" {
+            for param in child.children {
+                if param.kind == "ConstGenericParam" {
+                    let mut ty = ""
+                    let mut have = false
+                    for part in param.children {
+                        if ck_types::is_type_node(ck, part) {
+                            ty = part.value
+                            have = true
+                        }
+                    }
+                    if !have or (ty != "int" and ty != "number") {
+                        ck_diag::fail(ck,
+                            param,
+                            "E0812",
+                            "a const parameter must have type `int`",
+                        )
+                        return
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Every bound on a free function or an `impl` names a visible trait
+/// (`E0806`); a bound on a `struct`/`enum`/method stays unchecked because
+/// stage 0 accepts it.
+fn check_decl_bounds(ck: mut Checker, item: Node) {
+    for bound in generic_bounds(item) {
+        for name in bound.traits {
+            if ck.error != "" {
+                return
+            }
+            let status = trait_bound_status(ck, name)
+            if status == 1 {
+                continue
+            }
+            if has_opaque_scope(ck) {
+                ck.complete = false
+                continue
+            }
+            if status == 0 {
+                ck_diag::fail(ck,
+                    item,
+                    "E0806",
+                    "`" + name + "` is not a trait",
+                )
+            } else {
+                ck_diag::fail(ck,
+                    item,
+                    "E0806",
+                    "unknown trait `" + name + "`",
+                )
+            }
+            return
+        }
+    }
+}
+
+/// `impl<const N: int> Type<N>`: a const parameter that does not occur in
+/// the implemented type cannot be recovered from a receiver (`E0817`).
+fn check_impl_const_params(ck: mut Checker, item: Node) {
+    let mut type_names: List<string> = []
+    for child in item.children {
+        if child.kind == "TypeName" {
+            type_names.push(child.value)
+        }
+    }
+    if type_names.len < 1 or type_names.len > 2 {
+        return
+    }
+    let want = if type_names.len == 1 { 1 } else { 2 }
+    let mut impl_type = item
+    let mut seen = 0
+    for child in item.children {
+        if child.kind == "TypeName" {
+            seen = seen + 1
+            if seen == want {
+                impl_type = child
+            }
+        }
+    }
+    for child in item.children {
+        if child.kind == "GenericParams" {
+            for param in child.children {
+                if param.kind == "ConstGenericParam" {
+                    if !type_mentions_name(impl_type, param.value) {
+                        ck_diag::fail(ck,
+                            param,
+                            "E0817",
+                            "const parameter `" + param.value
+                                + "` does not occur in the implemented type",
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Validate generic declaration metadata after every name/import is known:
+/// const parameters are `int`/`number`, and a free function's or impl's
+/// bounds name a trait.
+pub fn validate_generics(ck: mut Checker, items: Node) {
+    for item in items.children {
+        if ck.error != "" {
+            return
+        }
+        if item.kind == "Mod" and ck_util::has_child_kind(item, "ModBody") {
+            validate_generics(ck, item)
+        } else if item.kind == "Fn" {
+            check_const_param_types(ck, item)
+            check_decl_bounds(ck, item)
+        } else if item.kind == "Impl" {
+            check_const_param_types(ck, item)
+            check_impl_const_params(ck, item)
+            check_decl_bounds(ck, item)
+            for child in item.children {
+                if child.kind == "Fn" {
+                    check_const_param_types(ck, child)
+                }
+            }
+        } else if item.kind == "Struct" or item.kind == "Enum"
+            or item.kind == "TypeAlias"
+        {
+            check_const_param_types(ck, item)
+        }
+    }
+}
+
+/// Validate every `extern "…"` tag against the closed ABI registry (`E0902`).
+fn check_extern_abi(ck: mut Checker, item: Node) {
+    if item.value == "" or item.value == "C" or item.value == "system" {
+        return
+    }
+    ck_diag::fail(ck,
+        item,
+        "E0902",
+        "ABI `" + item.value + "` is not registered",
+    )
+}
+
+pub fn validate_externs(ck: mut Checker, items: Node) {
+    for item in items.children {
+        if ck.error != "" {
+            return
+        }
+        if item.kind == "Mod" and ck_util::has_child_kind(item, "ModBody") {
+            validate_externs(ck, item)
+        } else if item.kind == "Extern" {
+            check_extern_abi(ck, item)
         }
     }
 }
@@ -1917,39 +2108,6 @@ pub fn add_impl(ck: mut Checker, item: Node, module_id: string) {
         ck.complete = false
         return
     }
-    // `impl<const N: int> Type<N>`: a const parameter that does not occur in
-    // the implemented type cannot be recovered from a receiver (E0817).
-    let want = if trait_name == "" {
-        1
-    } else {
-        2
-    }
-    let mut impl_type = item
-    let mut seen = 0
-    for child in item.children {
-        if child.kind == "TypeName" {
-            seen = seen + 1
-            if seen == want {
-                impl_type = child
-            }
-        }
-    }
-    for child in item.children {
-        if child.kind == "GenericParams" {
-            for param in child.children {
-                if param.kind == "ConstGenericParam" {
-                    if !type_mentions_name(impl_type, param.value) {
-                        ck_diag::fail(ck,
-                            param,
-                            "E0817",
-                            "const parameter `" + param.value
-                                + "` does not occur in the implemented type",
-                        )
-                    }
-                }
-            }
-        }
-    }
     for child in item.children {
         if child.kind == "Fn" {
             note_generic_params(ck, child)
@@ -2162,12 +2320,22 @@ pub fn implements_trait(ck: Checker, module_id: string, ty: string,
     let head = ck_types::type_head(ty)
     let struct_index = find_struct_by_type(ck, ty)
     let mut type_canonical = head
+    let mut enum_index = -1
     if struct_index >= 0 {
         type_canonical = struct_canonical(ck, struct_index)
     } else {
-        let enum_index = find_enum_by_type(ck, head)
+        enum_index = find_enum_by_type(ck, head)
         if enum_index >= 0 {
             type_canonical = enum_canonical(ck, enum_index)
+        }
+    }
+    if trait_name == "Debug" {
+        // `#[derive(Debug)]` registers an impl without a `TraitImplSig`.
+        if struct_index >= 0 and ck.structs[struct_index].derives_debug {
+            return true
+        }
+        if enum_index >= 0 and ck.enums[enum_index].derives_debug {
+            return true
         }
     }
     let mut i = 0
@@ -2190,7 +2358,9 @@ pub fn implements_trait(ck: Checker, module_id: string, ty: string,
         }
         i = i + 1
     }
-    if !local_trait(ck, module_id, trait_name) {
+    if !local_trait(ck, module_id, trait_name)
+        and trait_name != "Display" and trait_name != "Debug"
+    {
         return true
     }
     return false

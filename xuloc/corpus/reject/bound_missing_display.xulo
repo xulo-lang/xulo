@@ -1,0 +1,7 @@
+fn render<T: Display>(value: T): string {
+    return str(value)
+}
+
+fn main() {
+    print(render(1))
+}

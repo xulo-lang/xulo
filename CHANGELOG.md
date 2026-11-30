@@ -26,6 +26,15 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker validates generic declaration metadata and FFI tags: a
+  free function's or impl's bound must name a trait (`E0806`; `Display`/`Debug`
+  are prelude traits, and `#[derive(Debug)]` counts), a const parameter must
+  be `int`/`number` (`E0812`), and an `extern` ABI tag must be `"C"` or
+  `"system"` (`E0902`). Calling a `Display`/`Debug` bound with a type that has
+  no impl is `E0801`. The parser now keeps the ABI tag on the `Extern` node.
+  `reject/bound_unknown_trait.xulo`, `reject/bound_not_trait.xulo`,
+  `reject/bound_missing_display.xulo`, `reject/const_param_type.xulo`, and
+  `reject/abi_unregistered.xulo` pin the diagnostics.
 - Stage 1's checker rejects sandbox-forbidden operations in a macro body
   (`E1007`): `spawn`/`lock` (concurrency), `std::fs` (filesystem),
   `std::net`/`std::http` (network), `std::os` (environment), `std::process`
