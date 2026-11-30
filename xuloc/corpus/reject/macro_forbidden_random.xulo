@@ -1,0 +1,9 @@
+#[macro]
+fn roll(input: ast::FunctionInput): Result<ast::FunctionOutput, ast::MacroFailure> {
+    let roll = Math::random()
+    return Result::Ok(ast::FunctionOutput(expr: (ast::quote! { 1 })[0]))
+}
+
+fn main() {
+    print(1)
+}

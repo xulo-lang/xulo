@@ -26,6 +26,12 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker rejects sandbox-forbidden operations in a macro body
+  (`E1007`): `spawn`/`lock` (concurrency), `std::fs` (filesystem),
+  `std::net`/`std::http` (network), `std::os` (environment), `std::process`
+  (processes), `std::time`/`Time::`/`Task::` (wall-clock time or concurrency),
+  and `Math::random`/`Math::random_int` (randomness). `reject/macro_forbidden_*.xulo`
+  pin the diagnostics.
 - Stage 1's checker validates a compile-time macro definition's shape
   (`E1010`): exactly one of `#[macro]`/`#[macro_attr]`/`#[macro_derive(Target)]`,
   a legal non-built-in name (a derive target may not be `Debug`/`Display`/

@@ -1,0 +1,9 @@
+#[macro]
+fn timestamp(input: ast::FunctionInput): Result<ast::FunctionOutput, ast::MacroFailure> {
+    let now = std::time::now()
+    return Result::Ok(ast::FunctionOutput(expr: (ast::quote! { 1 })[0]))
+}
+
+fn main() {
+    print(1)
+}

@@ -1,0 +1,9 @@
+#[macro]
+fn read_file(input: ast::FunctionInput): Result<ast::FunctionOutput, ast::MacroFailure> {
+    let contents = std::fs::read("data.txt")
+    return Result::Ok(ast::FunctionOutput(expr: (ast::quote! { 1 })[0]))
+}
+
+fn main() {
+    print(1)
+}

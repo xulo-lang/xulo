@@ -930,6 +930,15 @@ fn check_macro_shape(ck: mut Checker, item: Node) {
         )
         return
     }
+    let resource = macro_body_resource(item)
+    if resource != "" {
+        ck_diag::fail(ck,
+            item,
+            "E1007",
+            "macro implementation cannot access " + resource,
+        )
+        return
+    }
     for child in item.children {
         if child.kind == "Attribute" and child.value == "test" {
             test_shape_fail(ck, child)
@@ -950,6 +959,85 @@ fn has_user_macro_call(node: Node): bool {
         }
     }
     return false
+}
+
+fn begins_with(text: string, prefix: string): bool {
+    if text.len < prefix.len {
+        return false
+    }
+    return text.slice(0, prefix.len) == prefix
+}
+
+/// The path a call names (`std::fs::read`, `Task::all`), or `""` when the
+/// callee is not a plain path (a field or index expression).
+fn call_callee_path(node: Node): string {
+    if node.children.len == 0 {
+        return ""
+    }
+    let callee = node.children[0]
+    if callee.kind == "Path" or callee.kind == "Name" {
+        return callee.value
+    }
+    return ""
+}
+
+/// The sandbox resource a call names, matching stage 0's
+/// `builtins/sandbox.md` list, or `""` when the call is allowed.
+fn forbidden_call_resource(node: Node): string {
+    let callee = call_callee_path(node)
+    if begins_with(callee, "std::fs") {
+        return "the filesystem"
+    }
+    if begins_with(callee, "std::net") or begins_with(callee, "std::http") {
+        return "the network"
+    }
+    if begins_with(callee, "std::os") {
+        return "the environment"
+    }
+    if begins_with(callee, "std::process") {
+        return "processes"
+    }
+    if begins_with(callee, "std::time") or begins_with(callee, "Time::")
+        or begins_with(callee, "Task::")
+    {
+        return "wall-clock time or concurrency"
+    }
+    if callee == "Math::random" or callee == "Math::random_int" {
+        return "randomness"
+    }
+    return ""
+}
+
+/// The first sandbox-forbidden operation in a macro body (`E1007`), or `""`.
+/// `spawn`/`lock` are concurrency, and the `std` filesystem, network,
+/// environment, process, time, and randomness surfaces are unavailable at
+/// compile time.
+fn forbidden_macro_resource(node: Node): string {
+    if node.kind == "Spawn" or node.kind == "Lock" {
+        return "concurrency"
+    }
+    if node.kind == "Call" {
+        let resource = forbidden_call_resource(node)
+        if resource != "" {
+            return resource
+        }
+    }
+    for child in node.children {
+        let resource = forbidden_macro_resource(child)
+        if resource != "" {
+            return resource
+        }
+    }
+    return ""
+}
+
+fn macro_body_resource(item: Node): string {
+    for child in item.children {
+        if child.kind == "Block" {
+            return forbidden_macro_resource(child)
+        }
+    }
+    return ""
 }
 
 pub fn collect_functions(ck: mut Checker, root: Node, module_id: string) {

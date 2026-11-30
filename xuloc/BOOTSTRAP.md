@@ -306,7 +306,9 @@ its parameter/return types must be the fixed
 `ast::FunctionInput`/`ast::AttributeInput`/`ast::DeriveInput` and
 `Result<…Output, ast::MacroFailure>` (`E1010`, with a legal non-built-in name,
 one definition attribute, no `async`, no user attribute, and no direct user
-macro call in the body); a macro definition body is skipped and a macro
+macro call in the body), and a macro body cannot reach the sandbox's forbidden
+resources — concurrency, filesystem, network, environment, processes,
+wall-clock time, or randomness (`E1007`); a macro definition body is skipped and a macro
 invocation is `unknown` (with a declared macro, unresolved names stay opaque),
 a name bound by an external `use` path stays opaque and a named function used
 as a value carries its signature (a generic one's value is not callable,
