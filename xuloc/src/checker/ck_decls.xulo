@@ -663,9 +663,7 @@ pub fn collect_macro_names(ck: mut Checker, items: Node) {
 pub fn is_macro_decl(ck: Checker, item: Node): bool {
     for child in item.children {
         if child.kind == "Attribute" {
-            if child.value == "macro" or child.value == "macro_attr"
-                or child.value == "macro_derive"
-            {
+            if is_macro_definition_attr(child.value) {
                 return true
             }
         }
@@ -673,10 +671,168 @@ pub fn is_macro_decl(ck: Checker, item: Node): bool {
     return false
 }
 
-/// `#[macro]`/`#[macro_attr]`/`#[macro_derive]` define a compile-time macro:
-/// exactly one plain parameter and no generic parameters (`E1010`).
+/// Whether an attribute name marks a macro definition (rather than a use).
+fn is_macro_definition_attr(name: string): bool {
+    return name == "macro" or name == "macro_attr" or name == "macro_derive"
+}
+
+fn macro_param_type(kind: string): string {
+    if kind == "macro" {
+        return "ast::FunctionInput"
+    }
+    if kind == "macro_attr" {
+        return "ast::AttributeInput"
+    }
+    return "ast::DeriveInput"
+}
+
+fn macro_output_type(kind: string): string {
+    if kind == "macro" {
+        return "ast::FunctionOutput"
+    }
+    if kind == "macro_attr" {
+        return "ast::AttributeOutput"
+    }
+    return "ast::DeriveOutput"
+}
+
+fn is_quota_arg(name: string): bool {
+    return name == "max_steps" or name == "max_memory" or name == "max_depth"
+}
+
+/// Whether a type node is exactly the written path `name` with no type
+/// arguments. Macro signatures are matched syntactically so `ast::…` stays
+/// opaque instead of going through the type resolver.
+fn is_plain_type_node(node: Node, name: string): bool {
+    if node.kind != "TypeName" or node.value != name {
+        return false
+    }
+    for child in node.children {
+        if child.kind == "TypeArgs" {
+            return false
+        }
+    }
+    return true
+}
+
+/// Whether a return node is `Result<Output, ast::MacroFailure>`.
+fn is_macro_result(node: Node, output: string): bool {
+    if node.kind != "TypeName" or node.value != "Result" {
+        return false
+    }
+    let mut args: List<Node> = []
+    for child in node.children {
+        if child.kind == "TypeArgs" {
+            for arg in child.children {
+                args.push(arg)
+            }
+        }
+    }
+    if args.len != 2 {
+        return false
+    }
+    return is_plain_type_node(args[0], output)
+        and is_plain_type_node(args[1], "ast::MacroFailure")
+}
+
+/// `#[macro]`/`#[macro_attr]`/`#[macro_derive(Target)]` define a compile-time
+/// macro: exactly one definition attribute, a legal name, no `async`, no
+/// generics/bounds, exactly one plain parameter, and the fixed
+/// `Input -> Result<Output, ast::MacroFailure>` signature (`E1010`).
 fn check_macro_shape(ck: mut Checker, item: Node) {
-    if ck_util::has_child_kind(item, "GenericParams") {
+    let mut kind = ""
+    let mut defs = 0
+    let mut target = ""
+    let mut attr_args_ok = true
+    for child in item.children {
+        if child.kind == "Attribute" and is_macro_definition_attr(child.value) {
+            defs = defs + 1
+            if kind == "" {
+                kind = child.value
+                let mut args = 0
+                for arg in child.children {
+                    if arg.kind == "AttributeArg" {
+                        args = args + 1
+                        if kind == "macro_derive" {
+                            if args == 1 {
+                                target = arg.value
+                            } else if !is_quota_arg(arg.value) {
+                                // A second positional target; a named quota
+                                // key is also an `AttributeArg` here.
+                                attr_args_ok = false
+                            }
+                        } else if !is_quota_arg(arg.value) {
+                            attr_args_ok = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if defs > 1 {
+        ck_diag::fail(ck,
+            item,
+            "E1010",
+            "invalid macro definition: a function takes exactly one macro definition attribute",
+        )
+        return
+    }
+    if kind == "" {
+        return
+    }
+    if !attr_args_ok {
+        let message = if kind == "macro_derive" {
+            "invalid macro definition: `#[macro_derive]` takes exactly one target"
+        } else if kind == "macro" {
+            "invalid macro definition: `#[macro]` takes no positional arguments"
+        } else {
+            "invalid macro definition: `#[macro_attr]` takes no positional arguments"
+        }
+        ck_diag::fail(ck, item, "E1010", message)
+        return
+    }
+    let mut name = item.value
+    if kind == "macro_derive" {
+        if target == "" {
+            ck_diag::fail(ck,
+                item,
+                "E1010",
+                "invalid macro definition: `#[macro_derive]` requires a target",
+            )
+            return
+        }
+        name = target
+        if target == "Debug" or target == "Display" or target == "ToString" {
+            ck_diag::fail(ck,
+                item,
+                "E1010",
+                "invalid macro definition: `" + target + "` is a reserved derive target",
+            )
+            return
+        }
+    }
+    if name == "derive" or name == "test" or name == "macro"
+        or name == "macro_attr" or name == "macro_derive"
+    {
+        ck_diag::fail(ck,
+            item,
+            "E1010",
+            "invalid macro definition: `" + name
+                + "` is a built-in attribute name and cannot be a macro",
+        )
+        return
+    }
+    if ck_util::has_child_kind(item, "Async") {
+        ck_diag::fail(ck,
+            item,
+            "E1010",
+            "invalid macro definition: a macro implementation must not be `async` or `extern`",
+        )
+        return
+    }
+    if ck_util::has_child_kind(item, "GenericParams")
+        or generic_bounds(item).len > 0
+    {
         ck_diag::fail(ck,
             item,
             "E1010",
@@ -685,27 +841,115 @@ fn check_macro_shape(ck: mut Checker, item: Node) {
         return
     }
     let mut params = 0
-    let mut defaults = 0
+    let mut plain = true
+    let mut param = item
     for child in item.children {
         if child.kind == "Param" {
             params = params + 1
+            param = child
             for part in child.children {
-                if !ck_types::is_type_node(ck, part)
-                    and part.kind != "Pub" and part.kind != "Async"
-                    and part.kind != "Mut" and part.kind != "Shared"
+                if part.kind == "Mut" or part.kind == "Shared"
+                    or part.kind == "Pub" or part.kind == "Async"
                 {
-                    defaults = defaults + 1
+                    plain = false
+                } else if !ck_types::is_type_node(ck, part) {
+                    // A default value.
+                    plain = false
                 }
             }
         }
     }
-    if params != 1 or defaults > 0 {
+    if params != 1 or !plain {
         ck_diag::fail(ck,
             item,
             "E1010",
             "invalid macro definition: a macro implementation takes exactly one plain parameter",
         )
+        return
     }
+    let mut param_type = item
+    let mut have_param_type = false
+    for part in param.children {
+        if ck_types::is_type_node(ck, part) {
+            param_type = part
+            have_param_type = true
+        }
+    }
+    if !have_param_type {
+        ck_diag::fail(ck,
+            item,
+            "E1010",
+            "invalid macro definition: the macro parameter needs a type annotation",
+        )
+        return
+    }
+    let expect_param = macro_param_type(kind)
+    if !is_plain_type_node(param_type, expect_param) {
+        ck_diag::fail(ck,
+            item,
+            "E1010",
+            "invalid macro definition: the macro parameter must be `" + expect_param + "`",
+        )
+        return
+    }
+    let mut ret = item
+    let mut have_ret = false
+    for child in item.children {
+        if ck_types::is_type_node(ck, child) {
+            ret = child
+            have_ret = true
+        }
+    }
+    let expect_output = macro_output_type(kind)
+    if !have_ret or !is_macro_result(ret, expect_output) {
+        ck_diag::fail(ck,
+            item,
+            "E1010",
+            "invalid macro definition: the macro must return `Result<"
+                + expect_output + ", ast::MacroFailure>`",
+        )
+        return
+    }
+    for child in item.children {
+        if child.kind == "Attribute" and !is_macro_definition_attr(child.value)
+            and child.value != "test" and child.value != "derive"
+        {
+            ck_diag::fail(ck,
+                item,
+                "E1010",
+                "invalid macro definition: a macro implementation must not carry a user attribute macro",
+            )
+            return
+        }
+    }
+    if has_user_macro_call(item) {
+        ck_diag::fail(ck,
+            item,
+            "E1010",
+            "invalid macro definition: a macro body must not contain a direct user macro invocation; use `ast::call_*`",
+        )
+        return
+    }
+    for child in item.children {
+        if child.kind == "Attribute" and child.value == "test" {
+            test_shape_fail(ck, child)
+            return
+        }
+    }
+}
+
+/// Whether a subtree contains a `name!` invocation other than the built-in
+/// `ast::quote!`, which a macro body may use to build syntax.
+fn has_user_macro_call(node: Node): bool {
+    if node.kind == "MacroCall" and node.value != "ast::quote" {
+        return true
+    }
+    for child in node.children {
+        if has_user_macro_call(child) {
+            return true
+        }
+    }
+    return false
 }
 
 pub fn collect_functions(ck: mut Checker, root: Node, module_id: string) {
@@ -2077,6 +2321,7 @@ pub fn collect_mod(ck: mut Checker, item: Node, parent: string) {
         if child.kind == "Fn" {
             if is_macro_decl(ck, child) {
                 ck.has_macros = true
+                check_macro_shape(ck, child)
             } else {
                 add_function(ck, child, module_id)
             }

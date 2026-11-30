@@ -1,0 +1,9 @@
+#[macro]
+fn answer(input: ast::FunctionInput): Result<ast::FunctionOutput, ast::MacroFailure> {
+    let node = other!()
+    return Result::Ok(ast::FunctionOutput(expr: node))
+}
+
+fn main() {
+    print(1)
+}

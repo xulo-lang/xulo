@@ -170,7 +170,7 @@ fn checker_accepts_the_bootstrap_corpus() {
 #[test]
 fn checker_accepts_attribute_and_derive_macros() {
     let parsed: ParseResult = parse_source(
-        "#[macro_attr]\nfn banner(input: ast::AttributeInput): Result<ast::AttributeOutput, ast::MacroFailure> { return Result::Ok(ast::AttributeOutput(item: input.target.node, extras: [])) }\n#[macro_derive(Model)]\nfn derive_model(input: ast::DeriveInput): Result<ast::DeriveOutput, ast::MacroFailure> { return Result::Ok(ast::DeriveOutput(items: [])) }\n#[derive(Debug, Model)]\nstruct Widget { id: int }\n#[banner]\nfn main() { print(Widget(id: 1)) }\n"
+        "#[macro]\nfn answer(input: ast::FunctionInput): Result<ast::FunctionOutput, ast::MacroFailure> { return Result::Ok(ast::FunctionOutput(expr: (ast::quote! { 1 })[0])) }\n#[macro_attr]\nfn banner(input: ast::AttributeInput): Result<ast::AttributeOutput, ast::MacroFailure> { return Result::Ok(ast::AttributeOutput(item: input.target.node, extras: [])) }\n#[macro_derive(Model)]\nfn derive_model(input: ast::DeriveInput): Result<ast::DeriveOutput, ast::MacroFailure> { return Result::Ok(ast::DeriveOutput(items: [])) }\n#[derive(Debug, Model)]\nstruct Widget { id: int }\n#[banner]\nfn main() { print(Widget(id: 1)) }\n"
     )
     assert(parsed.error == "", "macro declarations must parse: " + parsed.error)
     let result: CheckResult = check(parsed.root)
@@ -194,6 +194,9 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/unknown_derive.xulo",
         "xuloc/corpus/reject/derive_display_target.xulo",
         "xuloc/corpus/reject/derive_empty.xulo",
+        "xuloc/corpus/reject/macro_wrong_param_type.xulo",
+        "xuloc/corpus/reject/macro_wrong_return_type.xulo",
+        "xuloc/corpus/reject/macro_body_call.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

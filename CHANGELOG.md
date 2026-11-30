@@ -26,6 +26,15 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker validates a compile-time macro definition's shape
+  (`E1010`): exactly one of `#[macro]`/`#[macro_attr]`/`#[macro_derive(Target)]`,
+  a legal non-built-in name (a derive target may not be `Debug`/`Display`/
+  `ToString`), no `async`, no generics/bounds, exactly one plain (non-`mut`,
+  non-default) parameter, and the fixed
+  `ast::*Input -> Result<ast::*Output, ast::MacroFailure>` signature. A macro
+  body may not carry a user attribute macro or a direct `name!` invocation
+  other than `ast::quote!`, and a `#[test]` on a macro is `E0110`. Named quota
+  keys (`max_steps`/`max_memory`/`max_depth`) stay valid.
 - Stage 1's checker validates written attributes: an unknown name is `E0108`
   (unless an attribute macro declared in the buffer supplies it), an unknown
   `#[derive(…)]` target is `E1005`, `Display`/`ToString` are `E0111`, an empty

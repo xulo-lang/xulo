@@ -84,7 +84,9 @@
 // `#[macro_derive(Target)]` supplies its target), deriving on a generic type
 // is `E0112`, and `#[macro]`/`#[macro_attr]`/`#[macro_derive]`/`#[test]` are
 // function-only (`E0109` elsewhere), with `#[test]` shape-checked (`E0110`)
-// and a macro's one-plain-parameter/no-generic shape checked (`E1010`),
+// and a macro's one-definition-attribute, one-plain-parameter/no-generic shape
+// plus its fixed `ast::…Input -> Result<ast::…Output, ast::MacroFailure>`
+// signature checked (`E1010`),
 // macro definition
 // bodies are skipped and
 // a macro invocation is `unknown` (a declared macro also makes unresolved

@@ -1,0 +1,8 @@
+#[macro]
+fn answer(input: ast::FunctionInput): ast::FunctionOutput {
+    return input
+}
+
+fn main() {
+    print(1)
+}

@@ -1,0 +1,8 @@
+#[macro_derive]
+fn model(input: ast::DeriveInput): Result<ast::DeriveOutput, ast::MacroFailure> {
+    return Result::Ok(ast::DeriveOutput(items: []))
+}
+
+fn main() {
+    print(1)
+}
