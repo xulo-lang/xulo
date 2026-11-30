@@ -136,9 +136,17 @@ fn check_expr_with(ck: mut Checker, node: Node, allow_move: bool): string {
         return check_expr_with(ck, node.children[0], allow_move)
     }
     if node.kind == "Binary" {
+        ck_stmt::check_width_expression(ck, node)
+        if ck.error != "" {
+            return "unknown"
+        }
         return check_binary(ck, node)
     }
     if node.kind == "Unary" {
+        ck_stmt::check_width_expression(ck, node)
+        if ck.error != "" {
+            return "unknown"
+        }
         return check_unary(ck, node, allow_move)
     }
     if node.kind == "Call" {

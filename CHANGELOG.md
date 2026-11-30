@@ -26,6 +26,14 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker propagates written integer widths through arithmetic and
+  comparison: `u8 + 1` stays `u8`, `number + u8` and `u8 + u16` are `E0201`
+  (`cannot apply`), `u8 == number` is `E0201` (`cannot compare`), and unary
+  `-`/`~` on a width is `E0003`. A binding whose width cannot be inferred
+  (a match payload, loop variable, or destructuring result) stays unknown, so
+  it is not mistaken for a plain `number`. `1 + 1` is `number`
+  (`E0202` as a `u8` argument). `reject/width_*mixed*.xulo` and
+  `reject/width_unary_neg.xulo` / `reject/width_arg_literal_sum.xulo` pin it.
 - Stage 1's checker follows a user function's written return width through a
   simple call: `let b: u8 = g()` accepts `g(): u8` and rejects `g(): number`
   (`E0201`), and a `u8` call result satisfies a `u8` argument. Method calls and

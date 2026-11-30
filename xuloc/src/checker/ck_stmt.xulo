@@ -693,6 +693,83 @@ fn written_integer_width(node: Node): string {
     return ""
 }
 
+fn width_arithmetic_op(op: string): bool {
+    return op == "+" or op == "-" or op == "*" or op == "/" or op == "%"
+        or op == "**" or op == "&" or op == "|" or op == "^"
+        or op == "<<" or op == ">>"
+}
+
+fn width_comparison_op(op: string): bool {
+    return op == "==" or op == "!=" or op == "<" or op == ">" or op == "<="
+        or op == ">="
+}
+
+/// Width consistency for an arithmetic/comparison expression (`E0201`) and
+/// unary `-`/`~` on a width (`E0003`). Unknown-width operands stay unchecked.
+pub fn check_width_expression(ck: mut Checker, node: Node) {
+    if ck.error != "" {
+        return
+    }
+    let mut n = node
+    while n.kind == "Group" and n.children.len == 1 {
+        n = n.children[0]
+    }
+    if n.kind == "Binary" and n.children.len == 2 {
+        check_width_expression(ck, n.children[0])
+        if ck.error != "" {
+            return
+        }
+        check_width_expression(ck, n.children[1])
+        if ck.error != "" {
+            return
+        }
+        let left = value_width(ck, n.children[0])
+        let right = value_width(ck, n.children[1])
+        if left == "@skip" or right == "@skip" {
+            return
+        }
+        if left == "@literal" or right == "@literal" {
+            return
+        }
+        if left == right {
+            return
+        }
+        if width_arithmetic_op(n.value) {
+            ck_diag::fail(ck,
+                n,
+                "E0201",
+                "cannot apply `" + n.value + "` to `" + width_display(left)
+                    + "` and `" + width_display(right) + "`",
+            )
+        } else if width_comparison_op(n.value) {
+            ck_diag::fail(ck,
+                n,
+                "E0201",
+                "cannot compare `" + width_display(left) + "` with `"
+                    + width_display(right) + "`",
+            )
+        }
+        return
+    }
+    if n.kind == "Unary" and n.children.len == 1
+        and (n.value == "-" or n.value == "~")
+    {
+        check_width_expression(ck, n.children[0])
+        if ck.error != "" {
+            return
+        }
+        let width = value_width(ck, n.children[0])
+        if width != "@skip" and width != "@literal" and width != "" {
+            ck_diag::fail(ck,
+                n,
+                "E0003",
+                "unary `" + n.value + "` requires a `number` operand, found `"
+                    + width + "`",
+            )
+        }
+    }
+}
+
 /// `"@literal"` for an integer literal, `"@skip"` for an expression whose
 /// width is not modeled, otherwise the binding's written width (`""` for a
 /// plain `number`).
@@ -708,10 +785,52 @@ pub fn value_width(ck: Checker, node: Node): string {
         return "@literal"
     }
     if n.kind == "Name" {
-        if ck_diag::binding_mutability(ck, n.value) < 0 {
+        if ck_diag::lookup(ck, n.value) != "number" {
+            return "@skip"
+        }
+        if !ck_diag::binding_width_known(ck, n.value) {
             return "@skip"
         }
         return ck_diag::binding_width(ck, n.value)
+    }
+    if n.kind == "Binary" and n.children.len == 2 {
+        let op = n.value
+        if op == "+" or op == "-" or op == "*" or op == "/" or op == "%"
+            or op == "**" or op == "&" or op == "|" or op == "^"
+            or op == "<<" or op == ">>"
+        {
+            let left = value_width(ck, n.children[0])
+            let right = value_width(ck, n.children[1])
+            if left == "@skip" or right == "@skip" {
+                return "@skip"
+            }
+            if left == "@literal" and right == "@literal" {
+                return ""
+            }
+            if left == "@literal" {
+                return right
+            }
+            if right == "@literal" {
+                return left
+            }
+            if left == right {
+                return left
+            }
+            return ""
+        }
+        return "@skip"
+    }
+    if n.kind == "Unary" and n.children.len == 1
+        and (n.value == "-" or n.value == "~")
+    {
+        let width = value_width(ck, n.children[0])
+        if width == "@literal" {
+            return "@literal"
+        }
+        if width == "@skip" {
+            return "@skip"
+        }
+        return ""
     }
     if n.kind == "Call" and n.children.len > 0 {
         let callee = n.children[0]
@@ -820,6 +939,8 @@ pub fn check_let(ck: mut Checker, item: Node) {
     }
     let mut ty = ""
     let mut width = ""
+    let mut width_known = false
+    let mut has_type = false
     let mut list_width = ""
     let mut initializer = item
     let mut found = false
@@ -835,9 +956,16 @@ pub fn check_let(ck: mut Checker, item: Node) {
         {
             // Visibility, async, and attributes are not binding properties.
         } else if ck_types::is_type_node(ck, child) {
+            has_type = true
             ty = ck_types::type_of(ck, child)
             if child.kind == "TypeName" and is_integer_width(child.value) {
                 width = child.value
+                width_known = true
+            } else if child.kind == "TypeName"
+                and (child.value == "number" or child.value == "int")
+            {
+                width = ""
+                width_known = true
             }
             if child.kind == "TypeName" and child.value == "List" {
                 for part in child.children {
@@ -864,6 +992,20 @@ pub fn check_let(ck: mut Checker, item: Node) {
     }
     if initializer.kind == "Unary" and initializer.value == "shared" {
         decl_shared = true
+    }
+    check_width_expression(ck, initializer)
+    if ck.error != "" {
+        return
+    }
+    if !width_known and !has_type {
+        let inferred = value_width(ck, initializer)
+        if inferred == "@literal" or inferred == "" {
+            width = ""
+            width_known = true
+        } else if inferred != "@skip" {
+            width = inferred
+            width_known = true
+        }
     }
     check_literal_width(ck, initializer, width)
     if ck.error != "" {
@@ -998,7 +1140,9 @@ pub fn check_let(ck: mut Checker, item: Node) {
         )
     }
     bind_let(ck, item.value, ty, decl_mut, decl_shared)
-    ck_diag::note_binding_width(ck, item.value, width)
+    if width_known {
+        ck_diag::note_binding_width(ck, item.value, width)
+    }
 }
 
 /// Bind a `let` target with its declared mutability and shared state.
@@ -1419,6 +1563,10 @@ pub fn place_type(ck: mut Checker, node: Node): string {
 pub fn check_return(ck: mut Checker, stmt: Node) {
     let mut actual = "unit"
     if stmt.children.len > 0 {
+        check_width_expression(ck, stmt.children[0])
+        if ck.error != "" {
+            return
+        }
         let width = ck.current_return_width
         check_literal_width(ck, stmt.children[0], width)
         if ck.error != "" {

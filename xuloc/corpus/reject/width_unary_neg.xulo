@@ -1,0 +1,5 @@
+fn main() {
+    let small: u8 = 1
+    let result: i32 = -small
+    print(result)
+}

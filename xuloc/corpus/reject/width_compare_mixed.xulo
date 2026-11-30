@@ -1,0 +1,7 @@
+fn main() {
+    let value = 1
+    let small: u8 = 1
+    if small < value {
+        print(1)
+    }
+}

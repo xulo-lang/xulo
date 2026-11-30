@@ -340,7 +340,11 @@ can, a non-empty `List<u8>` literal is `List<number>` (`E0201`) unless its
 elements are `u8` bindings, an `Array<u8, N>` element rejects only a `number`
 binding, an enum payload rejects a `number`/out-of-range literal (`E0003`),
 a `const` carries its width, a simple call carries its user function's
-written return width, a `const`
+written return width, arithmetic keeps a width (`u8 + 1` is `u8`, while
+`u8 + u16`/`number + u8` is `E0201`), a comparison needs matching widths
+(`E0201`), unary `-`/`~` on a width is `E0003`, and a binding whose width
+cannot be inferred (match payload, loop variable, destructuring) stays
+unknown, a `const`
 initializer's integer arithmetic is folded for division/remainder by zero and
 a shift outside `0..=63` (`E0210`), and
 ranges, optional chaining, null narrowing, `try`, block

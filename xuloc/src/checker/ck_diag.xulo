@@ -72,6 +72,7 @@ fn bind_with(ck: mut Checker, name: string, ty: string, is_mut: bool,
         is_moved: false,
         is_borrow: is_borrow,
         written_width: "",
+        width_known: false,
     ))
 }
 
@@ -142,17 +143,17 @@ pub fn mark_moved(ck: mut Checker, name: string) {
 }
 
 /// Record the written integer width on the most recent active binding of
-/// `name` (called right after it is bound).
+/// `name` (called right after it is bound). An empty width is a known
+/// `number`; a binding whose width cannot be inferred keeps
+/// `width_known = false`.
 pub fn note_binding_width(ck: mut Checker, name: string, width: string) {
-    if width == "" {
-        return
-    }
     let mut i = ck.bindings.len
     while i > 0 {
         i = i - 1
         let active = ck.bindings[i].scope
         if ck.bindings[i].name == name and scope_active(ck, active) {
             ck.bindings[i].written_width = width
+            ck.bindings[i].width_known = true
             return
         }
     }
@@ -168,6 +169,18 @@ pub fn binding_width(ck: Checker, name: string): string {
         }
     }
     return ""
+}
+
+pub fn binding_width_known(ck: Checker, name: string): bool {
+    let mut i = ck.bindings.len
+    while i > 0 {
+        i = i - 1
+        let binding = ck.bindings[i]
+        if binding.name == name and scope_active(ck, binding.scope) {
+            return binding.width_known
+        }
+    }
+    return false
 }
 
 pub fn push_lock(ck: mut Checker, name: string) {

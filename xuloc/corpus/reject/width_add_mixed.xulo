@@ -1,0 +1,6 @@
+fn main() {
+    let small: u8 = 1
+    let wide: u16 = 2
+    let result: u16 = small + wide
+    print(result)
+}
