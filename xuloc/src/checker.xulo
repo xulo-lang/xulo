@@ -100,7 +100,9 @@
 // a macro invocation is `unknown` (a declared macro also makes unresolved
 // names opaque), names imported from an external module are opaque, a named
 // function used as a value has its `fn(...)->...` type (a generic one is not
-// callable, `E0204`; a `const` parameter means no value form, `E0216`), and
+// callable, `E0204`; a `const` parameter means no value form, `E0216`), a
+// `const` initializer's integer arithmetic folds for division/remainder by
+// zero and a shift outside `0..=63` (`E0210`), and
 // ranges, optional
 // chaining, `try`, and null narrowing are checked ( `str(x)` and a template's
 // `${x}` require a string form: base types, tuples, unions, and generic
@@ -212,6 +214,13 @@ pub struct TypeNameSig {
 pub struct TypeBound {
     pub name: string,
     pub traits: List<string>,
+}
+
+/// A constant integer value, or `known: false` when the expression is not a
+/// foldable integer (a float, a name, a call, …).
+pub struct IntConst {
+    pub known: bool,
+    pub value: number,
 }
 
 pub struct ConstSig {

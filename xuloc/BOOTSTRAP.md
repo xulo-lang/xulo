@@ -322,7 +322,9 @@ wall-clock time, or randomness (`E1007`); a macro definition body is skipped and
 invocation is `unknown` (with a declared macro, unresolved names stay opaque),
 a name bound by an external `use` path stays opaque and a named function used
 as a value carries its signature (a generic one's value is not callable,
-`E0204`, and a `const` parameter means no value form, `E0216`), and
+`E0204`, and a `const` parameter means no value form, `E0216`), a `const`
+initializer's integer arithmetic is folded for division/remainder by zero and
+a shift outside `0..=63` (`E0210`), and
 ranges, optional chaining, null narrowing, `try`, block
 expressions, and assignment expressions are checked; `str(x)` and a template's
 `${x}` require a string form (base types and tuples/unions/generic parameters

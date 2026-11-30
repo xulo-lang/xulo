@@ -1,0 +1,5 @@
+const REMAINDER = 10 % 0
+
+fn main() {
+    print(REMAINDER)
+}

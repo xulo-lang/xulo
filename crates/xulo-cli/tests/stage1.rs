@@ -411,6 +411,9 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/module_function_collision.xulo", false),
         ("xuloc/corpus/reject/import_missing_export.xulo", false),
         ("xuloc/corpus/reject/import_private_member.xulo", false),
+        ("xuloc/corpus/reject/const_div_zero.xulo", false),
+        ("xuloc/corpus/reject/const_remainder_zero.xulo", false),
+        ("xuloc/corpus/reject/const_shift_out_of_range.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);

@@ -26,6 +26,13 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker validates constant integer arithmetic (`E0210`): a
+  division or remainder by zero and a shift outside `0..=63` in a `const`
+  initializer are rejected, including folded sub-expressions such as
+  `1 / (2 - 2)`; float operands and references to other consts stay
+  unchecked. `reject/const_div_zero.xulo`,
+  `reject/const_remainder_zero.xulo`, and
+  `reject/const_shift_out_of_range.xulo` pin the diagnostics.
 - Stage 1's checker validates module imports: a module's bound names are
   unique (`E0104`: two imports, an import against a declaration or child
   module, or a glob member against an existing name), and `use m::x` from an

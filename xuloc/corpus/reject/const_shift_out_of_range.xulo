@@ -1,0 +1,5 @@
+const MASK = 1 << 64
+
+fn main() {
+    print(MASK)
+}

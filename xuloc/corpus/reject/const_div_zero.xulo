@@ -1,0 +1,5 @@
+const HALF = 1 / 0
+
+fn main() {
+    print(HALF)
+}

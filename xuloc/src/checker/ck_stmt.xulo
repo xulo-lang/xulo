@@ -1,7 +1,7 @@
 // Checker: statements, blocks, and function bodies.
 
 use ast::Node;
-use super::{Checker};
+use super::{Checker, IntConst};
 use super::ck_util;
 use super::ck_diag;
 use super::ck_types;
@@ -277,6 +277,175 @@ pub fn param_name(ck: Checker, item: Node, index: number): string {
     return "_"
 }
 
+fn int_unknown(): IntConst {
+    return IntConst(known: false, value: 0)
+}
+
+/// Evaluate an integer constant expression. A non-integer literal, a name, a
+/// call, or an overflowing operation is unknown; the caller only reports a
+/// diagnostic when both operands are known integers.
+fn const_int(ck: Checker, node: Node): IntConst {
+    if node.kind == "Literal" {
+        let value = ck_types::index_text(ck, node.value)
+        if value >= 0 {
+            return IntConst(known: true, value: value)
+        }
+        return int_unknown()
+    }
+    if node.kind == "Group" {
+        if node.children.len == 1 {
+            return const_int(ck, node.children[0])
+        }
+        return int_unknown()
+    }
+    if node.kind == "Unary" and node.children.len == 1 {
+        let inner = const_int(ck, node.children[0])
+        if !inner.known {
+            return int_unknown()
+        }
+        if node.value == "-" {
+            return IntConst(known: true, value: 0 - inner.value)
+        }
+        if node.value == "~" {
+            return IntConst(known: true, value: 0 - inner.value - 1)
+        }
+        return int_unknown()
+    }
+    if node.kind != "Binary" or node.children.len != 2 {
+        return int_unknown()
+    }
+    let left = const_int(ck, node.children[0])
+    let right = const_int(ck, node.children[1])
+    if !left.known or !right.known {
+        return int_unknown()
+    }
+    let op = node.value
+    if op == "+" {
+        return IntConst(known: true, value: left.value + right.value)
+    }
+    if op == "-" {
+        return IntConst(known: true, value: left.value - right.value)
+    }
+    if op == "*" {
+        return IntConst(known: true, value: left.value * right.value)
+    }
+    if op == "/" {
+        if right.value == 0 {
+            return int_unknown()
+        }
+        return IntConst(known: true, value: left.value / right.value)
+    }
+    if op == "%" {
+        if right.value == 0 {
+            return int_unknown()
+        }
+        return IntConst(known: true, value: left.value % right.value)
+    }
+    if op == "<<" {
+        if right.value < 0 or right.value > 63 {
+            return int_unknown()
+        }
+        return IntConst(known: true, value: left.value * pow2(right.value))
+    }
+    if op == ">>" {
+        if right.value < 0 or right.value > 63 {
+            return int_unknown()
+        }
+        return IntConst(known: true, value: left.value / pow2(right.value))
+    }
+    if op == "&" {
+        return IntConst(known: true, value: left.value & right.value)
+    }
+    if op == "|" {
+        return IntConst(known: true, value: left.value | right.value)
+    }
+    if op == "^" {
+        return IntConst(known: true, value: left.value ^ right.value)
+    }
+    return int_unknown()
+}
+
+fn pow2(exponent: number): number {
+    let mut out = 1
+    let mut i = 0
+    while i < exponent {
+        out = out * 2
+        i = i + 1
+    }
+    return out
+}
+
+/// Whether a shift amount is written directly (`64`, `-1`, or a parenthesized
+/// form of those), which stage 0 reports with the value attached.
+fn is_simple_int(node: Node): bool {
+    if node.kind == "Literal" {
+        return true
+    }
+    if node.kind == "Group" and node.children.len == 1 {
+        return is_simple_int(node.children[0])
+    }
+    if node.kind == "Unary" and node.children.len == 1 {
+        return node.value == "-" or node.value == "~"
+    }
+    return false
+}
+
+/// Validate a constant initializer's integer arithmetic (`E0210`):
+/// division/remainder by zero and a shift outside `0..=63`.
+fn check_const_expr(ck: mut Checker, node: Node) {
+    if ck.error != "" {
+        return
+    }
+    if node.kind == "Binary" and node.children.len == 2 {
+        let op = node.value
+        if op == "/" or op == "%" {
+            let left = const_int(ck, node.children[0])
+            let right = const_int(ck, node.children[1])
+            if left.known and right.known and right.value == 0 {
+                if op == "/" {
+                    ck_diag::fail(ck,
+                        node,
+                        "E0210",
+                        "const initializer divides by zero in a constant expression",
+                    )
+                } else {
+                    ck_diag::fail(ck,
+                        node,
+                        "E0210",
+                        "const initializer takes a remainder by zero in a constant expression",
+                    )
+                }
+                return
+            }
+        } else if op == "<<" or op == ">>" {
+            let right = const_int(ck, node.children[1])
+            if right.known and (right.value < 0 or right.value > 63) {
+                if is_simple_int(node.children[1]) {
+                    ck_diag::fail(ck,
+                        node,
+                        "E0210",
+                        "shift amount out of range in constant expression: "
+                            + str(right.value),
+                    )
+                } else {
+                    ck_diag::fail(ck,
+                        node,
+                        "E0210",
+                        "const initializer shifts by an out-of-range amount in a constant expression",
+                    )
+                }
+                return
+            }
+        }
+    }
+    for child in node.children {
+        check_const_expr(ck, child)
+        if ck.error != "" {
+            return
+        }
+    }
+}
+
 pub fn check_const(ck: mut Checker, item: Node) {
     let mut ty = ""
     let mut initializer = item
@@ -294,6 +463,10 @@ pub fn check_const(ck: mut Checker, item: Node) {
     }
     if !found {
         ck_diag::fail(ck, item, "E0003", "a constant needs an initializer")
+        return
+    }
+    check_const_expr(ck, initializer)
+    if ck.error != "" {
         return
     }
     let actual = ck_expr::check_expr(ck, initializer)
