@@ -616,6 +616,48 @@ pub fn note_generic_params(ck: mut Checker, item: Node) {
     }
 }
 
+fn contains_name(names: List<string>, name: string): bool {
+    let mut i = 0
+    while i < names.len {
+        if names[i] == name {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+/// Collect the names an attribute or derive will refer to: an attribute
+/// macro is used by its function name (`#[macro_attr] fn banner`), while a
+/// derive macro is used by its declared target (`#[macro_derive(Model)]`).
+/// Inline module bodies are walked too, so a macro declared anywhere in the
+/// buffer is in scope for this partial analysis.
+pub fn collect_macro_names(ck: mut Checker, items: Node) {
+    for item in items.children {
+        if item.kind == "Fn" {
+            for child in item.children {
+                if child.kind == "Attribute" {
+                    if child.value == "macro_attr" {
+                        if !contains_name(ck.attr_macros, item.value) {
+                            ck.attr_macros.push(item.value)
+                        }
+                    } else if child.value == "macro_derive" {
+                        for arg in child.children {
+                            if arg.kind == "AttributeArg"
+                                and !contains_name(ck.derive_macros, arg.value)
+                            {
+                                ck.derive_macros.push(arg.value)
+                            }
+                        }
+                    }
+                }
+            }
+        } else if item.kind == "Mod" and ck_util::has_child_kind(item, "ModBody") {
+            collect_macro_names(ck, item)
+        }
+    }
+}
+
 /// `#[macro]`, `#[macro_attr]`, and `#[macro_derive(Target)]` mark a
 /// module-level function as a compile-time macro definition.
 pub fn is_macro_decl(ck: Checker, item: Node): bool {
@@ -900,40 +942,181 @@ fn reject_macro_test_attrs(ck: mut Checker, item: Node, label: string) {
     let _ = reject_attr_names(ck, item, label, names)
 }
 
-/// Validate `#[derive(…)]` on a struct/enum: a generic type cannot derive
-/// (`E0112`), and a second `#[derive(Debug)]` repeats the impl (`E0805`).
-fn check_type_derives(ck: mut Checker, item: Node, is_generic: bool) {
-    let mut debug_attrs = 0
+fn is_builtin_attribute(name: string): bool {
+    return name == "test" or name == "derive" or name == "macro"
+        or name == "macro_attr" or name == "macro_derive"
+}
+
+/// Whether a file-backed module or an external `use` could contribute an
+/// attribute/derive macro the checker cannot see. Such a name is "not
+/// modeled" instead of a confirmed `E0108`/`E1005`.
+fn has_opaque_scope(ck: Checker): bool {
+    if ck.external_imports.len > 0 {
+        return true
+    }
+    let mut i = 0
+    while i < ck.modules.len {
+        if ck.modules[i].opaque {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+/// Validate one `#[derive(…)]` list: it needs at least one target (`E0110`),
+/// every target is `Debug`, a built-in `Display`/`ToString` (`E0111`), or a
+/// derive macro declared in this buffer (`E1005`), and a generic type cannot
+/// derive (`E0112`). A repeated `Debug` is the duplicate impl (`E0805`),
+/// counted by the caller.
+fn check_derive_attribute(ck: mut Checker, attr: Node, item: Node) {
+    let mut count = 0
+    for arg in attr.children {
+        if arg.kind == "AttributeArg" {
+            count = count + 1
+        }
+    }
+    if count == 0 {
+        ck_diag::fail(ck,
+            attr,
+            "E0110",
+            "attribute `derive` takes a parenthesized list of trait names",
+        )
+        return
+    }
+    let mut first = ""
+    for arg in attr.children {
+        if arg.kind != "AttributeArg" {
+            continue
+        }
+        if first == "" {
+            first = arg.value
+        }
+        if arg.value == "Debug" {
+            continue
+        }
+        if arg.value == "Display" or arg.value == "ToString" {
+            ck_diag::fail(ck,
+                arg,
+                "E0111",
+                "`" + arg.value + "` is not a registered derive target",
+            )
+            return
+        }
+        if contains_name(ck.derive_macros, arg.value) {
+            continue
+        }
+        if has_opaque_scope(ck) {
+            ck.complete = false
+            return
+        }
+        ck_diag::fail(ck,
+            arg,
+            "E1005",
+            "cannot find macro `" + arg.value + "`",
+        )
+        return
+    }
+    if ck_util::has_child_kind(item, "GenericParams") {
+        ck_diag::fail(ck,
+            attr,
+            "E0112",
+            "cannot derive `" + first + "` for a generic type",
+        )
+    }
+}
+
+/// Validate the attribute list of one declaration: an unknown name is
+/// `E0108` unless it is an attribute macro declared in this buffer, and a
+/// `let` binding cannot carry a built-in attribute (`E0109`).
+fn check_decl_attributes(ck: mut Checker, item: Node, label: string,
+                         derive_ok: bool) {
+    let mut debug_derives = 0
     for child in item.children {
-        if child.kind == "Attribute" and child.value == "derive" {
-            if is_generic {
-                for arg in child.children {
-                    if arg.kind == "AttributeArg" {
-                        ck_diag::fail(ck,
-                            arg,
-                            "E0112",
-                            "cannot derive `" + arg.value + "` for a generic type",
-                        )
-                    }
-                }
+        if ck.error != "" {
+            return
+        }
+        if child.kind != "Attribute" {
+            continue
+        }
+        let name = child.value
+        if !is_builtin_attribute(name) {
+            if contains_name(ck.attr_macros, name) {
+                continue
             }
-            let mut has_debug = false
+            if has_opaque_scope(ck) {
+                ck.complete = false
+                continue
+            }
+            ck_diag::fail(ck,
+                child,
+                "E0108",
+                "attribute `" + name + "` is not defined",
+            )
+            return
+        }
+        if name == "derive" and derive_ok {
+            check_derive_attribute(ck, child, item)
             for arg in child.children {
                 if arg.kind == "AttributeArg" and arg.value == "Debug" {
-                    has_debug = true
+                    debug_derives = debug_derives + 1
                 }
             }
-            if has_debug {
-                debug_attrs = debug_attrs + 1
-                if debug_attrs > 1 {
-                    ck_diag::fail(ck,
-                        child,
-                        "E0805",
-                        "`Debug` is already implemented for `" + item.value
-                            + "` (method `debug`)",
-                    )
+            if ck.error == "" and debug_derives > 1 {
+                ck_diag::fail(ck,
+                    child,
+                    "E0805",
+                    "`Debug` is already implemented for `" + item.value
+                        + "` (method `debug`)",
+                )
+            }
+        } else if name == "derive" and label == "a function" {
+            // A top-level function is rejected by `add_function` first; this
+            // covers a method, which the impl collector does not gate.
+            ck_diag::fail(ck,
+                child,
+                "E0109",
+                "attribute `derive` is not valid on " + label,
+            )
+        } else if label == "a let binding" {
+            ck_diag::fail(ck,
+                child,
+                "E0109",
+                "attribute `" + name + "` is not valid on " + label,
+            )
+        }
+    }
+}
+
+/// Validate every written attribute before the body checks. Stage 0 expands
+/// attribute and derive macros first, so a name that survives to the checker
+/// must be a built-in, a macro declared in this buffer, or an error.
+pub fn validate_attributes(ck: mut Checker, items: Node) {
+    for item in items.children {
+        if ck.error != "" {
+            return
+        }
+        if item.kind == "Mod" and ck_util::has_child_kind(item, "ModBody") {
+            validate_attributes(ck, item)
+        } else if item.kind == "Fn" {
+            check_decl_attributes(ck, item, "a function", false)
+        } else if item.kind == "Struct" {
+            check_decl_attributes(ck, item, "a struct", true)
+        } else if item.kind == "Enum" {
+            check_decl_attributes(ck, item, "an enum", true)
+        } else if item.kind == "Impl" {
+            check_decl_attributes(ck, item, "an impl", false)
+            for child in item.children {
+                if child.kind == "Fn" {
+                    check_decl_attributes(ck, child, "a function", false)
                 }
             }
+        } else if item.kind == "TypeAlias" {
+            check_decl_attributes(ck, item, "a type alias", false)
+        } else if item.kind == "Const" {
+            check_decl_attributes(ck, item, "a const binding", false)
+        } else if item.kind == "Let" {
+            check_decl_attributes(ck, item, "a let binding", false)
         }
     }
 }
@@ -956,7 +1139,6 @@ pub fn add_struct(ck: mut Checker, item: Node, module_id: string) {
     if find_struct_in(ck, module_id, item.value) >= 0 {
         return
     }
-    check_type_derives(ck, item, ck_util::has_child_kind(item, "GenericParams"))
     reject_macro_test_attrs(ck, item, "a struct")
     note_generic_params(ck, item)
     let mut generic_params: List<string> = []
@@ -1121,7 +1303,6 @@ pub fn add_enum(ck: mut Checker, item: Node, module_id: string) {
     if find_enum_in(ck, module_id, item.value) >= 0 {
         return
     }
-    check_type_derives(ck, item, ck_util::has_child_kind(item, "GenericParams"))
     reject_macro_test_attrs(ck, item, "an enum")
     note_generic_params(ck, item)
     let mut generic_params: List<string> = []

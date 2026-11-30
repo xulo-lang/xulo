@@ -246,7 +246,7 @@ fn stage1_tests_run_under_xulo_test() {
     assert_success(&out, "xulo test xuloc/src/tests.xulo");
     let text = stdout_of(&out);
     assert!(
-        text.contains("17 passed, 0 failed"),
+        text.contains("18 passed, 0 failed"),
         "all stage 1 tests should pass:\n{text}\n{}",
         stderr_of(&out)
     );
@@ -361,6 +361,10 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/derive_duplicate.xulo", false),
         ("xuloc/corpus/reject/derive_on_function.xulo", false),
         ("xuloc/corpus/reject/derive_generic_type.xulo", false),
+        ("xuloc/corpus/reject/derive_display_target.xulo", false),
+        ("xuloc/corpus/reject/derive_empty.xulo", false),
+        ("xuloc/corpus/reject/unknown_attribute.xulo", false),
+        ("xuloc/corpus/reject/unknown_derive.xulo", false),
         ("xuloc/corpus/reject/macro_on_struct.xulo", false),
         ("xuloc/corpus/reject/test_on_struct.xulo", false),
         ("xuloc/corpus/reject/test_with_parameter.xulo", false),

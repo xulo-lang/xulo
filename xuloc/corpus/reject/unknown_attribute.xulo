@@ -1,0 +1,4 @@
+#[bogus]
+fn main() {
+    print(1)
+}

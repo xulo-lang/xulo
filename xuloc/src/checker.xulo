@@ -77,7 +77,11 @@
 // `struct`/`enum`/`type`/`trait` name in one module is `E0003` (as are a
 // duplicate struct field, enum member, function, `const`, or free-function
 // parameter), a `#[derive(…)]` on a function/impl/trait/alias/const is
-// `E0109`, a second `#[derive(Debug)]` is `E0805`, deriving on a generic type
+// `E0109`, an unknown attribute is `E0108` (unless a `#[macro_attr]`
+// declaration supplies it), a `let` binding rejects every built-in attribute
+// (`E0109`), a second `#[derive(Debug)]` is `E0805`, an unknown derive target
+// is `E1005` (`Display`/`ToString` are `E0111`, an empty list `E0110`; a
+// `#[macro_derive(Target)]` supplies its target), deriving on a generic type
 // is `E0112`, and `#[macro]`/`#[macro_attr]`/`#[macro_derive]`/`#[test]` are
 // function-only (`E0109` elsewhere), with `#[test]` shape-checked (`E0110`)
 // and a macro's one-plain-parameter/no-generic shape checked (`E1010`),
@@ -326,6 +330,14 @@ pub struct Checker {
     /// checker cannot see, so an unresolved name is "not modeled" rather than
     /// a confirmed error.
     pub has_macros: bool,
+    /// Attribute macro names (`#[macro_attr] fn name`) declared in this
+    /// buffer. `#[name]` on a declaration expands at compile time, so the
+    /// checker accepts it instead of reporting `E0108`.
+    pub attr_macros: List<string>,
+    /// Derive macro targets (`#[macro_derive(Target)]`) declared in this
+    /// buffer. `#[derive(Target)]` expands at compile time, so the checker
+    /// accepts it instead of reporting `E1005`.
+    pub derive_macros: List<string>,
     /// Bare names bound by a `use` whose target is outside this buffer
     /// (`use std::http::{Request, Response}`). They may be types, functions,
     /// or constants, so every lookup treats them as opaque.
@@ -360,6 +372,8 @@ pub fn check(root: Node): CheckResult {
         generic_names: [],
         const_names: [],
         has_macros: false,
+        attr_macros: [],
+        derive_macros: [],
         external_imports: [],
         complete: true,
         error: "",
@@ -370,10 +384,12 @@ pub fn check(root: Node): CheckResult {
     ck_diag::enter_scope(checker)
     ck_module::add_module(checker, "", "#", false)
     ck_decls::collect_type_names(checker, root, "")
+    ck_decls::collect_macro_names(checker, root)
     ck_decls::collect_structs(checker, root, "")
     ck_decls::add_builtin_types(checker)
     ck_decls::collect_functions(checker, root, "")
     ck_module::resolve_uses(checker)
+    ck_decls::validate_attributes(checker, root)
     ck_decls::resolve_structs(checker)
     ck_decls::check_field_cycles(checker)
     ck_decls::resolve_enums(checker)

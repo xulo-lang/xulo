@@ -265,7 +265,7 @@ pub fn check_const(ck: mut Checker, item: Node) {
     let mut initializer = item
     let mut found = false
     for child in item.children {
-        if child.kind == "Pub" or child.kind == "Async" {
+        if child.kind == "Pub" or child.kind == "Async" or child.kind == "Attribute" {
             continue
         }
         if ck_types::is_type_node(ck, child) {
@@ -321,8 +321,10 @@ pub fn check_let(ck: mut Checker, item: Node) {
     for child in item.children {
         if child.kind == "Mut" {
             decl_mut = true
-        } else if child.kind == "Pub" or child.kind == "Async" {
-            // Visibility and async are not binding properties.
+        } else if child.kind == "Pub" or child.kind == "Async"
+            or child.kind == "Attribute"
+        {
+            // Visibility, async, and attributes are not binding properties.
         } else if ck_types::is_type_node(ck, child) {
             ty = ck_types::type_of(ck, child)
             if child.kind == "TypeName" and child.value == "Array" {

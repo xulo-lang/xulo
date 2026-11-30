@@ -1,0 +1,8 @@
+#[derive]
+struct Point {
+    x: number
+}
+
+fn main() {
+    print(Point(x: 1))
+}

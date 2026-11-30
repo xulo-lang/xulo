@@ -291,8 +291,13 @@ a
 dispatch left opaque, `struct`/`enum`/`type`/`trait` names share one namespace
 per module (a duplicate is `E0003`; so are a duplicate struct field, enum
 member, function, `const`, or free-function parameter), a `#[derive(…)]` on a
-function/impl/trait/alias/const is `E0109`, a second `#[derive(Debug)]` is
-`E0805`, deriving on a generic type is `E0112`, and
+function/impl/trait/alias/const is `E0109`, an unknown attribute is `E0108`
+(unless a `#[macro_attr]` declaration in the buffer supplies it), a `let`
+binding rejects every built-in attribute (`E0109`), a second
+`#[derive(Debug)]` is `E0805`, an unknown derive target is `E1005`
+(`Display`/`ToString` are `E0111`, an empty list `E0110`; a
+`#[macro_derive(Target)]` supplies its target), deriving on a generic type is
+`E0112`, and
 `#[macro]`/`#[macro_attr]`/`#[macro_derive]`/`#[test]` are function-only
 (`E0109` elsewhere) and a `#[test]` must be a plain no-argument, no-return,
 non-`pub` function with documented options (`E0110`); a macro implementation

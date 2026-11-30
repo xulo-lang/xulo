@@ -168,6 +168,17 @@ fn checker_accepts_the_bootstrap_corpus() {
 }
 
 #[test]
+fn checker_accepts_attribute_and_derive_macros() {
+    let parsed: ParseResult = parse_source(
+        "#[macro_attr]\nfn banner(input: ast::AttributeInput): Result<ast::AttributeOutput, ast::MacroFailure> { return Result::Ok(ast::AttributeOutput(item: input.target.node, extras: [])) }\n#[macro_derive(Model)]\nfn derive_model(input: ast::DeriveInput): Result<ast::DeriveOutput, ast::MacroFailure> { return Result::Ok(ast::DeriveOutput(items: [])) }\n#[derive(Debug, Model)]\nstruct Widget { id: int }\n#[banner]\nfn main() { print(Widget(id: 1)) }\n"
+    )
+    assert(parsed.error == "", "macro declarations must parse: " + parsed.error)
+    let result: CheckResult = check(parsed.root)
+    assert(result.ok, result.code + ": " + result.message)
+    assert(result.complete, "declared attribute and derive macros are modeled")
+}
+
+#[test]
 fn checker_rejects_the_bad_corpus() {
     let files = [
         "xuloc/corpus/reject/undefined_name.xulo",
@@ -179,6 +190,10 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/module_return_mismatch.xulo",
         "xuloc/corpus/reject/struct_field_mismatch.xulo",
         "xuloc/corpus/reject/alias_mismatch.xulo",
+        "xuloc/corpus/reject/unknown_attribute.xulo",
+        "xuloc/corpus/reject/unknown_derive.xulo",
+        "xuloc/corpus/reject/derive_display_target.xulo",
+        "xuloc/corpus/reject/derive_empty.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

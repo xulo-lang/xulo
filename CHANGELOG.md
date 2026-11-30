@@ -26,6 +26,17 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker validates written attributes: an unknown name is `E0108`
+  (unless an attribute macro declared in the buffer supplies it), an unknown
+  `#[derive(…)]` target is `E1005`, `Display`/`ToString` are `E0111`, an empty
+  derive list is `E0110`, and a `let` binding rejects every built-in attribute
+  (`E0109`). Attribute and derive macro names are collected from
+  `#[macro_attr]`/`#[macro_derive(Target)]` declarations, and a file-backed
+  module or external `use` keeps an unresolved name partial instead of a false
+  error. `reject/unknown_attribute.xulo`, `reject/unknown_derive.xulo`,
+  `reject/derive_display_target.xulo`, and `reject/derive_empty.xulo` pin the
+  behaviour; `checker_accepts_attribute_and_derive_macros` pins that a
+  `#[macro_attr]`/`#[macro_derive(Target)]` declaration keeps its uses valid.
 - Stage 1's checker validates written call-site type arguments: a non-generic
   callee rejects a list (`E0807`), the count must match (`E0808`), a type
   argument cannot be a numeric literal and a const argument must be an integer
