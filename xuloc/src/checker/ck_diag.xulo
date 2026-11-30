@@ -16,7 +16,11 @@ pub fn fail(ck: mut Checker, node: Node, code: string, message: string) {
 }
 
 pub fn enter_scope(ck: mut Checker) {
-    ck.scopes.push(ck.next_scope)
+    if ck.active_scopes < ck.scopes.len {
+        ck.scopes[ck.active_scopes] = ck.next_scope
+    } else {
+        ck.scopes.push(ck.next_scope)
+    }
     ck.next_scope = ck.next_scope + 1
     ck.active_scopes = ck.active_scopes + 1
 }
@@ -178,6 +182,23 @@ pub fn binding_width_known(ck: Checker, name: string): bool {
         let binding = ck.bindings[i]
         if binding.name == name and scope_active(ck, binding.scope) {
             return binding.width_known
+        }
+    }
+    return false
+}
+
+/// Whether `name` is already bound in the innermost lexical scope, so a new
+/// `let` there repeats the declaration (`E0003`).
+pub fn binding_in_current_scope(ck: Checker, name: string): bool {
+    if ck.active_scopes == 0 {
+        return false
+    }
+    let scope = ck.scopes[ck.active_scopes - 1]
+    let mut i = ck.bindings.len
+    while i > 0 {
+        i = i - 1
+        if ck.bindings[i].name == name and ck.bindings[i].scope == scope {
+            return true
         }
     }
     return false

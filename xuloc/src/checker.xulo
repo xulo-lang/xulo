@@ -85,8 +85,8 @@
 // a `trait` declaration is
 // accepted with dispatch left opaque, a repeated
 // `struct`/`enum`/`type`/`trait` name in one module is `E0003` (as are a
-// duplicate struct field, enum member, function, `const`, or free-function
-// parameter), a `#[derive(…)]` on a function/impl/trait/alias/const is
+// duplicate struct field, enum member, function, `const`, free-function
+// parameter, or a repeated binding in one lexical scope), a `#[derive(…)]` on a function/impl/trait/alias/const is
 // `E0109`, an unknown attribute is `E0108` (unless a `#[macro_attr]`
 // declaration supplies it), a `let` binding rejects every built-in attribute
 // (`E0109`), a second `#[derive(Debug)]` is `E0805`, an unknown derive target

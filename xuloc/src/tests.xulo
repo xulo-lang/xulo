@@ -225,6 +225,9 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/width_add_mixed.xulo",
         "xuloc/corpus/reject/width_compare_mixed.xulo",
         "xuloc/corpus/reject/width_unary_neg.xulo",
+        "xuloc/corpus/reject/duplicate_let.xulo",
+        "xuloc/corpus/reject/duplicate_let_destructure.xulo",
+        "xuloc/corpus/reject/duplicate_let_object.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

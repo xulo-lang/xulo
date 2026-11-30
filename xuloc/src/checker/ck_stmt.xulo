@@ -913,6 +913,14 @@ pub fn check_const(ck: mut Checker, item: Node) {
             "expected `" + ty + "`, found `" + actual + "`",
         )
     }
+    if ck_diag::binding_in_current_scope(ck, item.value) {
+        ck_diag::fail(ck,
+            item,
+            "E0003",
+            "binding `" + item.value + "` is already declared in this scope",
+        )
+        return
+    }
     ck_diag::bind(ck, item.value, ty)
     ck_diag::note_binding_width(ck, item.value, width)
 }
@@ -1056,7 +1064,7 @@ pub fn check_let(ck: mut Checker, item: Node) {
     }
     if ty != "" and ck_types::is_map(ck, ty) and initializer.kind == "Map" {
         check_map_against(ck, initializer, ty)
-        bind_let(ck, item.value, ty, decl_mut, decl_shared)
+        let _ = bind_let(ck, item, item.value, ty, decl_mut, decl_shared)
         return
     }
     if ty != "" and initializer.kind == "Map" {
@@ -1064,7 +1072,7 @@ pub fn check_let(ck: mut Checker, item: Node) {
         if struct_index >= 0 {
             check_struct_object(ck, initializer, struct_index)
             if ck.error == "" {
-                bind_let(ck, item.value, ty, decl_mut, decl_shared)
+                let _ = bind_let(ck, item, item.value, ty, decl_mut, decl_shared)
             }
             return
         }
@@ -1139,15 +1147,23 @@ pub fn check_let(ck: mut Checker, item: Node) {
             "expected `" + ty + "`, found `" + actual + "`",
         )
     }
-    bind_let(ck, item.value, ty, decl_mut, decl_shared)
-    if width_known {
+    let bound = bind_let(ck, item, item.value, ty, decl_mut, decl_shared)
+    if bound and width_known {
         ck_diag::note_binding_width(ck, item.value, width)
     }
 }
 
 /// Bind a `let` target with its declared mutability and shared state.
-fn bind_let(ck: mut Checker, name: string, ty: string, is_mut: bool,
-            is_shared: bool) {
+fn bind_let(ck: mut Checker, node: Node, name: string, ty: string,
+            is_mut: bool, is_shared: bool): bool {
+    if ck_diag::binding_in_current_scope(ck, name) {
+        ck_diag::fail(ck,
+            node,
+            "E0003",
+            "binding `" + name + "` is already declared in this scope",
+        )
+        return false
+    }
     if is_shared {
         ck_diag::bind_shared(ck, name, ty, is_mut)
     } else if is_mut {
@@ -1155,6 +1171,7 @@ fn bind_let(ck: mut Checker, name: string, ty: string, is_mut: bool,
     } else {
         ck_diag::bind(ck, name, ty)
     }
+    return true
 }
 
 /// Check a `{ k: v }` initializer against an expected `Map<K, V>`.
@@ -1319,8 +1336,17 @@ pub fn bind_destructure(ck: mut Checker, pattern: Node, actual: string) {
                     "E0003",
                     "duplicate field name `" + name + "` in object destructuring",
                 )
+                return
             }
             seen.push(name)
+            if ck_diag::binding_in_current_scope(ck, name) {
+                ck_diag::fail(ck,
+                    pattern,
+                    "E0003",
+                    "binding `" + name + "` is already declared in this scope",
+                )
+                return
+            }
             let mut ty = "unknown"
             if anon >= 0 {
                 let mut f = ck.anon_objects[anon].fields.len
@@ -1369,10 +1395,38 @@ pub fn bind_destructure(ck: mut Checker, pattern: Node, actual: string) {
         if parts.len != pattern.children.len and actual == "unknown" {
             ck.complete = false
         }
+        let mut seen: List<string> = []
         let mut i = 0
         while i < pattern.children.len {
             let binding = pattern.children[i]
             if binding.kind == "NamePattern" and binding.value != "_" {
+                let name = binding.value
+                let mut duplicate = false
+                let mut s = 0
+                while s < seen.len {
+                    if seen[s] == name {
+                        duplicate = true
+                    }
+                    s = s + 1
+                }
+                if duplicate {
+                    ck_diag::fail(ck,
+                        pattern,
+                        "E0003",
+                        "duplicate binding name `" + name
+                            + "` in tuple destructuring",
+                    )
+                    return
+                }
+                seen.push(name)
+                if ck_diag::binding_in_current_scope(ck, name) {
+                    ck_diag::fail(ck,
+                        pattern,
+                        "E0003",
+                        "binding `" + name + "` is already declared in this scope",
+                    )
+                    return
+                }
                 if i < parts.len {
                     ck_diag::bind(ck, binding.value, parts[i])
                 } else {

@@ -26,6 +26,14 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker rejects a repeated binding in the same lexical scope
+  (`E0003`): a second `let`/`const` with the same name, a `let` against a
+  `const`, a destructuring name that repeats or collides with an existing
+  binding, and a duplicate module-level `let`. An inner block, `if`/`for`
+  body, closure, or match arm may still shadow an outer name. Lexical scopes
+  now reuse their slots instead of appending forever, so a previous function's
+  scope is no longer treated as active. `reject/duplicate_let*.xulo` and
+  `reject/duplicate_module_let.xulo` pin the diagnostics.
 - Stage 1's checker propagates written integer widths through arithmetic and
   comparison: `u8 + 1` stays `u8`, `number + u8` and `u8 + u16` are `E0201`
   (`cannot apply`), `u8 == number` is `E0201` (`cannot compare`), and unary

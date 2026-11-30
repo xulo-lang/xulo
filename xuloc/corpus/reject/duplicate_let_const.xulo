@@ -1,0 +1,6 @@
+let value = 1
+const value = 2
+
+fn main() {
+    print(value)
+}

@@ -235,7 +235,9 @@ required parameters (`E0003`; defaulted parameters are fine), since both
 runtimes call it with none. An unknown package head stays opaque, since the checker has
 no manifest. A file-backed module is opaque (the checker has no loader), so calls into it
 leave `CheckResult.complete = false` instead of producing a false "not found";
-`use type` from such a module marks the name as a foreign type, and operations
+a repeated binding in one lexical scope is `E0003` (a second `let`/`const`, a
+destructuring repeat or outer collision, or a module-level repeat), while an
+inner block/`if`/`for`/closure/match arm may shadow. `use type` from such a module marks the name as a foreign type, and operations
 on the resulting `unknown` type stay unchecked. Simple structs are modeled:
 field types, constructors with named or positional fields, and member reads; a
 struct whose fields store it back without an indirection is `E0113`.
