@@ -1,0 +1,19 @@
+mod left {
+    fn helper(): number {
+        return 1
+    }
+}
+
+mod right {
+    fn run(): number {
+        return left::helper()
+    }
+
+    pub fn start(): number {
+        return run()
+    }
+}
+
+fn main() {
+    print(right::start())
+}

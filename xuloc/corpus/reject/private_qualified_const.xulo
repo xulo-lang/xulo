@@ -1,0 +1,7 @@
+mod math {
+    const SECRET: number = 1
+}
+
+fn main() {
+    print(math::SECRET)
+}

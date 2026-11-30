@@ -93,6 +93,10 @@ fn check_expr_with(ck: mut Checker, node: Node, allow_move: bool): string {
         return ty
     }
     if node.kind == "Path" {
+        ck_module::check_qualified_privacy(ck, node, node.value)
+        if ck.error != "" {
+            return "unknown"
+        }
         let enum_index = ck_decls::resolve_variant_path(ck, node.value)
         if enum_index >= 0 {
             let parts = ck_util::split_path(node.value)
@@ -815,6 +819,12 @@ pub fn check_call(ck: mut Checker, node: Node): string {
     let mut name = ""
     if callee.kind == "Name" or callee.kind == "Path" {
         name = callee.value
+    }
+    if callee.kind == "Path" and name != "" {
+        ck_module::check_qualified_privacy(ck, callee, name)
+        if ck.error != "" {
+            return "unknown"
+        }
     }
     // A struct/enum constructor's field values are not argument positions:
     // `S(v: move x)` is `E0403`, while a function/method argument may move.

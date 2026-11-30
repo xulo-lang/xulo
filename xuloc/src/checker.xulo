@@ -24,7 +24,8 @@
 // not understand instead of silently accepting them. Inline modules, their
 // `use` paths (aliases, groups, globs), and `pub use` re-exports are modeled
 // (a module's names are unique, `E0104`, and an inline-member import must name
-// an export, `E0601`, that is `pub`, `E0602`); a file-backed module is opaque
+// an export, `E0601`, that is `pub`, `E0602`, as must a qualified
+// `m::member` path from outside `m`); a file-backed module is opaque
 // because the checker has no loader. Simple
 // structs are modeled too: field types, constructors, and member reads (a
 // struct whose fields store it back inline is `E0113`).

@@ -1,0 +1,10 @@
+mod math {
+    struct Point {
+        x: number
+    }
+}
+
+fn main() {
+    let point = math::Point(x: 1)
+    print(point.x)
+}

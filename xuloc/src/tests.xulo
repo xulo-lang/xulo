@@ -219,6 +219,8 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/width_array_element.xulo",
         "xuloc/corpus/reject/macro_body_undefined.xulo",
         "xuloc/corpus/reject/macro_body_arity.xulo",
+        "xuloc/corpus/reject/private_qualified_function.xulo",
+        "xuloc/corpus/reject/private_qualified_const.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

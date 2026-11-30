@@ -26,6 +26,12 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker enforces member privacy on a qualified path: `m::f()`,
+  `m::K`, and `m::S(…)` from outside `m` are `E0602` when the member is not
+  `pub`; access from `m` itself and a `pub` member stay accepted. Paths into
+  an opaque module, an external package, or a nested `self`/`super` form stay
+  unchecked. `reject/private_qualified_*.xulo` and
+  `reject/private_sibling_function.xulo` pin the diagnostics.
 - Stage 1's checker now checks a macro implementation body: its one parameter
   is bound as `unknown`, so locals, calls, assignments, and returns are
   checked (an undefined local is `E0101`, a bad binding `E0201`, a call arity
