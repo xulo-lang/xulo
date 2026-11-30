@@ -26,6 +26,13 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker checks integer literals against a written width (`E0209`):
+  `let`/`const` annotations, call arguments, `return`, and simple assignments
+  reject a literal outside `u8`/`u16`/`u32`/`u64`/`usize` or
+  `i8`/`i16`/`i32`/`i64`/`isize`; decimal and hex literals are compared as
+  decimal text, and `int`/`number` stay unbounded. A non-literal value and a
+  `List<u8>` element still use the checker's `number` model.
+  `reject/literal_range_*.xulo` pin the diagnostics.
 - Stage 1's checker models `move` (`E0403`): it transfers a whole owned
   binding only as a `let` initializer, a call argument, or a `return`; a
   parameter/receiver is a borrow, a field or computed value is not movable,

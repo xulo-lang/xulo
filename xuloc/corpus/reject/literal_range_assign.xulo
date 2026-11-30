@@ -1,0 +1,5 @@
+fn main() {
+    let mut small: u8 = 0
+    small = 256
+    print(small)
+}

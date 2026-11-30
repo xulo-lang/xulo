@@ -1,0 +1,7 @@
+fn small(): u8 {
+    return 256
+}
+
+fn main() {
+    print(small())
+}

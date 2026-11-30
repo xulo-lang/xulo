@@ -113,6 +113,12 @@ pub fn check_function(ck: mut Checker, item: Node) {
     }
     let sig = ck.functions[index]
     ck.current_return = sig.ret
+    ck.current_return_width = ""
+    for child in item.children {
+        if child.kind == "TypeName" {
+            ck.current_return_width = written_integer_width(child)
+        }
+    }
     let saved_self_mut = ck.self_mut
     ck.self_mut = false
     ck_diag::enter_scope(ck)
@@ -127,6 +133,7 @@ pub fn check_function(ck: mut Checker, item: Node) {
         } else {
             ck_diag::bind_param(ck, name, sig.params[p], false, false)
         }
+        ck_diag::note_binding_width(ck, name, ck_decls::param_width_at(item, p, false))
         p = p + 1
     }
     let mut body = item
@@ -181,6 +188,12 @@ pub fn check_method(ck: mut Checker, item: Node, owner: string) {
     }
     let sig = ck.methods[index]
     ck.current_return = sig.ret
+    ck.current_return_width = ""
+    for child in item.children {
+        if child.kind == "TypeName" {
+            ck.current_return_width = written_integer_width(child)
+        }
+    }
     let mut receiver_mut = false
     for child in sig.decl.children {
         if child.kind == "Param" and child.value == "mut self" {
@@ -201,6 +214,7 @@ pub fn check_method(ck: mut Checker, item: Node, owner: string) {
         } else {
             ck_diag::bind_param(ck, name, sig.params[p], false, false)
         }
+        ck_diag::note_binding_width(ck, name, ck_decls::param_width_at(item, p, true))
         p = p + 1
     }
     let mut c = 0
@@ -446,8 +460,212 @@ fn check_const_expr(ck: mut Checker, node: Node) {
     }
 }
 
+fn is_integer_width(name: string): bool {
+    return ck_types::is_integer_width(name)
+}
+
+fn text_prefix(text: string, prefix: string): bool {
+    if text.len < prefix.len {
+        return false
+    }
+    return text.slice(0, prefix.len) == prefix
+}
+
+/// Decimal digits for an integer literal, or `""` when the text is not an
+/// integer (`1.5`, a suffix, …). Hex literals are rendered as decimal, which
+/// is what stage 0 puts in the message.
+fn integer_literal_text(text: string): string {
+    if text == "" {
+        return ""
+    }
+    if text_prefix(text, "0x") or text_prefix(text, "0X") {
+        let mut value = 0
+        let digits = text.slice(2, text.len).split("")
+        let mut i = 0
+        while i < digits.len {
+            let code = digits[i].code_at(0)
+            let mut digit = -1
+            if code >= 48 and code <= 57 {
+                digit = code - 48
+            } else if code >= 97 and code <= 102 {
+                digit = code - 87
+            } else if code >= 65 and code <= 70 {
+                digit = code - 55
+            }
+            if digit < 0 {
+                return ""
+            }
+            value = value * 16 + digit
+            i = i + 1
+        }
+        return str(value)
+    }
+    let chars = text.split("")
+    let mut i = 0
+    while i < chars.len {
+        let code = chars[i].code_at(0)
+        if code < 48 or code > 57 {
+            return ""
+        }
+        i = i + 1
+    }
+    return text
+}
+
+/// The literal's decimal text (`-129`, `256`), or `""` when the node is not a
+/// plain integer literal (a computed value stays unchecked).
+fn int_literal_text(node: Node): string {
+    if node.kind == "Literal" {
+        return integer_literal_text(node.value)
+    }
+    if node.kind == "Group" and node.children.len == 1 {
+        return int_literal_text(node.children[0])
+    }
+    if node.kind == "Unary" and node.children.len == 1 and node.value == "-" {
+        let inner = int_literal_text(node.children[0])
+        if inner == "" or inner == "0" {
+            return inner
+        }
+        return "-" + inner
+    }
+    return ""
+}
+
+fn strip_leading_zeros(digits: string): string {
+    let mut i = 0
+    while i + 1 < digits.len and digits.slice(i, i + 1) == "0" {
+        i = i + 1
+    }
+    return digits.slice(i, digits.len)
+}
+
+fn compare_digits(a: string, b: string): number {
+    let left = strip_leading_zeros(a)
+    let right = strip_leading_zeros(b)
+    if left.len < right.len {
+        return -1
+    }
+    if left.len > right.len {
+        return 1
+    }
+    let lc = left.split("")
+    let rc = right.split("")
+    let mut i = 0
+    while i < lc.len {
+        let l = lc[i].code_at(0)
+        let r = rc[i].code_at(0)
+        if l < r {
+            return -1
+        }
+        if l > r {
+            return 1
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+/// The largest magnitude `width` admits for a value of that sign.
+fn integer_width_bound(width: string, negative: bool): string {
+    if width == "u8" {
+        return "255"
+    }
+    if width == "u16" {
+        return "65535"
+    }
+    if width == "u32" {
+        return "4294967295"
+    }
+    if width == "u64" or width == "usize" {
+        return "18446744073709551615"
+    }
+    if width == "i8" {
+        if negative {
+            return "128"
+        }
+        return "127"
+    }
+    if width == "i16" {
+        if negative {
+            return "32768"
+        }
+        return "32767"
+    }
+    if width == "i32" {
+        if negative {
+            return "2147483648"
+        }
+        return "2147483647"
+    }
+    if width == "i64" or width == "isize" {
+        if negative {
+            return "9223372036854775808"
+        }
+        return "9223372036854775807"
+    }
+    return ""
+}
+
+fn literal_fits_width(text: string, width: string): bool {
+    if text == "" or width == "" {
+        return true
+    }
+    let mut negative = false
+    let mut digits = text
+    if text.slice(0, 1) == "-" {
+        negative = true
+        digits = text.slice(1, text.len)
+    }
+    if negative and (width == "u8" or width == "u16" or width == "u32"
+        or width == "u64" or width == "usize")
+    {
+        return false
+    }
+    let bound = integer_width_bound(width, negative)
+    if bound == "" {
+        return true
+    }
+    return compare_digits(digits, bound) <= 0
+}
+
+/// An integer literal must fit its written width (`E0209`).
+pub fn check_literal_width(ck: mut Checker, node: Node, width: string) {
+    if width == "" or ck.error != "" {
+        return
+    }
+    let text = int_literal_text(node)
+    if text == "" or literal_fits_width(text, width) {
+        return
+    }
+    let mut display = width
+    if width == "usize" {
+        display = "u64"
+    }
+    if width == "u64" or width == "usize" {
+        ck_diag::fail(ck,
+            node,
+            "E0209",
+            "integer literal `" + text + "` does not fit `" + display + "`",
+        )
+    } else {
+        ck_diag::fail(ck,
+            node,
+            "E0209",
+            "literal `" + text + "` does not fit `" + display + "`",
+        )
+    }
+}
+
+fn written_integer_width(node: Node): string {
+    if node.kind == "TypeName" and is_integer_width(node.value) {
+        return node.value
+    }
+    return ""
+}
+
 pub fn check_const(ck: mut Checker, item: Node) {
     let mut ty = ""
+    let mut width = ""
     let mut initializer = item
     let mut found = false
     for child in item.children {
@@ -456,6 +674,9 @@ pub fn check_const(ck: mut Checker, item: Node) {
         }
         if ck_types::is_type_node(ck, child) {
             ty = ck_types::type_of(ck, child)
+            if child.kind == "TypeName" and is_integer_width(child.value) {
+                width = child.value
+            }
         } else {
             initializer = child
             found = true
@@ -463,6 +684,10 @@ pub fn check_const(ck: mut Checker, item: Node) {
     }
     if !found {
         ck_diag::fail(ck, item, "E0003", "a constant needs an initializer")
+        return
+    }
+    check_literal_width(ck, initializer, width)
+    if ck.error != "" {
         return
     }
     check_const_expr(ck, initializer)
@@ -503,6 +728,7 @@ pub fn check_let(ck: mut Checker, item: Node) {
         return
     }
     let mut ty = ""
+    let mut width = ""
     let mut initializer = item
     let mut found = false
     let mut array_node = item
@@ -518,6 +744,9 @@ pub fn check_let(ck: mut Checker, item: Node) {
             // Visibility, async, and attributes are not binding properties.
         } else if ck_types::is_type_node(ck, child) {
             ty = ck_types::type_of(ck, child)
+            if child.kind == "TypeName" and is_integer_width(child.value) {
+                width = child.value
+            }
             if child.kind == "TypeName" and child.value == "Array" {
                 array_node = child
                 is_array = true
@@ -533,6 +762,10 @@ pub fn check_let(ck: mut Checker, item: Node) {
     }
     if initializer.kind == "Unary" and initializer.value == "shared" {
         decl_shared = true
+    }
+    check_literal_width(ck, initializer, width)
+    if ck.error != "" {
+        return
     }
     if ty != "" and ck_types::is_map(ck, ty) and initializer.kind == "Map" {
         check_map_against(ck, initializer, ty)
@@ -594,6 +827,7 @@ pub fn check_let(ck: mut Checker, item: Node) {
         )
     }
     bind_let(ck, item.value, ty, decl_mut, decl_shared)
+    ck_diag::note_binding_width(ck, item.value, width)
 }
 
 /// Bind a `let` target with its declared mutability and shared state.
@@ -963,6 +1197,13 @@ pub fn check_assign(ck: mut Checker, stmt: Node) {
         )
         return
     }
+    if stmt.children[0].kind == "Name" {
+        let width = ck_diag::binding_width(ck, stmt.children[0].value)
+        check_literal_width(ck, stmt.children[1], width)
+        if ck.error != "" {
+            return
+        }
+    }
     let lhs = place_type(ck, stmt.children[0])
     let rhs = ck_expr::check_expr(ck, stmt.children[1])
     if ck.error == "" and (lhs == "unknown" or rhs == "unknown") {
@@ -1007,6 +1248,11 @@ pub fn place_type(ck: mut Checker, node: Node): string {
 pub fn check_return(ck: mut Checker, stmt: Node) {
     let mut actual = "unit"
     if stmt.children.len > 0 {
+        let width = ck.current_return_width
+        check_literal_width(ck, stmt.children[0], width)
+        if ck.error != "" {
+            return
+        }
         actual = ck_expr::check_expr_move(ck, stmt.children[0])
     }
     if ck.error != "" {

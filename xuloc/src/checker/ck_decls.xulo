@@ -1933,6 +1933,33 @@ pub fn param_mut_at(decl: Node, index: number, skip_self: bool): bool {
     return false
 }
 
+pub fn param_width_at(decl: Node, index: number, skip_self: bool): string {
+    let mut seen = 0
+    for child in decl.children {
+        if child.kind == "Param" {
+            let is_self = child.value == "self" or child.value == "mut self"
+            if is_self and skip_self {
+                continue
+            }
+            if seen == index {
+                if is_self {
+                    return ""
+                }
+                for part in child.children {
+                    if part.kind == "TypeName"
+                        and ck_types::is_integer_width(part.value)
+                    {
+                        return part.value
+                    }
+                }
+                return ""
+            }
+            seen = seen + 1
+        }
+    }
+    return ""
+}
+
 pub fn param_shared_at(decl: Node, index: number, skip_self: bool): bool {
     let mut seen = 0
     for child in decl.children {

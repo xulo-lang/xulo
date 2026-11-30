@@ -1061,6 +1061,15 @@ pub fn check_call(ck: mut Checker, node: Node): string {
     }
     verify_mut_arguments(ck, node, sig.decl, false, arg_nodes)
     verify_shared_arguments(ck, node, sig.decl, false, arg_nodes)
+    let mut w = 0
+    while w < arg_nodes.len and ck.error == "" {
+        ck_stmt::check_literal_width(
+            ck,
+            arg_nodes[w],
+            ck_decls::param_width_at(sig.decl, w, false),
+        )
+        w = w + 1
+    }
     if sig.type_params.len > 0 {
         let mut values: List<string> = []
         let mut v = 0
@@ -1234,6 +1243,15 @@ pub fn check_method_call(ck: mut Checker, node: Node, callee: Node): string {
     }
     verify_mut_arguments(ck, node, sig.decl, true, arg_nodes)
     verify_shared_arguments(ck, node, sig.decl, true, arg_nodes)
+    let mut w = 0
+    while w < arg_nodes.len and ck.error == "" {
+        ck_stmt::check_literal_width(
+            ck,
+            arg_nodes[w],
+            ck_decls::param_width_at(sig.decl, w, true),
+        )
+        w = w + 1
+    }
     if sig.type_params.len > 0 {
         let mut values: List<string> = []
         let mut v = 0

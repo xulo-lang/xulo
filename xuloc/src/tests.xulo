@@ -211,6 +211,8 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/const_shift_out_of_range.xulo",
         "xuloc/corpus/reject/move_use_after.xulo",
         "xuloc/corpus/reject/move_parameter.xulo",
+        "xuloc/corpus/reject/literal_range_let.xulo",
+        "xuloc/corpus/reject/literal_range_u64.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

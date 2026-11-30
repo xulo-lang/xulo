@@ -1,0 +1,7 @@
+fn take(value: u8) {
+    print(value)
+}
+
+fn main() {
+    take(256)
+}

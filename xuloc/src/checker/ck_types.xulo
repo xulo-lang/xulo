@@ -578,6 +578,15 @@ pub fn is_number(ck: Checker, ty: string): bool {
     return ty == "number"
 }
 
+/// A written integer width (`u8` … `i64`, `usize`, `isize`). The checker
+/// models them all as `number`, but a literal still has to fit the annotation
+/// (`E0209`).
+pub fn is_integer_width(name: string): bool {
+    return name == "u8" or name == "u16" or name == "u32" or name == "u64"
+        or name == "usize" or name == "i8" or name == "i16" or name == "i32"
+        or name == "i64" or name == "isize"
+}
+
 pub fn is_optional(ck: Checker, ty: string): bool {
     if ty.len == 0 {
         return false
