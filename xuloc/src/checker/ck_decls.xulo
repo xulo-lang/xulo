@@ -2726,6 +2726,43 @@ pub fn add_function(ck: mut Checker, item: Node, module_id: string) {
     if !check_parameter_names(ck, item) {
         return
     }
+    if item.value == "main" {
+        let mut required: List<string> = []
+        for child in item.children {
+            if child.kind == "Param" {
+                let mut has_default = false
+                for part in child.children {
+                    if !ck_types::is_type_node(ck, part)
+                        and part.kind != "Pub" and part.kind != "Async"
+                        and part.kind != "Mut" and part.kind != "Shared"
+                    {
+                        has_default = true
+                    }
+                }
+                if !has_default {
+                    required.push(child.value)
+                }
+            }
+        }
+        if required.len > 0 {
+            let mut text = ""
+            let mut i = 0
+            while i < required.len {
+                if i > 0 {
+                    text = text + ", "
+                }
+                text = text + required[i]
+                i = i + 1
+            }
+            ck_diag::fail(ck,
+                item,
+                "E0003",
+                "`main` must not require arguments (found `" + text
+                    + "`): both runtimes call it with none",
+            )
+            return
+        }
+    }
     note_generic_params(ck, item)
     ck.functions.push(
         FuncSig(

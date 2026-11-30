@@ -96,7 +96,8 @@
 // and a macro's one-definition-attribute, one-plain-parameter/no-generic shape
 // plus its fixed `ast::…Input -> Result<ast::…Output, ast::MacroFailure>`
 // signature checked (`E1010`), its body barred from the sandbox's forbidden
-// resources (`E1007`),
+// resources (`E1007`), a free function named `main` must not require
+// arguments (`E0003`; defaults are allowed),
 // macro definition
 // bodies are skipped and
 // a macro invocation is `unknown` (a declared macro also makes unresolved

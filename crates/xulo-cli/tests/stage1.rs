@@ -417,6 +417,7 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/literal_range_const.xulo", false),
         ("xuloc/corpus/reject/literal_range_assign.xulo", false),
         ("xuloc/corpus/reject/literal_range_u64.xulo", false),
+        ("xuloc/corpus/reject/main_requires_arguments.xulo", false),
         ("xuloc/corpus/reject/import_duplicate.xulo", false),
         ("xuloc/corpus/reject/import_local_collision.xulo", false),
         ("xuloc/corpus/reject/import_glob_overlap.xulo", false),

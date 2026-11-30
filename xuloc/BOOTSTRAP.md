@@ -228,7 +228,9 @@ child's parent (including the package root), and module bodies are checked. A
 module's bound names are unique (`E0104`: duplicate imports, an import against
 a declaration or child module, or a glob member against an existing name), and
 a `use m::x` from an inline module must name an export (`E0601`) that is
-`pub` (`E0602`). An unknown package head stays opaque, since the checker has
+`pub` (`E0602`). A free function named `main` (in any module) must not have
+required parameters (`E0003`; defaulted parameters are fine), since both
+runtimes call it with none. An unknown package head stays opaque, since the checker has
 no manifest. A file-backed module is opaque (the checker has no loader), so calls into it
 leave `CheckResult.complete = false` instead of producing a false "not found";
 `use type` from such a module marks the name as a foreign type, and operations

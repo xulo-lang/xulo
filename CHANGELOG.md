@@ -26,6 +26,10 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker rejects a free function named `main` that requires
+  arguments (`E0003`, listing the required parameters): both runtimes call
+  `main` with none, while defaulted parameters are allowed. A method named
+  `main` is unaffected. `reject/main_requires_arguments.xulo` pins it.
 - Stage 1's checker checks integer literals against a written width (`E0209`):
   `let`/`const` annotations, call arguments, `return`, and simple assignments
   reject a literal outside `u8`/`u16`/`u32`/`u64`/`usize` or
