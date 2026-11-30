@@ -1,0 +1,13 @@
+mod tools {
+    pub fn run(): number {
+        return 1
+    }
+}
+
+fn tools(): number {
+    return 2
+}
+
+fn main() {
+    print(tools())
+}

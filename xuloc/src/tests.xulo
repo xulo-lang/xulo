@@ -204,6 +204,9 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/abi_unregistered.xulo",
         "xuloc/corpus/reject/lock_not_shared.xulo",
         "xuloc/corpus/reject/await_in_lock.xulo",
+        "xuloc/corpus/reject/import_duplicate.xulo",
+        "xuloc/corpus/reject/import_missing_export.xulo",
+        "xuloc/corpus/reject/import_private_member.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

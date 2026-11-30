@@ -405,6 +405,12 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/shared_param_not_shared.xulo", false),
         ("xuloc/corpus/reject/await_in_lock.xulo", false),
         ("xuloc/corpus/reject/shared_write_outside_lock.xulo", false),
+        ("xuloc/corpus/reject/import_duplicate.xulo", false),
+        ("xuloc/corpus/reject/import_local_collision.xulo", false),
+        ("xuloc/corpus/reject/import_glob_overlap.xulo", false),
+        ("xuloc/corpus/reject/module_function_collision.xulo", false),
+        ("xuloc/corpus/reject/import_missing_export.xulo", false),
+        ("xuloc/corpus/reject/import_private_member.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);

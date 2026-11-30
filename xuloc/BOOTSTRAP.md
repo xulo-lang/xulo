@@ -224,8 +224,12 @@ requires stage 1 and stage 0 to agree on accept/reject for every file.
 The checker is not yet a full bootstrap checker. Inline modules are modeled:
 their functions and constants are collected in a module namespace, `use`
 aliases/groups/globs and `pub use` re-exports resolve, `super` reaches a root
-child's parent (including the package root), and module bodies are checked.
-A file-backed module is opaque (the checker has no loader), so calls into it
+child's parent (including the package root), and module bodies are checked. A
+module's bound names are unique (`E0104`: duplicate imports, an import against
+a declaration or child module, or a glob member against an existing name), and
+a `use m::x` from an inline module must name an export (`E0601`) that is
+`pub` (`E0602`). An unknown package head stays opaque, since the checker has
+no manifest. A file-backed module is opaque (the checker has no loader), so calls into it
 leave `CheckResult.complete = false` instead of producing a false "not found";
 `use type` from such a module marks the name as a foreign type, and operations
 on the resulting `unknown` type stay unchecked. Simple structs are modeled:

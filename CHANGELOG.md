@@ -26,6 +26,14 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker validates module imports: a module's bound names are
+  unique (`E0104`: two imports, an import against a declaration or child
+  module, or a glob member against an existing name), and `use m::x` from an
+  inline module names an export (`E0601`) that is `pub` (`E0602`). An opaque
+  file-backed module or external package stays unchecked. `reject/import_duplicate.xulo`,
+  `reject/import_local_collision.xulo`, `reject/import_glob_overlap.xulo`,
+  `reject/module_function_collision.xulo`, `reject/import_missing_export.xulo`,
+  and `reject/import_private_member.xulo` pin the diagnostics.
 - Stage 1's checker models shared state: `lock` requires a shared binding
   (`E0407`), a `shared` parameter takes a shared binding (`E0407`), writing a
   shared cell or reading its field/element requires that binding's own `lock`

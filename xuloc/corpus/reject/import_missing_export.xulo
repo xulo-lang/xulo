@@ -1,0 +1,11 @@
+mod math {
+    pub fn add(a: number, b: number): number {
+        return a + b
+    }
+}
+
+use math::subtract;
+
+fn main() {
+    print(subtract(1, 2))
+}

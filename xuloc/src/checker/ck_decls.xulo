@@ -1090,6 +1090,7 @@ fn note_type_name(ck: mut Checker, name: string, module_id: string, item: Node) 
         name: name,
         module_id: module_id,
         is_trait: item.kind == "Trait",
+        is_pub: ck_util::has_child_kind(item, "Pub"),
     ))
 }
 

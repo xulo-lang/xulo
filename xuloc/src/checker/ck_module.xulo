@@ -1,8 +1,9 @@
 // Checker: module tree and `use` resolution.
 
-use ast::Node;
+use ast::{Node, node};
 use super::{Checker, ImportSig, GlobSig, ModuleSig};
 use super::ck_util;
+use super::ck_diag;
 
 pub fn module_index(ck: Checker, module_id: string): number {
     let mut i = 0
@@ -246,6 +247,7 @@ pub fn resolve_use(ck: mut Checker, module_id: string, node: Node) {
             if child != "#" {
                 add_import(ck, module_id, bound, child, "", is_pub)
             } else {
+                check_imported_member(ck, target, entry.value, node)
                 add_import(ck, module_id, bound, target, entry.value, is_pub)
             }
         }
@@ -292,6 +294,7 @@ pub fn resolve_use(ck: mut Checker, module_id: string, node: Node) {
         add_import(ck, module_id, bound, child, "", is_pub)
         return
     }
+    check_imported_member(ck, target, member, node)
     add_import(ck, module_id, bound, target, member, is_pub)
 }
 
@@ -383,4 +386,247 @@ pub fn mark_export(ck: mut Checker, module_id: string, name: string) {
         }
         i = i + 1
     }
+}
+
+fn has_name(names: List<string>, name: string): bool {
+    let mut i = 0
+    while i < names.len {
+        if names[i] == name {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn add_name(names: mut List<string>, name: string) {
+    if name != "" and !has_name(names, name) {
+        names.push(name)
+    }
+}
+
+fn module_leaf(module_id: string): string {
+    let parts = ck_util::split_path(module_id)
+    if parts.len == 0 {
+        return module_id
+    }
+    return parts[parts.len - 1]
+}
+
+fn module_opaque(ck: Checker, module_id: string): bool {
+    let index = module_index(ck, module_id)
+    if index < 0 {
+        return true
+    }
+    return ck.modules[index].opaque
+}
+
+/// `1` when `name` is an exported member of `module_id`, `0` when it exists
+/// but is private, `-1` when the module does not declare it.
+fn module_member_status(ck: Checker, module_id: string, name: string): number {
+    let mut f = 0
+    while f < ck.functions.len {
+        let sig = ck.functions[f]
+        if sig.module_id == module_id and sig.name == name {
+            if sig.is_pub {
+                return 1
+            }
+            return 0
+        }
+        f = f + 1
+    }
+    let mut t = 0
+    while t < ck.type_names.len {
+        let sig = ck.type_names[t]
+        if sig.module_id == module_id and sig.name == name {
+            if sig.is_pub {
+                return 1
+            }
+            return 0
+        }
+        t = t + 1
+    }
+    let index = module_index(ck, module_id)
+    if index >= 0 {
+        let mut c = 0
+        while c < ck.modules[index].consts.len {
+            let sig = ck.modules[index].consts[c]
+            if sig.name == name {
+                if sig.is_pub {
+                    return 1
+                }
+                return 0
+            }
+            c = c + 1
+        }
+        let mut i = 0
+        while i < ck.modules[index].imports.len {
+            let import = ck.modules[index].imports[i]
+            if import.alias == name {
+                if import.is_pub {
+                    return 1
+                }
+                return 0
+            }
+            i = i + 1
+        }
+    }
+    return -1
+}
+
+/// A `use m::x` whose `m` is in this buffer must name one of `m`'s exports
+/// (`E0601`) and it cannot be private (`E0602`). An opaque module or a
+/// generated member leaves the analysis partial instead.
+fn check_imported_member(ck: mut Checker, target: string, member: string,
+                         node: Node) {
+    if target == "#" or module_opaque(ck, target) {
+        return
+    }
+    let status = module_member_status(ck, target, member)
+    if status == 1 {
+        return
+    }
+    if status < 0 and ck.has_macros {
+        ck.complete = false
+        return
+    }
+    if status == 0 {
+        ck_diag::fail(ck,
+            node,
+            "E0602",
+            "`" + member + "` is private to `" + module_leaf(target) + "`",
+        )
+    } else {
+        ck_diag::fail(ck,
+            node,
+            "E0601",
+            "module `" + module_leaf(target) + "` does not export `" + member + "`",
+        )
+    }
+}
+
+fn declares_local(ck: Checker, module_id: string, name: string): bool {
+    let mut f = 0
+    while f < ck.functions.len {
+        if ck.functions[f].module_id == module_id and ck.functions[f].name == name {
+            return true
+        }
+        f = f + 1
+    }
+    let mut t = 0
+    while t < ck.type_names.len {
+        if ck.type_names[t].module_id == module_id and ck.type_names[t].name == name {
+            return true
+        }
+        t = t + 1
+    }
+    let index = module_index(ck, module_id)
+    if index >= 0 {
+        let mut c = 0
+        while c < ck.modules[index].consts.len {
+            if ck.modules[index].consts[c].name == name {
+                return true
+            }
+            c = c + 1
+        }
+    }
+    return false
+}
+
+fn collect_export_names(ck: Checker, module_id: string): List<string> {
+    let mut out: List<string> = []
+    let mut f = 0
+    while f < ck.functions.len {
+        let sig = ck.functions[f]
+        if sig.module_id == module_id and sig.is_pub {
+            add_name(out, sig.name)
+        }
+        f = f + 1
+    }
+    let mut t = 0
+    while t < ck.type_names.len {
+        let sig = ck.type_names[t]
+        if sig.module_id == module_id and sig.is_pub {
+            add_name(out, sig.name)
+        }
+        t = t + 1
+    }
+    let index = module_index(ck, module_id)
+    if index >= 0 {
+        let mut c = 0
+        while c < ck.modules[index].consts.len {
+            let sig = ck.modules[index].consts[c]
+            if sig.is_pub {
+                add_name(out, sig.name)
+            }
+            c = c + 1
+        }
+        let mut i = 0
+        while i < ck.modules[index].imports.len {
+            let import = ck.modules[index].imports[i]
+            if import.is_pub {
+                add_name(out, import.alias)
+            }
+            i = i + 1
+        }
+    }
+    return out
+}
+
+/// Every name a module binds is unique: two imports, an import against a
+/// declaration or child module, and a glob member against an existing name
+/// are `E0104`.
+pub fn validate_modules(ck: mut Checker) {
+    let mut m = 0
+    while m < ck.modules.len and ck.error == "" {
+        let module_id = ck.modules[m].id
+        let mut bound: List<string> = []
+        let mut i = 0
+        while i < ck.modules[m].imports.len and ck.error == "" {
+            let import = ck.modules[m].imports[i]
+            if has_name(bound, import.alias) or declares_local(ck, module_id, import.alias) {
+                module_fail(ck, m, import.alias)
+                return
+            }
+            bound.push(import.alias)
+            i = i + 1
+        }
+        let mut g = 0
+        while g < ck.modules[m].globs.len and ck.error == "" {
+            let target = ck.modules[m].globs[g].target
+            if target != "#" and !module_opaque(ck, target) {
+                for name in collect_export_names(ck, target) {
+                    if ck.error != "" {
+                        return
+                    }
+                    if has_name(bound, name) or declares_local(ck, module_id, name) {
+                        module_fail(ck, m, name)
+                        return
+                    }
+                    bound.push(name)
+                }
+            }
+            g = g + 1
+        }
+        let mut c = 0
+        while c < ck.modules.len and ck.error == "" {
+            if c != m and ck.modules[c].parent == module_id {
+                let leaf = module_leaf(ck.modules[c].id)
+                if has_name(bound, leaf) or declares_local(ck, module_id, leaf) {
+                    module_fail(ck, m, leaf)
+                    return
+                }
+            }
+            c = c + 1
+        }
+        m = m + 1
+    }
+}
+
+fn module_fail(ck: mut Checker, module_index_value: number, name: string) {
+    let mut at = node("Name", name, 0, 0, 1, 1)
+    if ck.modules[module_index_value].uses.len > 0 {
+        at = ck.modules[module_index_value].uses[0]
+    }
+    ck_diag::fail(ck, at, "E0104", "`" + name + "` is already declared")
 }

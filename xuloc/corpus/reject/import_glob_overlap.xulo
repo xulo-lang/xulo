@@ -1,0 +1,18 @@
+mod math {
+    pub fn add(a: number, b: number): number {
+        return a + b
+    }
+}
+
+mod util {
+    pub fn add(a: number, b: number): number {
+        return a + b + 1
+    }
+}
+
+use math::*;
+use util::*;
+
+fn main() {
+    print(add(1, 2))
+}

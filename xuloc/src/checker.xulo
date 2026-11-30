@@ -22,8 +22,10 @@
 //
 // It deliberately reports "not supported yet" (E0003) for declarations it does
 // not understand instead of silently accepting them. Inline modules, their
-// `use` paths (aliases, groups, globs), and `pub use` re-exports are modeled;
-// a file-backed module is opaque because the checker has no loader. Simple
+// `use` paths (aliases, groups, globs), and `pub use` re-exports are modeled
+// (a module's names are unique, `E0104`, and an inline-member import must name
+// an export, `E0601`, that is `pub`, `E0602`); a file-backed module is opaque
+// because the checker has no loader. Simple
 // structs are modeled too: field types, constructors, and member reads (a
 // struct whose fields store it back inline is `E0113`).
 // Enums are modeled with payload constructors and `match` arms (variant,
@@ -203,6 +205,8 @@ pub struct TypeNameSig {
     /// Whether the declaration is a `trait`, so a generic bound can tell a
     /// trait from a struct/enum/alias (`E0806`).
     pub is_trait: bool,
+    /// Whether the declaration is exported from its module.
+    pub is_pub: bool,
 }
 
 pub struct TypeBound {
@@ -410,6 +414,7 @@ pub fn check(root: Node): CheckResult {
     ck_decls::add_builtin_types(checker)
     ck_decls::collect_functions(checker, root, "")
     ck_module::resolve_uses(checker)
+    ck_module::validate_modules(checker)
     ck_decls::validate_attributes(checker, root)
     ck_decls::validate_generics(checker, root)
     ck_decls::validate_externs(checker, root)
