@@ -1,0 +1,8 @@
+fn produce(): number {
+    return 1
+}
+
+fn main() {
+    let small: u8 = produce()
+    print(small)
+}

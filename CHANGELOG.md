@@ -26,6 +26,11 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker follows a user function's written return width through a
+  simple call: `let b: u8 = g()` accepts `g(): u8` and rejects `g(): number`
+  (`E0201`), and a `u8` call result satisfies a `u8` argument. Method calls and
+  general expressions stay with the partial model.
+  `reject/width_call_return_number.xulo` pins it.
 - Stage 1's checker enforces member privacy on a qualified path: `m::f()`,
   `m::K`, and `m::S(…)` from outside `m` are `E0602` when the member is not
   `pub`; access from `m` itself and a `pub` member stay accepted. Paths into

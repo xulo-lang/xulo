@@ -713,6 +713,26 @@ pub fn value_width(ck: Checker, node: Node): string {
         }
         return ck_diag::binding_width(ck, n.value)
     }
+    if n.kind == "Call" and n.children.len > 0 {
+        let callee = n.children[0]
+        if callee.kind == "Name" or callee.kind == "Path" {
+            let index = ck_decls::resolve_function(ck, ck.current_module, callee.value, 0)
+            if index >= 0 {
+                for child in ck.functions[index].decl.children {
+                    if child.kind == "TypeName" {
+                        if is_integer_width(child.value) {
+                            return child.value
+                        }
+                        if child.value == "number" or child.value == "int" {
+                            return ""
+                        }
+                        return "@skip"
+                    }
+                }
+            }
+        }
+        return "@skip"
+    }
     return "@skip"
 }
 

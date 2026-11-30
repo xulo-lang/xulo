@@ -339,7 +339,8 @@ value cannot satisfy a `u8` binding (`E0201`), free-function argument
 can, a non-empty `List<u8>` literal is `List<number>` (`E0201`) unless its
 elements are `u8` bindings, an `Array<u8, N>` element rejects only a `number`
 binding, an enum payload rejects a `number`/out-of-range literal (`E0003`),
-a `const` carries its width, a `const`
+a `const` carries its width, a simple call carries its user function's
+written return width, a `const`
 initializer's integer arithmetic is folded for division/remainder by zero and
 a shift outside `0..=63` (`E0210`), and
 ranges, optional chaining, null narrowing, `try`, block
