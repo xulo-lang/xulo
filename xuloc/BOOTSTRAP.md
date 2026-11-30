@@ -323,7 +323,9 @@ its parameter/return types must be the fixed
 one definition attribute, no `async`, no user attribute, and no direct user
 macro call in the body), and a macro body cannot reach the sandbox's forbidden
 resources — concurrency, filesystem, network, environment, processes,
-wall-clock time, or randomness (`E1007`); a macro definition body is skipped and a macro
+wall-clock time, or randomness (`E1007`); a macro definition body is checked
+with its parameter and every `ast::…` value left opaque (locals, calls,
+assignments, and returns are still checked), and a macro
 invocation is `unknown` (with a declared macro, unresolved names stay opaque),
 a name bound by an external `use` path stays opaque and a named function used
 as a value carries its signature (a generic one's value is not callable,

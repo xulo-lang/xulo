@@ -99,7 +99,8 @@
 // resources (`E1007`), a free function named `main` must not require
 // arguments (`E0003`; defaults are allowed),
 // macro definition
-// bodies are skipped and
+// bodies are checked with the macro parameter and every `ast::…` value left
+// opaque (locals/calls/returns still checked), and
 // a macro invocation is `unknown` (a declared macro also makes unresolved
 // names opaque), names imported from an external module are opaque, a named
 // function used as a value has its `fn(...)->...` type (a generic one is not

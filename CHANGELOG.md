@@ -26,6 +26,12 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker now checks a macro implementation body: its one parameter
+  is bound as `unknown`, so locals, calls, assignments, and returns are
+  checked (an undefined local is `E0101`, a bad binding `E0201`, a call arity
+  `E0207`) while every `ast::…` value and `ast::quote!` stays opaque. A member
+  shape on an `ast::` value is still unchecked. `reject/macro_body_*.xulo` pin
+  the diagnostics.
 - Stage 1's checker follows written integer widths through simple values: a
   `number` binding/parameter cannot be bound to `u8` (`E0201`), passed to a
   `u8` free-function parameter (`E0202`), stored in a `u8` struct field
