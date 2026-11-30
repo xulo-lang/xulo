@@ -1,0 +1,4 @@
+fn main() {
+    let xs: List<u8> = [1, 2]
+    print(xs.len)
+}

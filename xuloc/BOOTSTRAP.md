@@ -329,7 +329,11 @@ a name bound by an external `use` path stays opaque and a named function used
 as a value carries its signature (a generic one's value is not callable,
 `E0204`, and a `const` parameter means no value form, `E0216`), an integer
 literal must fit a written width on a `let`/`const`, argument, `return`, or
-simple assignment (`E0209`; `int`/`number` are unbounded), a `const`
+simple assignment (`E0209`; `int`/`number` are unbounded), a simple `number`
+value cannot satisfy a `u8` binding (`E0201`), free-function argument
+(`E0202`), struct field (`E0202`), or return (`E0203`) while a `u8` binding
+can, and a non-empty `List<u8>` literal is `List<number>` (`E0201`) unless its
+elements are `u8` bindings, a `const`
 initializer's integer arithmetic is folded for division/remainder by zero and
 a shift outside `0..=63` (`E0210`), and
 ranges, optional chaining, null narrowing, `try`, block

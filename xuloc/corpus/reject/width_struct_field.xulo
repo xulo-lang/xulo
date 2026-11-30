@@ -1,0 +1,9 @@
+struct Small {
+    b: u8
+}
+
+fn main() {
+    let value = 1
+    let s = Small(b: value)
+    print(s.b)
+}

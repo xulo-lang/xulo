@@ -1,0 +1,8 @@
+fn take(value: u8) {
+    print(value)
+}
+
+fn main() {
+    let value = 1
+    take(value)
+}

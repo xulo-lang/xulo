@@ -983,7 +983,7 @@ pub fn check_call(ck: mut Checker, node: Node): string {
             ck_diag::fail(ck, node, "E0807", "`" + name + "` accepts no type arguments")
             return ck_decls::struct_canonical(ck, struct_index)
         }
-        return check_struct_constructor(ck, node, struct_index, arg_names, arg_types)
+        return check_struct_constructor(ck, node, struct_index, arg_names, arg_types, arg_nodes)
     }
     if callee.kind == "Path" {
         let enum_index = ck_decls::resolve_variant_path(ck, name)
@@ -1063,11 +1063,19 @@ pub fn check_call(ck: mut Checker, node: Node): string {
     verify_shared_arguments(ck, node, sig.decl, false, arg_nodes)
     let mut w = 0
     while w < arg_nodes.len and ck.error == "" {
-        ck_stmt::check_literal_width(
-            ck,
-            arg_nodes[w],
-            ck_decls::param_width_at(sig.decl, w, false),
-        )
+        let param_w = ck_decls::param_width_at(sig.decl, w, false)
+        ck_stmt::check_literal_width(ck, arg_nodes[w], param_w)
+        if ck.error == "" and param_w != "" {
+            let value_w = ck_stmt::value_width(ck, arg_nodes[w])
+            if value_w != "@skip" and value_w != "@literal" and value_w != param_w {
+                ck_diag::fail(ck,
+                    node,
+                    "E0202",
+                    "argument to `" + name + "` must be `" + param_w
+                        + "`, found `" + ck_stmt::width_display(value_w) + "`",
+                )
+            }
+        }
         w = w + 1
     }
     if sig.type_params.len > 0 {
@@ -1419,7 +1427,8 @@ fn struct_field_template(ck: mut Checker, index: number, field: number): string 
 }
 
 pub fn check_struct_constructor(ck: mut Checker, node: Node, index: number,
-                            labels: List<string>, types: List<string>): string {
+                            labels: List<string>, types: List<string>,
+                            nodes: List<Node>): string {
     let sig = ck.structs[index]
     let mut used: List<bool> = []
     let mut f = 0
@@ -1506,6 +1515,29 @@ pub fn check_struct_constructor(ck: mut Checker, node: Node, index: number,
                     + expected + "`, found `" + types[a] + "`",
             )
             return ck_decls::struct_canonical(ck, index)
+        }
+        let field_width = sig.fields[target].written_width
+        if field_width != "" and a < nodes.len {
+            let value_w = ck_stmt::value_width(ck, nodes[a])
+            let mut fits = true
+            let mut found = ck_stmt::width_display(value_w)
+            if value_w == "@skip" {
+                fits = true
+            } else if value_w == "@literal" {
+                found = "number"
+                fits = ck_stmt::literal_fits_width_node(nodes[a], field_width)
+            } else if value_w != field_width {
+                fits = false
+            }
+            if !fits {
+                ck_diag::fail(ck,
+                    node,
+                    "E0202",
+                    "field `" + sig.fields[target].name + "` expects `"
+                        + field_width + "`, found `" + found + "`",
+                )
+                return ck_decls::struct_canonical(ck, index)
+            }
         }
         a = a + 1
     }
@@ -2238,10 +2270,10 @@ pub fn check_map_literal(ck: mut Checker, node: Node): string {
             } else if child.children.len == 1 {
                 typed = false
                 let ty = check_expr(ck, child.children[0])
-                fields.push(FieldSig(name: child.value, ty: ty))
+                fields.push(FieldSig(name: child.value, ty: ty, written_width: ""))
             } else {
                 typed = false
-                fields.push(FieldSig(name: child.value, ty: "unknown"))
+                fields.push(FieldSig(name: child.value, ty: "unknown", written_width: ""))
             }
         } else if child.kind == "Spread" {
             typed = false

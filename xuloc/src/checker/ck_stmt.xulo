@@ -629,8 +629,7 @@ fn literal_fits_width(text: string, width: string): bool {
 }
 
 /// An integer literal must fit its written width (`E0209`).
-pub fn check_literal_width(ck: mut Checker, node: Node, width: string) {
-    if width == "" or ck.error != "" {
+pub fn check_literal_width(ck: mut Checker, node: Node, width: string) {    if width == "" or ck.error != "" {
         return
     }
     let text = int_literal_text(node)
@@ -661,6 +660,46 @@ fn written_integer_width(node: Node): string {
         return node.value
     }
     return ""
+}
+
+/// `"@literal"` for an integer literal, `"@skip"` for an expression whose
+/// width is not modeled, otherwise the binding's written width (`""` for a
+/// plain `number`).
+pub fn value_width(ck: Checker, node: Node): string {
+    let mut n = node
+    while n.kind == "Group" and n.children.len == 1 {
+        n = n.children[0]
+    }
+    if n.kind == "Literal" and int_literal_text(n) != "" {
+        return "@literal"
+    }
+    if n.kind == "Unary" and n.children.len == 1 and int_literal_text(n) != "" {
+        return "@literal"
+    }
+    if n.kind == "Name" {
+        if ck_diag::binding_mutability(ck, n.value) < 0 {
+            return "@skip"
+        }
+        return ck_diag::binding_width(ck, n.value)
+    }
+    return "@skip"
+}
+
+pub fn width_display(width: string): string {
+    if width == "" {
+        return "number"
+    }
+    return width
+}
+
+/// Whether a literal fits `width`; a non-literal node returns `true` so the
+/// caller keeps its partial model.
+pub fn literal_fits_width_node(node: Node, width: string): bool {
+    let text = int_literal_text(node)
+    if text == "" {
+        return true
+    }
+    return literal_fits_width(text, width)
 }
 
 pub fn check_const(ck: mut Checker, item: Node) {
@@ -729,6 +768,7 @@ pub fn check_let(ck: mut Checker, item: Node) {
     }
     let mut ty = ""
     let mut width = ""
+    let mut list_width = ""
     let mut initializer = item
     let mut found = false
     let mut array_node = item
@@ -746,6 +786,16 @@ pub fn check_let(ck: mut Checker, item: Node) {
             ty = ck_types::type_of(ck, child)
             if child.kind == "TypeName" and is_integer_width(child.value) {
                 width = child.value
+            }
+            if child.kind == "TypeName" and child.value == "List" {
+                for part in child.children {
+                    if part.kind == "TypeArgs" and part.children.len > 0 {
+                        let elem = part.children[0]
+                        if elem.kind == "TypeName" and is_integer_width(elem.value) {
+                            list_width = elem.value
+                        }
+                    }
+                }
             }
             if child.kind == "TypeName" and child.value == "Array" {
                 array_node = child
@@ -766,6 +816,49 @@ pub fn check_let(ck: mut Checker, item: Node) {
     check_literal_width(ck, initializer, width)
     if ck.error != "" {
         return
+    }
+    if width != "" {
+        let value_w = value_width(ck, initializer)
+        if value_w != "@skip" and value_w != "@literal" and value_w != width {
+            ck_diag::fail(ck,
+                initializer,
+                "E0201",
+                "cannot bind a value of type `" + width_display(value_w)
+                    + "` to `let " + item.value + ": " + width + "`",
+            )
+            return
+        }
+    }
+    if list_width != "" and initializer.kind == "List"
+        and initializer.children.len > 0
+    {
+        let mut element_width = ""
+        let mut known = true
+        for element in initializer.children {
+            let element_w = value_width(ck, element)
+            if element_w == "@skip" {
+                known = false
+            } else {
+                let mut concrete = element_w
+                if element_w == "@literal" {
+                    concrete = ""
+                }
+                if element_width == "" {
+                    element_width = concrete
+                } else if element_width != concrete {
+                    known = false
+                }
+            }
+        }
+        if known and element_width != list_width {
+            ck_diag::fail(ck,
+                initializer,
+                "E0201",
+                "cannot bind a value of type `List<" + width_display(element_width)
+                    + ">` to `let " + item.value + ": List<" + list_width + ">`",
+            )
+            return
+        }
     }
     if ty != "" and ck_types::is_map(ck, ty) and initializer.kind == "Map" {
         check_map_against(ck, initializer, ty)
@@ -1252,6 +1345,18 @@ pub fn check_return(ck: mut Checker, stmt: Node) {
         check_literal_width(ck, stmt.children[0], width)
         if ck.error != "" {
             return
+        }
+        if width != "" {
+            let value_w = value_width(ck, stmt.children[0])
+            if value_w != "@skip" and value_w != "@literal" and value_w != width {
+                ck_diag::fail(ck,
+                    stmt.children[0],
+                    "E0203",
+                    "return type mismatch: expected `" + width
+                        + "`, found `" + width_display(value_w) + "`",
+                )
+                return
+            }
         }
         actual = ck_expr::check_expr_move(ck, stmt.children[0])
     }

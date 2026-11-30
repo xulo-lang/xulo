@@ -1147,7 +1147,7 @@ pub fn add_builtin_types(ck: mut Checker) {
                 generic_params: [],
                 decl: node("Struct", "Error", 0, 0, 0, 0),
                 field_nodes: [],
-                fields: [FieldSig(name: "message", ty: "string")],
+                fields: [FieldSig(name: "message", ty: "string", written_width: "")],
             ),
         )
     }
@@ -1166,12 +1166,12 @@ pub fn add_builtin_types(ck: mut Checker) {
                     VariantSig(
                         name: "Ok",
                         field_nodes: [],
-                        fields: [FieldSig(name: "", ty: "unknown")],
+                        fields: [FieldSig(name: "", ty: "unknown", written_width: "")],
                     ),
                     VariantSig(
                         name: "Err",
                         field_nodes: [],
-                        fields: [FieldSig(name: "", ty: "unknown")],
+                        fields: [FieldSig(name: "", ty: "unknown", written_width: "")],
                     ),
                 ],
             ),
@@ -1728,12 +1728,22 @@ pub fn resolve_structs(ck: mut Checker) {
         while f < ck.structs[i].field_nodes.len and ck.error == "" {
             let field = ck.structs[i].field_nodes[f]
             let mut ty = "unknown"
+            let mut width = ""
             for child in field.children {
                 if ck_types::is_type_node(ck, child) {
                     ty = ck_types::type_of(ck, child)
+                    if child.kind == "TypeName"
+                        and ck_types::is_integer_width(child.value)
+                    {
+                        width = child.value
+                    }
                 }
             }
-            ck.structs[i].fields.push(FieldSig(name: field.value, ty: ty))
+            ck.structs[i].fields.push(FieldSig(
+                name: field.value,
+                ty: ty,
+                written_width: width,
+            ))
             f = f + 1
         }
         i = i + 1
@@ -2594,11 +2604,19 @@ pub fn resolve_enums(ck: mut Checker) {
                                     node = type_child
                                 }
                             }
-                            variant_fields.push(FieldSig(name: part.value, ty: ty))
+                            variant_fields.push(FieldSig(
+                                name: part.value,
+                                ty: ty,
+                                written_width: "",
+                            ))
                             type_nodes.push(node)
                         } else if ck_types::is_type_node(ck, part) {
                             variant_fields.push(
-                                FieldSig(name: "", ty: ck_types::type_of(ck, part)),
+                                FieldSig(
+                                    name: "",
+                                    ty: ck_types::type_of(ck, part),
+                                    written_width: "",
+                                ),
                             )
                             type_nodes.push(part)
                         }

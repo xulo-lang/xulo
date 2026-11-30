@@ -1,0 +1,8 @@
+fn small(): u8 {
+    let value = 1
+    return value
+}
+
+fn main() {
+    print(small())
+}
