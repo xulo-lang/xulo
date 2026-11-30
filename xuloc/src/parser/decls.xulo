@@ -370,6 +370,7 @@ pub fn dc_closure_parameters(p: mut Parser): List<Node> {
     while p.error == "" and !tokens::tk_at(p, ")") and !tokens::tk_at_kind(p, "eof") {
         let start = tokens::tk_current(p)
         let mut_prefix = tokens::tk_at(p, "mut")
+        let shared_prefix = tokens::tk_at(p, "shared")
         let prefix_token = tokens::tk_current(p)
         if tokens::tk_at(p, "mut") or tokens::tk_at(p, "shared") {
             tokens::tk_advance(p)
@@ -380,6 +381,16 @@ pub fn dc_closure_parameters(p: mut Parser): List<Node> {
             add(param, node(
                 "Mut",
                 "mut",
+                prefix_token.start,
+                prefix_token.end,
+                prefix_token.line,
+                prefix_token.column,
+            ))
+        }
+        if shared_prefix {
+            add(param, node(
+                "Shared",
+                "shared",
                 prefix_token.start,
                 prefix_token.end,
                 prefix_token.line,
@@ -418,9 +429,11 @@ pub fn dc_parameter(p: mut Parser): Node {
         return n
     }
     if tokens::tk_at(p, "mut") or tokens::tk_at(p, "shared") {
+        let marker = tokens::tk_current(p)
         if tokens::tk_at(p, "mut") {
-            let marker = tokens::tk_current(p)
             add(n, node("Mut", "mut", marker.start, marker.end, marker.line, marker.column))
+        } else {
+            add(n, node("Shared", "shared", marker.start, marker.end, marker.line, marker.column))
         }
         tokens::tk_advance(p)
     }

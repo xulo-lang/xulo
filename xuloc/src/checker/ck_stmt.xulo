@@ -120,7 +120,9 @@ pub fn check_function(ck: mut Checker, item: Node) {
     let mut p = 0
     while p < sig.params.len {
         let name = param_name(ck, item, p)
-        if param_is_mut(item, name) {
+        if param_is_shared(item, name) {
+            ck_diag::bind_shared(ck, name, sig.params[p], param_is_mut(item, name))
+        } else if param_is_mut(item, name) {
             ck_diag::bind_mut(ck, name, sig.params[p])
         } else {
             ck_diag::bind(ck, name, sig.params[p])
@@ -192,7 +194,9 @@ pub fn check_method(ck: mut Checker, item: Node, owner: string) {
     let mut p = 0
     while p < sig.param_names.len and p < sig.params.len {
         let name = sig.param_names[p]
-        if param_is_mut(item, name) {
+        if param_is_shared(item, name) {
+            ck_diag::bind_shared(ck, name, sig.params[p], param_is_mut(item, name))
+        } else if param_is_mut(item, name) {
             ck_diag::bind_mut(ck, name, sig.params[p])
         } else {
             ck_diag::bind(ck, name, sig.params[p])
@@ -238,6 +242,19 @@ pub fn param_is_mut(item: Node, name: string): bool {
         if child.kind == "Param" and child.value == name {
             for part in child.children {
                 if part.kind == "Mut" {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
+
+pub fn param_is_shared(item: Node, name: string): bool {
+    for child in item.children {
+        if child.kind == "Param" and child.value == name {
+            for part in child.children {
+                if part.kind == "Shared" {
                     return true
                 }
             }
@@ -318,6 +335,7 @@ pub fn check_let(ck: mut Checker, item: Node) {
     let mut array_node = item
     let mut is_array = false
     let mut decl_mut = false
+    let mut decl_shared = false
     for child in item.children {
         if child.kind == "Mut" {
             decl_mut = true
@@ -340,9 +358,12 @@ pub fn check_let(ck: mut Checker, item: Node) {
         ck_diag::fail(ck, item, "E0003", "a binding needs an initializer")
         return
     }
+    if initializer.kind == "Unary" and initializer.value == "shared" {
+        decl_shared = true
+    }
     if ty != "" and ck_types::is_map(ck, ty) and initializer.kind == "Map" {
         check_map_against(ck, initializer, ty)
-        bind_let(ck, item.value, ty, decl_mut)
+        bind_let(ck, item.value, ty, decl_mut, decl_shared)
         return
     }
     if ty != "" and initializer.kind == "Map" {
@@ -350,7 +371,7 @@ pub fn check_let(ck: mut Checker, item: Node) {
         if struct_index >= 0 {
             check_struct_object(ck, initializer, struct_index)
             if ck.error == "" {
-                bind_let(ck, item.value, ty, decl_mut)
+                bind_let(ck, item.value, ty, decl_mut, decl_shared)
             }
             return
         }
@@ -399,12 +420,15 @@ pub fn check_let(ck: mut Checker, item: Node) {
             "expected `" + ty + "`, found `" + actual + "`",
         )
     }
-    bind_let(ck, item.value, ty, decl_mut)
+    bind_let(ck, item.value, ty, decl_mut, decl_shared)
 }
 
-/// Bind a `let` target with its declared mutability.
-fn bind_let(ck: mut Checker, name: string, ty: string, is_mut: bool) {
-    if is_mut {
+/// Bind a `let` target with its declared mutability and shared state.
+fn bind_let(ck: mut Checker, name: string, ty: string, is_mut: bool,
+            is_shared: bool) {
+    if is_shared {
+        ck_diag::bind_shared(ck, name, ty, is_mut)
+    } else if is_mut {
         ck_diag::bind_mut(ck, name, ty)
     } else {
         ck_diag::bind(ck, name, ty)
@@ -744,6 +768,18 @@ pub fn check_assign(ck: mut Checker, stmt: Node) {
         }
     } else if root != "" {
         mutability = ck_diag::binding_mutability(ck, root)
+    }
+    if root != "" and ck_diag::binding_shared(ck, root)
+        and !ck_diag::is_locked(ck, root)
+    {
+        // A shared state cell may only be written while its own `lock`
+        // guards it (E0406).
+        ck_diag::fail(ck,
+            stmt.children[0],
+            "E0406",
+            "shared state `" + root + "` is accessed outside `lock`",
+        )
+        return
     }
     if mutability == 0 {
         ck_diag::fail(ck,

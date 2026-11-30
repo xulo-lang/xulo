@@ -122,6 +122,23 @@ pub fn check_expr(ck: mut Checker, node: Node): string {
     if node.kind == "Call" {
         return check_call(ck, node)
     }
+    if node.kind == "Member" or node.kind == "OptionalMember"
+        or node.kind == "Index"
+    {
+        // Reading a field or element of shared state is an access that must
+        // happen inside that binding's `lock` (E0406).
+        let root = ck_util::place_root(node)
+        if root != "" and ck_diag::binding_shared(ck, root)
+            and !ck_diag::is_locked(ck, root)
+        {
+            ck_diag::fail(ck,
+                node,
+                "E0406",
+                "shared state `" + root + "` is accessed outside `lock`",
+            )
+            return "unknown"
+        }
+    }
     if node.kind == "Member" {
         return check_member(ck, node)
     }
@@ -330,14 +347,32 @@ pub fn check_lock(ck: mut Checker, node: Node): string {
     if node.children.len == 0 {
         return "unit"
     }
-    check_expr(ck, node.children[0])
+    let operand = node.children[0]
+    let root = ck_util::place_root(operand)
+    if root == "" {
+        ck_diag::fail(ck, operand, "E0407", "`lock` requires a shared binding")
+        return "unknown"
+    }
+    if !ck_diag::binding_shared(ck, root) {
+        if ck_diag::binding_mutability(ck, root) < 0 {
+            // An imported or otherwise opaque binding: not judgeable.
+            ck.complete = false
+        } else {
+            ck_diag::fail(ck, operand, "E0407", "`lock` requires a shared binding")
+        }
+        return "unknown"
+    }
+    check_expr(ck, operand)
     if ck.error != "" {
         return "unknown"
     }
+    ck_diag::push_lock(ck, root)
+    let mut result = "unit"
     if node.children.len > 1 {
-        return ck_stmt::check_block(ck, node.children[1], true)
+        result = ck_stmt::check_block(ck, node.children[1], true)
     }
-    return "unit"
+    ck_diag::pop_lock(ck)
+    return result
 }
 
 pub fn check_unary(ck: mut Checker, node: Node): string {
@@ -353,6 +388,10 @@ pub fn check_unary(ck: mut Checker, node: Node): string {
         return "unknown"
     }
     if node.value == "await" {
+        if ck.lock_depth > 0 {
+            ck_diag::fail(ck, node, "E0410", "`await` is not allowed inside `lock`")
+            return "unknown"
+        }
         // `await task` yields the task's payload; the checker models a
         // task as the type of its body.
         return ty
@@ -647,6 +686,49 @@ fn verify_mut_arguments(ck: mut Checker, call: Node, decl: Node,
     }
 }
 
+/// A `shared` parameter takes a shared binding (`E0407`). A direct shared
+/// binding is a place; a literal or a plain immutable value is not.
+fn check_shared_argument(ck: mut Checker, arg: Node, call: Node) {
+    let root = ck_util::place_root(arg)
+    if root == "" {
+        ck_diag::fail(ck,
+            call,
+            "E0407",
+            "`shared` parameters take a shared binding",
+        )
+        return
+    }
+    if ck_diag::binding_shared(ck, root) {
+        return
+    }
+    if root == "self" {
+        ck.complete = false
+        return
+    }
+    if ck_diag::binding_mutability(ck, root) < 0
+        and ck_decls::value_type(ck, ck.current_module, root, 0) == ""
+    {
+        ck.complete = false
+        return
+    }
+    ck_diag::fail(ck,
+        call,
+        "E0407",
+        "`shared` parameter requires a shared binding, found `" + root + "`",
+    )
+}
+
+fn verify_shared_arguments(ck: mut Checker, call: Node, decl: Node,
+                           skip_self: bool, args: List<Node>) {
+    let mut i = 0
+    while i < args.len and ck.error == "" {
+        if ck_decls::param_shared_at(decl, i, skip_self) {
+            check_shared_argument(ck, args[i], call)
+        }
+        i = i + 1
+    }
+}
+
 pub fn check_call(ck: mut Checker, node: Node): string {
     if node.children.len == 0 {
         return "unit"
@@ -913,6 +995,7 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         p = p + 1
     }
     verify_mut_arguments(ck, node, sig.decl, false, arg_nodes)
+    verify_shared_arguments(ck, node, sig.decl, false, arg_nodes)
     if sig.type_params.len > 0 {
         let mut values: List<string> = []
         let mut v = 0
@@ -1085,6 +1168,7 @@ pub fn check_method_call(ck: mut Checker, node: Node, callee: Node): string {
         p = p + 1
     }
     verify_mut_arguments(ck, node, sig.decl, true, arg_nodes)
+    verify_shared_arguments(ck, node, sig.decl, true, arg_nodes)
     if sig.type_params.len > 0 {
         let mut values: List<string> = []
         let mut v = 0

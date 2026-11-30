@@ -1,0 +1,6 @@
+fn main() {
+    let count = 1
+    lock count {
+        print(count)
+    }
+}

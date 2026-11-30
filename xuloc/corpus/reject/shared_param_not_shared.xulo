@@ -1,0 +1,10 @@
+fn bump(state: shared number) {
+    lock state {
+        print(state)
+    }
+}
+
+fn main() {
+    let count = 1
+    bump(count)
+}

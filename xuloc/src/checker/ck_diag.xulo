@@ -39,19 +39,30 @@ pub fn scope_active(ck: Checker, scope: number): bool {
 }
 
 pub fn bind(ck: mut Checker, name: string, ty: string) {
-    bind_with_mut(ck, name, ty, false)
+    bind_with(ck, name, ty, false, false)
 }
 
 pub fn bind_mut(ck: mut Checker, name: string, ty: string) {
-    bind_with_mut(ck, name, ty, true)
+    bind_with(ck, name, ty, true, false)
 }
 
-fn bind_with_mut(ck: mut Checker, name: string, ty: string, is_mut: bool) {
+pub fn bind_shared(ck: mut Checker, name: string, ty: string, is_mut: bool) {
+    bind_with(ck, name, ty, is_mut, true)
+}
+
+fn bind_with(ck: mut Checker, name: string, ty: string, is_mut: bool,
+             is_shared: bool) {
     if name == "" or name == "_" {
         return
     }
     let scope = ck.scopes[ck.active_scopes - 1]
-    ck.bindings.push(Binding(name: name, ty: ty, scope: scope, is_mut: is_mut))
+    ck.bindings.push(Binding(
+        name: name,
+        ty: ty,
+        scope: scope,
+        is_mut: is_mut,
+        is_shared: is_shared,
+    ))
 }
 
 /// `-1` when no active binding has the name, `0` for an immutable binding,
@@ -69,6 +80,45 @@ pub fn binding_mutability(ck: Checker, name: string): number {
         }
     }
     return -1
+}
+
+/// Whether the active binding `name` is a shared state cell.
+pub fn binding_shared(ck: Checker, name: string): bool {
+    let mut i = ck.bindings.len
+    while i > 0 {
+        i = i - 1
+        let binding = ck.bindings[i]
+        if binding.name == name and scope_active(ck, binding.scope) {
+            return binding.is_shared
+        }
+    }
+    return false
+}
+
+pub fn push_lock(ck: mut Checker, name: string) {
+    if ck.lock_depth < ck.lock_names.len {
+        ck.lock_names[ck.lock_depth] = name
+    } else {
+        ck.lock_names.push(name)
+    }
+    ck.lock_depth = ck.lock_depth + 1
+}
+
+pub fn pop_lock(ck: mut Checker) {
+    if ck.lock_depth > 0 {
+        ck.lock_depth = ck.lock_depth - 1
+    }
+}
+
+pub fn is_locked(ck: Checker, name: string): bool {
+    let mut i = 0
+    while i < ck.lock_depth {
+        if ck.lock_names[i] == name {
+            return true
+        }
+        i = i + 1
+    }
+    return false
 }
 
 pub fn lookup(ck: Checker, name: string): string {

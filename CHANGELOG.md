@@ -26,6 +26,14 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker models shared state: `lock` requires a shared binding
+  (`E0407`), a `shared` parameter takes a shared binding (`E0407`), writing a
+  shared cell or reading its field/element requires that binding's own `lock`
+  (`E0406`), and `await` inside a `lock` is `E0410`. `let x = shared …` and
+  `x: shared T` bind shared cells, and `let mut x = shared …` may be assigned
+  inside its lock. `reject/lock_not_shared.xulo`,
+  `reject/shared_param_not_shared.xulo`, `reject/await_in_lock.xulo`, and
+  `reject/shared_write_outside_lock.xulo` pin the diagnostics.
 - Stage 1's checker validates generic declaration metadata and FFI tags: a
   free function's or impl's bound must name a trait (`E0806`; `Display`/`Debug`
   are prelude traits, and `#[derive(Debug)]` counts), a const parameter must

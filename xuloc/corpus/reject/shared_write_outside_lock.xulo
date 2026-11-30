@@ -1,0 +1,5 @@
+fn main() {
+    let mut count = shared 1
+    count = 2
+    print(count)
+}

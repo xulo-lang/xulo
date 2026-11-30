@@ -259,7 +259,9 @@ type, union types `A | B` accept either member and `is` / `is not` narrow the
 tested binding in `if` branches (a tested type must have a runtime tag and fit
 the subject, `E0222`), heterogeneous literals infer `unknown`, an
 external `use path::*` keeps bare names opaque, `await` yields its operand's
-task type, `spawn`/`lock`/`shared` are modeled, `extern "C"` declarations
+task type, `spawn`/`lock`/`shared` are modeled (`lock` needs a shared
+binding and a `shared` parameter takes one, `E0407`; writes and field reads
+need the guarding `lock`, `E0406`; `await` inside `lock` is `E0410`), `extern "C"` declarations
 bind their `as` alias and an optional `Ptr?` argument may be omitted (an ABI
 tag outside `"C"`/`"system"` is `E0902`), generic
 type/const parameters are `unknown` in a body, while a generic call infers its

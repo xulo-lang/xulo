@@ -51,7 +51,9 @@
 // the subject, `E0222`), a heterogeneous literal is
 // `List<unknown>`, an external `use path::*` keeps bare names opaque,
 // `await` yields its operand's task type, `spawn`/`lock`/`shared` are
-// modeled, `extern "C"` declarations bind their `as` alias with `Ptr` as an
+// modeled (a `lock` needs a shared binding and a `shared` parameter takes
+// one, `E0407`; a shared write or field read needs the guarding `lock`,
+// `E0406`; `await` inside `lock` is `E0410`), `extern "C"` declarations bind their `as` alias with `Ptr` as an
 // opaque address (an ABI tag outside `"C"`/`"system"` is `E0902`), generic
 // type/const parameters are `unknown` in a body but a
 // call infers them from its arguments (so `first([1, 2])` yields `number`),
@@ -140,6 +142,9 @@ pub struct Binding {
     pub scope: number,
     /// Whether the binding may be assigned (`let mut`, `mut` parameter).
     pub is_mut: bool,
+    /// Whether the binding is a `shared` state cell (`let x = shared …`,
+    /// `x: shared T`). Its writes must happen inside `lock`.
+    pub is_shared: bool,
 }
 
 pub struct FuncSig {
@@ -327,6 +332,11 @@ pub struct Checker {
     pub current_return: string,
     /// Whether `self` is mutable in the method body being checked (`mut self`).
     pub self_mut: bool,
+    /// The stack of bindings guarded by enclosing `lock` expressions. Only
+    /// the first `lock_depth` entries are active; pushing reuses a slot so
+    /// leaving a lock never needs `pop`.
+    pub lock_names: List<string>,
+    pub lock_depth: number,
     /// Type and const parameter names (`T`, `N`) declared by any generic
     /// item in the program. They are not concrete types, so `type_of` maps
     /// them to `unknown` instead of reporting E0101.
@@ -378,6 +388,8 @@ pub fn check(root: Node): CheckResult {
         next_scope: 1,
         current_return: "unit",
         self_mut: false,
+        lock_names: [],
+        lock_depth: 0,
         generic_names: [],
         const_names: [],
         has_macros: false,
