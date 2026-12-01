@@ -1,0 +1,11 @@
+mod shapes {
+    pub enum Shape {
+        Dot
+    }
+}
+
+use shapes::Shape;
+
+fn main() {
+    print(Shape)
+}

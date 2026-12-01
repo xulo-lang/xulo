@@ -1,0 +1,11 @@
+mod helpers {
+    pub fn compute(): number {
+        return 1
+    }
+}
+
+use type helpers::compute;
+
+fn main() {
+    print(compute)
+}

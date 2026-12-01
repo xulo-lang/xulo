@@ -231,7 +231,10 @@ a `use m::x` from an inline module must name an export (`E0601`) that is
 `pub` (`E0602`), a qualified `m::f`/`m::K`/`m::S` from outside `m` must be
 `pub` (`E0602`; access from `m` itself and opaque/external modules are
 unchecked), and a relative `self::…`/`super::…` path in expression position is
-`E0003` (`use self::…`/`use super::…` is the supported form). A free function named `main` (in any module) must not have
+`E0003` (`use self::…`/`use super::…` is the supported form). A `use type m::x`
+binding exists for type positions only: a value use of a function or constant is
+`E0606`, of a struct or alias `E0101`, and of an enum type `E0003` (annotations,
+struct patterns, and `E::Variant` still work). A free function named `main` (in any module) must not have
 required parameters (`E0003`; defaulted parameters are fine), since both
 runtimes call it with none. An unknown package head stays opaque, since the checker has
 no manifest. A file-backed module is opaque (the checker has no loader), so calls into it

@@ -87,6 +87,27 @@ fn check_expr_with(ck: mut Checker, node: Node, allow_move: bool): string {
                 ck.complete = false
                 return "unknown"
             }
+            let only = ck_decls::type_only_kind(ck, ck.current_module, node.value)
+            if only == "value" {
+                ck_diag::fail(ck,
+                    node,
+                    "E0606",
+                    "`" + node.value
+                        + "` is a type-only binding and is not a value",
+                )
+                return "unknown"
+            }
+            if only == "enum" or ck_decls::resolve_enum(ck, ck.current_module, node.value, 0) >= 0 {
+                // An enum type has no value of its own; `E::Variant` is the
+                // value form (E0003).
+                ck_diag::fail(ck,
+                    node,
+                    "E0003",
+                    "`" + node.value + "` is an enum type with no value binding; a variant is `"
+                        + node.value + "::Variant`, not `" + node.value + ".…`",
+                )
+                return "unknown"
+            }
             ck_diag::fail(ck, node, "E0101", "cannot find value `" + node.value + "` in this scope")
             return "unknown"
         }
@@ -833,6 +854,14 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         if ck.error != "" {
             return "unknown"
         }
+    }
+    if callee.kind == "Name" and ck_diag::lookup(ck, name) == ""
+        and ck_decls::type_only_kind(ck, ck.current_module, name) != ""
+    {
+        // A `use type` binding names no callable value: stage 0 reports the
+        // missing function rather than the type-only binding (E0101).
+        ck_diag::fail(ck, callee, "E0101", "cannot find function `" + name + "`")
+        return "unknown"
     }
     // A struct/enum constructor's field values are not argument positions:
     // `S(v: move x)` is `E0403`, while a function/method argument may move.

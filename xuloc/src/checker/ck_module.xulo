@@ -245,10 +245,10 @@ pub fn resolve_use(ck: mut Checker, module_id: string, node: Node) {
             }
             let child = child_module(ck, target, entry.value)
             if child != "#" {
-                add_import(ck, module_id, bound, child, "", is_pub)
+                add_import(ck, module_id, bound, child, "", is_pub, type_only)
             } else {
                 check_imported_member(ck, target, entry.value, node)
-                add_import(ck, module_id, bound, target, entry.value, is_pub)
+                add_import(ck, module_id, bound, target, entry.value, is_pub, type_only)
             }
         }
         return
@@ -267,7 +267,7 @@ pub fn resolve_use(ck: mut Checker, module_id: string, node: Node) {
         let target = resolve_module(ck, module_id, head, [])
         if target != "#" {
             let bound = if alias == "" { head } else { alias }
-            add_import(ck, module_id, bound, target, "", is_pub)
+            add_import(ck, module_id, bound, target, "", is_pub, type_only)
         }
         return
     }
@@ -291,11 +291,11 @@ pub fn resolve_use(ck: mut Checker, module_id: string, node: Node) {
     }
     let child = child_module(ck, target, member)
     if child != "#" {
-        add_import(ck, module_id, bound, child, "", is_pub)
+        add_import(ck, module_id, bound, child, "", is_pub, type_only)
         return
     }
     check_imported_member(ck, target, member, node)
-    add_import(ck, module_id, bound, target, member, is_pub)
+    add_import(ck, module_id, bound, target, member, is_pub, type_only)
 }
 
 pub fn note_foreign_type(ck: mut Checker, module_id: string, name: string, target: string) {
@@ -329,11 +329,12 @@ pub fn is_foreign_type(ck: Checker, module_id: string, name: string): bool {
 }
 
 pub fn add_import(ck: mut Checker, module_id: string, bound: string,
-              target: string, member: string, is_pub: bool) {
+              target: string, member: string, is_pub: bool, type_only: bool) {
     let index = module_index(ck, module_id)
     if index >= 0 {
         ck.modules[index].imports.push(
-            ImportSig(alias: bound, target: target, member: member, is_pub: is_pub),
+            ImportSig(alias: bound, target: target, member: member,
+                      is_pub: is_pub, type_only: type_only),
         )
     }
 }

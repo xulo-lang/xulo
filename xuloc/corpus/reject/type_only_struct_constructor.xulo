@@ -1,0 +1,12 @@
+mod widgets {
+    pub struct Card {
+        pub title: string
+    }
+}
+
+use type widgets::Card;
+
+fn main() {
+    let card = Card(title: "hello")
+    print(card.title)
+}

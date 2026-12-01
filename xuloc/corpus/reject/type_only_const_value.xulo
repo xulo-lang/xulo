@@ -1,0 +1,9 @@
+mod config {
+    pub const LIMIT: number = 10
+}
+
+use type config::LIMIT;
+
+fn main() {
+    print(LIMIT)
+}

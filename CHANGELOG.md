@@ -26,6 +26,13 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker keeps a `use type m::x` binding out of value positions,
+  matching stage 0: a function or constant used as a value is `E0606` (`… is a
+  type-only binding and is not a value`), a struct constructor or a struct name
+  is `E0101`, an alias is `E0101`, and an enum type used as a value is `E0003`
+  (`… is an enum type with no value binding`). Type annotations, struct
+  patterns, and `E::Variant` paths still work. `reject/type_only_*.xulo` and
+  `reject/enum_value.xulo` pin it.
 - Stage 1's checker rejects a relative `self::…`/`super::…` path in
   expression position (`E0003`, `unknown enum`), matching stage 0; `use
   self::…`/`use super::…` remains the supported form. `reject/relative_*_path.xulo`

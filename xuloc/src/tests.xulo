@@ -230,6 +230,11 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/duplicate_let_object.xulo",
         "xuloc/corpus/reject/relative_self_path.xulo",
         "xuloc/corpus/reject/relative_super_path.xulo",
+        "xuloc/corpus/reject/type_only_function_value.xulo",
+        "xuloc/corpus/reject/type_only_const_value.xulo",
+        "xuloc/corpus/reject/type_only_struct_constructor.xulo",
+        "xuloc/corpus/reject/type_only_enum_value.xulo",
+        "xuloc/corpus/reject/enum_value.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

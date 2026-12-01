@@ -26,7 +26,8 @@
 // (a module's names are unique, `E0104`, and an inline-member import must name
 // an export, `E0601`, that is `pub`, `E0602`, as must a qualified
 // `m::member` path from outside `m`; a relative `self::`/`super::` expression
-// path is `E0003`); a file-backed module is opaque
+// path is `E0003`; a `use type m::x` binding is type-only, so a value use is
+// `E0606`/`E0101`/`E0003`); a file-backed module is opaque
 // because the checker has no loader. Simple
 // structs are modeled too: field types, constructors, and member reads (a
 // struct whose fields store it back inline is `E0113`).
@@ -332,6 +333,10 @@ pub struct ImportSig {
     pub target: string,
     pub member: string,
     pub is_pub: bool,
+    /// `use type m::x`: the binding exists for type positions only, so a value
+    /// use is rejected (a function/constant is `E0606`, a struct/alias is
+    /// `E0101`).
+    pub type_only: bool,
 }
 
 pub struct GlobSig {

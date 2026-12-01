@@ -408,7 +408,7 @@ pub fn value_type(ck: Checker, module_id: string, name: string, depth: number): 
     let mut i = ck.modules[scope].imports.len - 1
     while i >= 0 {
         let import = ck.modules[scope].imports[i]
-        if import.alias == name and import.member != "" {
+        if import.alias == name and import.member != "" and !import.type_only {
             let ty = export_value_type(ck, import.target, import.member, depth + 1)
             if ty != "" {
                 return ty
@@ -445,6 +445,72 @@ pub fn path_value_type(ck: Checker, path: string): string {
     return export_value_type(ck, target, parts[parts.len - 1], 0)
 }
 
+/// The kind of a name that only a `use type` import provides: `"value"` for a
+/// function or constant (a value use is `E0606`), `"type"` for a struct or
+/// alias (`E0101`), `"enum"` for an enum type (`E0003`), and `""` when a local
+/// declaration or a normal import wins, or the target is outside this buffer
+/// (the answer is unknown, so the analysis stays partial).
+pub fn type_only_kind(ck: Checker, module_id: string, name: string): string {
+    if find_function_in(ck, module_id, name) >= 0 {
+        return ""
+    }
+    if find_const_in(ck, module_id, name) >= 0 {
+        return ""
+    }
+    if find_struct_in(ck, module_id, name) >= 0 {
+        return ""
+    }
+    if find_enum_in(ck, module_id, name) >= 0 {
+        return ""
+    }
+    if find_alias_in(ck, module_id, name) >= 0 {
+        return ""
+    }
+    let index = ck_module::module_index(ck, module_id)
+    if index < 0 {
+        return ""
+    }
+    let mut i = ck.modules[index].imports.len
+    while i > 0 {
+        i = i - 1
+        let import = ck.modules[index].imports[i]
+        if import.alias == name {
+            if !import.type_only {
+                return ""
+            }
+            return type_only_member_kind(ck, import.target, import.member)
+        }
+    }
+    return ""
+}
+
+fn type_only_member_kind(ck: Checker, target: string, member: string): string {
+    if member == "" or target == "#" {
+        return ""
+    }
+    let index = ck_module::module_index(ck, target)
+    if index < 0 or ck.modules[index].opaque {
+        return ""
+    }
+    if export_function(ck, target, member, 0) >= 0 {
+        return "value"
+    }
+    if export_struct(ck, target, member, 0) >= 0 {
+        return "type"
+    }
+    if export_enum(ck, target, member, 0) >= 0 {
+        return "enum"
+    }
+    if export_alias(ck, target, member, 0) >= 0 {
+        return "type"
+    }
+    let c = find_const_in(ck, target, member)
+    if c >= 0 and ck.modules[index].consts[c].is_pub {
+        return "value"
+    }
+    return "type"
+}
+
 pub fn export_value_type(ck: Checker, module_id: string, name: string, depth: number): string {
     if depth > 32 {
         return ""
@@ -467,7 +533,9 @@ pub fn export_value_type(ck: Checker, module_id: string, name: string, depth: nu
     let mut i = ck.modules[index].imports.len - 1
     while i >= 0 {
         let import = ck.modules[index].imports[i]
-        if import.alias == name and import.is_pub and import.member != "" {
+        if import.alias == name and import.is_pub and import.member != ""
+            and !import.type_only
+        {
             let ty = export_value_type(ck, import.target, import.member, depth + 1)
             if ty != "" {
                 return ty
@@ -507,7 +575,7 @@ pub fn resolve_function(ck: Checker, from: string, path: string, depth: number):
         let mut i = ck.modules[scope].imports.len - 1
         while i >= 0 {
             let import = ck.modules[scope].imports[i]
-            if import.alias == parts[0] and import.member != "" {
+            if import.alias == parts[0] and import.member != "" and !import.type_only {
                 let found = export_function(ck, import.target, import.member, depth + 1)
                 if found != -1 {
                     return found
