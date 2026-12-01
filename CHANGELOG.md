@@ -26,6 +26,17 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker now tracks the loop and `async` context of the body it is
+  checking: `break`/`continue` outside an enclosing `for`/`while` loop is
+  `E0003`, and so is `await` outside an `async fn` (a method, macro body, or
+  closure starts a fresh context). An operand that is definitely a plain value
+  (`await 1`, `await a + b`, `await [1]`) is `E0003`
+  (`cannot await a non-promise value of type …`), while a name or call stays
+  partial because the checker has no `Task<T>` model. The parser also keeps the
+  `pub`/`async` markers on `impl` methods, so an `async` method's body may
+  `await`. `accept/loop_and_async_context.xulo` and
+  `reject/{break_outside_loop,continue_outside_loop,break_after_loop,
+  break_in_method,await_outside_async,await_non_promise}.xulo` pin it.
 - Stage 1's checker requires a `const` initializer to be a constant
   expression (`E0210`): a call, member read, index, `if`/`match`, closure,
   qualified module/enum path, or a reference to a `let`/parameter is

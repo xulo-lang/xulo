@@ -147,6 +147,7 @@ fn checker_accepts_the_bootstrap_corpus() {
         "xuloc/corpus/accept/generic_bounds.xulo",
         "xuloc/corpus/accept/call_type_args.xulo",
         "xuloc/corpus/accept/const_expressions.xulo",
+        "xuloc/corpus/accept/loop_and_async_context.xulo",
     ]
     for path in files {
         match std::fs::read(path) {
@@ -242,6 +243,10 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/const_let_ref.xulo",
         "xuloc/corpus/reject/const_width_arith.xulo",
         "xuloc/corpus/reject/const_width_loose.xulo",
+        "xuloc/corpus/reject/break_outside_loop.xulo",
+        "xuloc/corpus/reject/continue_outside_loop.xulo",
+        "xuloc/corpus/reject/await_outside_async.xulo",
+        "xuloc/corpus/reject/await_non_promise.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

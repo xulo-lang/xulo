@@ -151,9 +151,8 @@ non-generic enums with `match` patterns, tuples, type aliases, builtin
 `Result`/`Error`, `Map`/`Set`/`Array` with spread, function types and
 closures, unions, concurrency, extern, generics, and imports). Stage 1 and
 stage 0
-agree on accept/reject for all twenty-one accepted files and all one hundred sixty-nine
-rejected
-files, and D4 aligns their
+agree on accept/reject for all twenty-two accepted files and all one hundred
+seventy-five rejected files, and D4 aligns their
 diagnostic codes as well; rejected diagnostics carry `file:line:column`, an `E…`
 code, and exit 1. Evidence:
 `crates/xulo-cli/tests/stage1.rs::stage1_check_agrees_with_stage0_on_the_corpus`

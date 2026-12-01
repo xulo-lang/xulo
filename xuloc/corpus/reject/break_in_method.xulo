@@ -1,0 +1,16 @@
+struct Counter {
+    value: number
+}
+
+impl Counter {
+    fn step(self) {
+        break
+    }
+}
+
+fn main() {
+    let counter = Counter(value: 0)
+    for step in [1] {
+        counter.step()
+    }
+}

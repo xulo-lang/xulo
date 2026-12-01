@@ -55,7 +55,12 @@
 // `A|B` and `is` narrowing are modeled (a tested type must be testable and fit
 // the subject, `E0222`), a heterogeneous literal is
 // `List<unknown>`, an external `use path::*` keeps bare names opaque,
-// `await` yields its operand's task type, `spawn`/`lock`/`shared` are
+// `await` yields its operand's task type and is only allowed inside an
+// `async fn` body (`E0003`; an operand that is definitely a plain
+// value such as `await 1` is a non-promise, `E0003`), and a
+// `break`/`continue` only targets a loop in the same body (`E0003` outside
+// one; a method, macro body, or closure starts a fresh context),
+// `spawn`/`lock`/`shared` are
 // modeled (a `lock` needs a shared binding and a `shared` parameter takes
 // one, `E0407`; a shared write or field read needs the guarding `lock`,
 // `E0406`; `await` inside `lock` is `E0410`), `extern "C"` declarations bind their `as` alias with `Ptr` as an
@@ -390,6 +395,13 @@ pub struct Checker {
     pub current_return_width: string,
     /// Whether `self` is mutable in the method body being checked (`mut self`).
     pub self_mut: bool,
+    /// Number of enclosing `for`/`while` loops in the body being checked. A
+    /// function, method, macro body, or closure starts at `0`, so a
+    /// `break`/`continue` outside a loop is `E0003`.
+    pub loop_depth: number,
+    /// Whether the body being checked is an `async fn`. An `await` outside one
+    /// is `E0003`.
+    pub in_async: bool,
     /// The stack of bindings guarded by enclosing `lock` expressions. Only
     /// the first `lock_depth` entries are active; pushing reuses a slot so
     /// leaving a lock never needs `pop`.
@@ -447,6 +459,8 @@ pub fn check(root: Node): CheckResult {
         current_return: "unit",
         current_return_width: "",
         self_mut: false,
+        loop_depth: 0,
+        in_async: false,
         lock_names: [],
         lock_depth: 0,
         generic_names: [],

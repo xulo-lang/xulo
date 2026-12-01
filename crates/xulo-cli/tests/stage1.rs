@@ -292,6 +292,7 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/accept/generic_bounds.xulo", true),
         ("xuloc/corpus/accept/call_type_args.xulo", true),
         ("xuloc/corpus/accept/const_expressions.xulo", true),
+        ("xuloc/corpus/accept/loop_and_async_context.xulo", true),
         ("xuloc/corpus/reject/undefined_name.xulo", false),
         ("xuloc/corpus/reject/type_mismatch.xulo", false),
         ("xuloc/corpus/reject/arity.xulo", false),
@@ -476,6 +477,12 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/const_width_arith.xulo", false),
         ("xuloc/corpus/reject/const_width_loose.xulo", false),
         ("xuloc/corpus/reject/const_width_untyped.xulo", false),
+        ("xuloc/corpus/reject/break_outside_loop.xulo", false),
+        ("xuloc/corpus/reject/continue_outside_loop.xulo", false),
+        ("xuloc/corpus/reject/break_after_loop.xulo", false),
+        ("xuloc/corpus/reject/break_in_method.xulo", false),
+        ("xuloc/corpus/reject/await_outside_async.xulo", false),
+        ("xuloc/corpus/reject/await_non_promise.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);

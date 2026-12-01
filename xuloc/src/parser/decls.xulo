@@ -620,16 +620,32 @@ pub fn dc_impl_decl(p: mut Parser): Node {
         while tokens::tk_at(p, "#") and p.error == "" {
             attrs.push(dc_attribute(p))
         }
+        let mut is_pub = false
+        let mut is_async = false
+        let mut marker = tokens::tk_current(p)
         if tokens::tk_at(p, "pub") {
-            tokens::tk_advance(p)
+            marker = tokens::tk_advance(p)
+            is_pub = true
         }
         if tokens::tk_at(p, "async") {
-            tokens::tk_advance(p)
+            marker = tokens::tk_advance(p)
+            is_async = true
         }
         if tokens::tk_at(p, "fn") {
             let method = dc_fn_decl(p)
             for attr in attrs {
                 add(method, attr)
+            }
+            // The markers are not declarations, but the checker reads them:
+            // an `async fn` method may `await`, and a `pub` method is exported
+            // like any other visible member.
+            if is_pub {
+                add(method, node("Pub", "", marker.start, marker.end, marker.line,
+                                 marker.column))
+            }
+            if is_async {
+                add(method, node("Async", "", marker.start, marker.end, marker.line,
+                                 marker.column))
             }
             add(n, method)
         } else {

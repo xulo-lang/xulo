@@ -273,8 +273,12 @@ type, union types `A | B` accept either member and `is` / `is not` narrow the
 tested binding in `if` branches (a tested type must have a runtime tag and fit
 the subject, `E0222`), heterogeneous literals infer `unknown`, an
 external `use path::*` keeps bare names opaque, `await` yields its operand's
-task type, `spawn`/`lock`/`shared` are modeled (`lock` needs a shared
-binding and a `shared` parameter takes one, `E0407`; writes and field reads
+task type and is only allowed inside an `async fn` body (`E0003`; a definitely
+plain operand such as `await 1` is a non-promise, `E0003`), a
+`break`/`continue` only targets a loop in the same body (`E0003` outside one; a
+method, macro body, or closure starts fresh), `spawn`/`lock`/`shared` are
+modeled (`lock` needs a shared binding and a `shared` parameter takes one,
+`E0407`; writes and field reads
 need the guarding `lock`, `E0406`; `await` inside `lock` is `E0410`), `extern "C"` declarations
 bind their `as` alias and an optional `Ptr?` argument may be omitted (an ABI
 tag outside `"C"`/`"system"` is `E0902`), generic

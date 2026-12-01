@@ -117,6 +117,12 @@ pub fn check_function(ck: mut Checker, item: Node) {
     let sig = ck.functions[index]
     ck.current_return = sig.ret
     ck.current_return_width = ""
+    // A function body starts a fresh context: `break`/`continue` only target a
+    // loop in this body, and only an `async fn` may `await`.
+    let saved_loop_depth = ck.loop_depth
+    let saved_in_async = ck.in_async
+    ck.loop_depth = 0
+    ck.in_async = ck_util::has_child_kind(item, "Async")
     for child in item.children {
         if child.kind == "TypeName" {
             ck.current_return_width = written_integer_width(child)
@@ -168,6 +174,8 @@ pub fn check_function(ck: mut Checker, item: Node) {
     }
     ck_diag::leave_scope(ck)
     ck.self_mut = saved_self_mut
+    ck.loop_depth = saved_loop_depth
+    ck.in_async = saved_in_async
 }
 
 /// Check a macro implementation's body with its one parameter bound as
@@ -178,6 +186,11 @@ pub fn check_macro_body(ck: mut Checker, item: Node) {
     ck.current_return_width = ""
     let saved_self_mut = ck.self_mut
     ck.self_mut = false
+    // A macro is never `async` and owns no loop context.
+    let saved_loop_depth = ck.loop_depth
+    let saved_in_async = ck.in_async
+    ck.loop_depth = 0
+    ck.in_async = false
     ck_diag::enter_scope(ck)
     for child in item.children {
         if child.kind == "Param" {
@@ -197,6 +210,8 @@ pub fn check_macro_body(ck: mut Checker, item: Node) {
     }
     ck_diag::leave_scope(ck)
     ck.self_mut = saved_self_mut
+    ck.loop_depth = saved_loop_depth
+    ck.in_async = saved_in_async
 }
 
 pub fn check_method(ck: mut Checker, item: Node, owner: string) {
@@ -221,6 +236,11 @@ pub fn check_method(ck: mut Checker, item: Node, owner: string) {
     let sig = ck.methods[index]
     ck.current_return = sig.ret
     ck.current_return_width = ""
+    // Like a free function, a method body starts a fresh context.
+    let saved_loop_depth = ck.loop_depth
+    let saved_in_async = ck.in_async
+    ck.loop_depth = 0
+    ck.in_async = ck_util::has_child_kind(item, "Async")
     for child in item.children {
         if child.kind == "TypeName" {
             ck.current_return_width = written_integer_width(child)
@@ -280,6 +300,8 @@ pub fn check_method(ck: mut Checker, item: Node, owner: string) {
     }
     ck_diag::leave_scope(ck)
     ck.self_mut = saved_self_mut
+    ck.loop_depth = saved_loop_depth
+    ck.in_async = saved_in_async
 }
 
 /// Whether the named `Param` carries a `mut` marker (`x: mut T`).
@@ -1642,6 +1664,16 @@ pub fn check_statement(ck: mut Checker, stmt: Node, value_used: bool): string {
         return "unit"
     }
     if stmt.kind == "Jump" {
+        // `break`/`continue` only target a loop in the same body; a function,
+        // method, macro body, or closure resets the depth.
+        if ck.loop_depth == 0 {
+            let keyword = if stmt.value == "" { "break" } else { stmt.value }
+            ck_diag::fail(ck,
+                stmt,
+                "E0003",
+                "`" + keyword + "` may only be used inside a `for` or `while` loop",
+            )
+        }
         return "unit"
     }
     if stmt.kind == "Defer" {
@@ -1810,7 +1842,9 @@ pub fn check_while(ck: mut Checker, stmt: Node) {
         return
     }
     if stmt.children.len > 1 {
+        ck.loop_depth = ck.loop_depth + 1
         check_block(ck, stmt.children[1], false)
+        ck.loop_depth = ck.loop_depth - 1
     }
 }
 
@@ -1828,7 +1862,9 @@ pub fn check_for(ck: mut Checker, stmt: Node) {
         ck_diag::enter_scope(ck)
         ck_diag::bind_mut(ck, stmt.value, "unknown")
         if stmt.children.len > 1 {
+            ck.loop_depth = ck.loop_depth + 1
             check_block(ck, stmt.children[1], false)
+            ck.loop_depth = ck.loop_depth - 1
         }
         ck_diag::leave_scope(ck)
         return
@@ -1854,7 +1890,9 @@ pub fn check_for(ck: mut Checker, stmt: Node) {
         ck_diag::bind_mut(ck, stmt.value, ck_types::list_element(ck, iterable))
     }
     if stmt.children.len > 1 {
+        ck.loop_depth = ck.loop_depth + 1
         check_block(ck, stmt.children[1], false)
+        ck.loop_depth = ck.loop_depth - 1
     }
     ck_diag::leave_scope(ck)
 }

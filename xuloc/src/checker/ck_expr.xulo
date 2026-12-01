@@ -476,6 +476,26 @@ pub fn check_unary(ck: mut Checker, node: Node, allow_move: bool): string {
             ck_diag::fail(ck, node, "E0410", "`await` is not allowed inside `lock`")
             return "unknown"
         }
+        if !ck.in_async {
+            ck_diag::fail(ck,
+                node,
+                "E0003",
+                "`await` may only be used inside an `async` function",
+            )
+            return "unknown"
+        }
+        // Only a promise can be awaited. Stage 1 does not model `Task<T>`, so
+        // only a value-shaped operand (a literal, arithmetic, a comparison, a
+        // list, …) is known to be a plain value; a call, member call, or name
+        // stays partial instead of guessing.
+        if cannot_be_promise(node.children[0]) {
+            ck_diag::fail(ck,
+                node,
+                "E0003",
+                "cannot await a non-promise value of type `" + ty + "`",
+            )
+            return "unknown"
+        }
         // `await task` yields the task's payload; the checker models a
         // task as the type of its body.
         return ty
@@ -499,6 +519,24 @@ pub fn check_unary(ck: mut Checker, node: Node, allow_move: bool): string {
     }
     ck_diag::fail(ck, node, "E0003", "stage 1 checker does not support `" + node.value + "` yet")
     return "unknown"
+}
+
+/// Whether `node` evaluates to a plain value that a promise can never be
+/// (`await 1`, `await a + b`, `await [1]`, `await -x`). The checker has no
+/// `Task<T>` model, so a name, call, member call, object literal, or index
+/// stays partial instead of being guessed a non-promise.
+fn cannot_be_promise(node: Node): bool {
+    let mut n = node
+    while n.kind == "Group" and n.children.len == 1 {
+        n = n.children[0]
+    }
+    if n.kind == "Literal" or n.kind == "Template" or n.kind == "List"
+        or n.kind == "Tuple" or n.kind == "Binary" or n.kind == "Ternary"
+        or n.kind == "Is" or n.kind == "Unary"
+    {
+        return true
+    }
+    return false
 }
 
 pub fn check_binary(ck: mut Checker, node: Node): string {
@@ -1175,6 +1213,13 @@ pub fn check_closure(ck: mut Checker, node: Node): string {
         return "unknown"
     }
     ck_diag::enter_scope(ck)
+    // A closure body is its own function scope: it owns no loop, and a
+    // closure is never `async` (stage 0 rejects `await`/`continue` inside one
+    // as a syntax error).
+    let saved_loop_depth = ck.loop_depth
+    let saved_in_async = ck.in_async
+    ck.loop_depth = 0
+    ck.in_async = false
     let mut index = 0
     for child in node.children {
         if child.kind == "Param" {
@@ -1188,6 +1233,8 @@ pub fn check_closure(ck: mut Checker, node: Node): string {
     }
     let body_ty = check_expr(ck, body)
     ck_diag::leave_scope(ck)
+    ck.loop_depth = saved_loop_depth
+    ck.in_async = saved_in_async
     if ck.error != "" {
         return "unknown"
     }
