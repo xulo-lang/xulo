@@ -1,0 +1,5 @@
+const MASK: i8 = 127 + 1
+
+fn main() {
+    print(MASK)
+}

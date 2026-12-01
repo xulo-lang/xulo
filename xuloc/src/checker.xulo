@@ -115,7 +115,10 @@
 // `u8` binding can, a non-empty `List<u8>` literal is `List<number>`
 // (`E0201`) unless its elements are `u8` bindings, an `Array<u8, N>` element
 // rejects only a `number` binding, an enum payload rejects a
-// `number`/out-of-range literal (`E0003`), a `const` carries its width, a
+// `number`/out-of-range literal (`E0003`), a `const` carries its width and
+// must have a constant initializer (a call, member/index read, `if`/`match`,
+// qualified path, or `let`/parameter reference is `E0210`; a written width is
+// enforced too, so `const X: i8 = 127 + 1` is `E0201`), a
 // simple call carries its user function's written return width, arithmetic
 // keeps a width (`u8 + 1` is `u8`, `u8 + u16`/`number + u8` is `E0201`), a
 // comparison needs matching widths (`E0201`), unary `-`/`~` on a width is
@@ -173,6 +176,9 @@ pub struct Binding {
     /// Whether the binding is a borrow (a parameter or receiver), so it
     /// cannot be moved out.
     pub is_borrow: bool,
+    /// Whether the binding is a `const`, so a later `const` initializer may
+    /// name it as a constant expression (`E0210`).
+    pub is_const: bool,
     /// The written integer width (`u8`, `i64`, …) when the declaration had
     /// one, so a later assignment can check a literal (`E0209`).
     pub written_width: string,

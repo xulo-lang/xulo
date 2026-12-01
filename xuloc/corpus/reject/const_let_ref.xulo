@@ -1,0 +1,7 @@
+let shared_value = 1
+
+const COPY = shared_value
+
+fn main() {
+    print(COPY)
+}

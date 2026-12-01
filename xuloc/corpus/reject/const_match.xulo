@@ -1,0 +1,7 @@
+const CHOICE = match 1 {
+    _ => 2
+}
+
+fn main() {
+    print(CHOICE)
+}

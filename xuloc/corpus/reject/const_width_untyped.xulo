@@ -1,0 +1,6 @@
+const PLAIN = 1
+const SMALL: i8 = PLAIN
+
+fn main() {
+    print(SMALL)
+}

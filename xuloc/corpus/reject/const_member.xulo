@@ -1,0 +1,9 @@
+struct Point {
+    x: number
+}
+
+const ORIGIN_X = Point(x: 0).x
+
+fn main() {
+    print(ORIGIN_X)
+}

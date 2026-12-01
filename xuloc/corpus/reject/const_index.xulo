@@ -1,0 +1,5 @@
+const FIRST = [1, 2][0]
+
+fn main() {
+    print(FIRST)
+}

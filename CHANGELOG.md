@@ -26,6 +26,18 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker requires a `const` initializer to be a constant
+  expression (`E0210`): a call, member read, index, `if`/`match`, closure,
+  qualified module/enum path, or a reference to a `let`/parameter is
+  rejected, while literals, another `const`, constant arithmetic, tuples,
+  ternaries, `is`, template strings, lists, objects, and typed maps stay
+  accepted. It also applies the written-width rule to `const`: an arithmetic
+  initializer stays `number` (`const X: i8 = 127 + 1` is `E0201`), a
+  fixed-width value cannot be bound to `number`/`int`, and an untyped
+  constant does not satisfy a fixed-width annotation.
+  `reject/const_{call,member,index,if,match,let_ref,module_path,enum_variant,
+  call_in_list,call_in_object,width_*}.xulo` and
+  `accept/const_expressions.xulo` pin it.
 - Stage 1's checker keeps a `use type m::x` binding out of value positions,
   matching stage 0: a function or constant used as a value is `E0606` (`… is a
   type-only binding and is not a value`), a struct constructor or a struct name

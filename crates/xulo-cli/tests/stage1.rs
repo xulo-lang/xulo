@@ -291,6 +291,7 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/accept/traits.xulo", true),
         ("xuloc/corpus/accept/generic_bounds.xulo", true),
         ("xuloc/corpus/accept/call_type_args.xulo", true),
+        ("xuloc/corpus/accept/const_expressions.xulo", true),
         ("xuloc/corpus/reject/undefined_name.xulo", false),
         ("xuloc/corpus/reject/type_mismatch.xulo", false),
         ("xuloc/corpus/reject/arity.xulo", false),
@@ -462,6 +463,19 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/const_div_zero.xulo", false),
         ("xuloc/corpus/reject/const_remainder_zero.xulo", false),
         ("xuloc/corpus/reject/const_shift_out_of_range.xulo", false),
+        ("xuloc/corpus/reject/const_call.xulo", false),
+        ("xuloc/corpus/reject/const_member.xulo", false),
+        ("xuloc/corpus/reject/const_index.xulo", false),
+        ("xuloc/corpus/reject/const_if.xulo", false),
+        ("xuloc/corpus/reject/const_match.xulo", false),
+        ("xuloc/corpus/reject/const_let_ref.xulo", false),
+        ("xuloc/corpus/reject/const_module_path.xulo", false),
+        ("xuloc/corpus/reject/const_enum_variant.xulo", false),
+        ("xuloc/corpus/reject/const_call_in_list.xulo", false),
+        ("xuloc/corpus/reject/const_call_in_object.xulo", false),
+        ("xuloc/corpus/reject/const_width_arith.xulo", false),
+        ("xuloc/corpus/reject/const_width_loose.xulo", false),
+        ("xuloc/corpus/reject/const_width_untyped.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);

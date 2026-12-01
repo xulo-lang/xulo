@@ -4,6 +4,7 @@ use ast::Node;
 use super::{Checker, IntConst};
 use super::ck_util;
 use super::ck_diag;
+use super::ck_module;
 use super::ck_types;
 use super::ck_decls;
 use super::ck_expr;
@@ -14,7 +15,7 @@ pub fn bind_const_params(ck: mut Checker, item: Node) {
         if child.kind == "GenericParams" {
             for param in child.children {
                 if param.kind == "ConstGenericParam" {
-                    ck_diag::bind(ck, param.value, "number")
+                    ck_diag::bind_const(ck, param.value, "number")
                 }
             }
         }
@@ -250,7 +251,7 @@ pub fn check_method(ck: mut Checker, item: Node, owner: string) {
     }
     let mut c = 0
     while c < sig.const_params.len {
-        ck_diag::bind(ck, sig.const_params[c], "number")
+        ck_diag::bind_const(ck, sig.const_params[c], "number")
         c = c + 1
     }
     let mut body = item
@@ -435,10 +436,34 @@ fn is_simple_int(node: Node): bool {
     return false
 }
 
-/// Validate a constant initializer's integer arithmetic (`E0210`):
+/// A `const` initializer must be a constant expression: a literal, another
+/// `const`, or a computation over constants. A call, member read, index,
+/// `if`/`match`, qualified path, or a reference to a `let`/parameter is
+/// `E0210`; the same check folds constant arithmetic, reporting
 /// division/remainder by zero and a shift outside `0..=63`.
 fn check_const_expr(ck: mut Checker, node: Node) {
     if ck.error != "" {
+        return
+    }
+    if node.kind == "Group" {
+        if node.children.len == 1 {
+            check_const_expr(ck, node.children[0])
+        }
+        return
+    }
+    if node.kind == "Literal" or node.kind == "Template" {
+        // A template is a string value; stage 0 treats its interpolations as
+        // part of the literal rather than as constant-expression operands.
+        return
+    }
+    if node.kind == "Name" {
+        if !is_constant_name(ck, node.value) {
+            ck_diag::fail(ck,
+                node,
+                "E0210",
+                "const initializer is not a constant expression",
+            )
+        }
         return
     }
     if node.kind == "Binary" and node.children.len == 2 {
@@ -482,13 +507,100 @@ fn check_const_expr(ck: mut Checker, node: Node) {
                 return
             }
         }
+        check_const_children(ck, node)
+        return
     }
+    if node.kind == "Unary" or node.kind == "Ternary" or node.kind == "List"
+        or node.kind == "Tuple"
+    {
+        check_const_children(ck, node)
+        return
+    }
+    if node.kind == "Is" {
+        // The tested type is not a value; only the subject is an operand.
+        if node.children.len > 0 {
+            check_const_expr(ck, node.children[0])
+        }
+        return
+    }
+    if node.kind == "Spread" {
+        if node.children.len > 0 {
+            check_const_expr(ck, node.children[0])
+        }
+        return
+    }
+    if node.kind == "Map" {
+        for child in node.children {
+            if child.kind == "Entry" {
+                check_const_children(ck, child)
+            } else {
+                check_const_expr(ck, child)
+            }
+            if ck.error != "" {
+                return
+            }
+        }
+        return
+    }
+    if node.kind == "Path" {
+        let parts = ck_util::split_path(node.value)
+        if parts.len == 0 {
+            return
+        }
+        let head = parts[0]
+        if head == "self" or head == "super" {
+            // `self::…`/`super::…` in an expression is `E0003`; the
+            // expression checker reports it.
+            return
+        }
+        if is_known_path_head(ck, head) {
+            ck_diag::fail(ck,
+                node,
+                "E0210",
+                "const initializer is not a constant expression",
+            )
+        }
+        // An unknown head is a package name; deciding it is `E0607` needs
+        // manifest data, so the expression checker stays partial instead.
+        return
+    }
+    ck_diag::fail(ck,
+        node,
+        "E0210",
+        "const initializer is not a constant expression",
+    )
+}
+
+fn is_known_path_head(ck: Checker, head: string): bool {
+    if ck_module::module_index(ck, head) >= 0 {
+        return true
+    }
+    if ck_decls::resolve_enum(ck, ck.current_module, head, 0) >= 0 {
+        return true
+    }
+    if ck_decls::resolve_struct(ck, ck.current_module, head, 0) >= 0 {
+        return true
+    }
+    return false
+}
+
+fn check_const_children(ck: mut Checker, node: Node) {
     for child in node.children {
         check_const_expr(ck, child)
         if ck.error != "" {
             return
         }
     }
+}
+
+/// A bare name is constant when it is a `const` binding (including a
+/// `const N` generic parameter). Functions and imports are resolved by the
+/// expression checker; an unknown name is left for its `E0101`.
+fn is_constant_name(ck: Checker, name: string): bool {
+    if ck_diag::lookup(ck, name) != "" {
+        return ck_diag::binding_is_const(ck, name)
+    }
+    return true
 }
 
 fn is_integer_width(name: string): bool {
@@ -875,6 +987,8 @@ pub fn literal_fits_width_node(node: Node, width: string): bool {
 pub fn check_const(ck: mut Checker, item: Node) {
     let mut ty = ""
     let mut width = ""
+    let mut width_name = ""
+    let mut width_annotated = false
     let mut initializer = item
     let mut found = false
     for child in item.children {
@@ -885,6 +999,17 @@ pub fn check_const(ck: mut Checker, item: Node) {
             ty = ck_types::type_of(ck, child)
             if child.kind == "TypeName" and is_integer_width(child.value) {
                 width = child.value
+                width_name = child.value
+                width_annotated = true
+            } else if child.kind == "TypeName"
+                and (child.value == "number" or child.value == "int")
+            {
+                // The loose numeric layer: a fixed-width value cannot be
+                // bound back to it, so this still takes part in the width
+                // check with an empty (i.e. `number`) width.
+                width = ""
+                width_name = child.value
+                width_annotated = true
             }
         } else {
             initializer = child
@@ -899,11 +1024,29 @@ pub fn check_const(ck: mut Checker, item: Node) {
     if ck.error != "" {
         return
     }
+    // The initializer is type-checked first, so a resolution, arity, or
+    // operand error keeps its own code; only a well-typed value is judged
+    // for constness. (`check_expr` also folds width arithmetic.)
+    let actual = ck_expr::check_expr(ck, initializer)
+    if ck.error != "" {
+        return
+    }
     check_const_expr(ck, initializer)
     if ck.error != "" {
         return
     }
-    let actual = ck_expr::check_expr(ck, initializer)
+    if width_annotated {
+        let value_w = value_width(ck, initializer)
+        if value_w != "@skip" and value_w != "@literal" and value_w != width {
+            ck_diag::fail(ck,
+                initializer,
+                "E0201",
+                "cannot bind a value of type `" + width_display(value_w)
+                    + "` to `let " + item.value + ": " + width_name + "`",
+            )
+            return
+        }
+    }
     if ty == "" {
         ty = actual
     } else if !ck_types::assignable(ck, ty, actual) {
@@ -921,7 +1064,7 @@ pub fn check_const(ck: mut Checker, item: Node) {
         )
         return
     }
-    ck_diag::bind(ck, item.value, ty)
+    ck_diag::bind_const(ck, item.value, ty)
     ck_diag::note_binding_width(ck, item.value, width)
 }
 

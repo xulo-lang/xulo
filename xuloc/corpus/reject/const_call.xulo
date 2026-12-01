@@ -1,0 +1,9 @@
+fn compute(): number {
+    return 1
+}
+
+const VALUE = compute()
+
+fn main() {
+    print(VALUE)
+}

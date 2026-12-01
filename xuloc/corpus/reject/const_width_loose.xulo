@@ -1,0 +1,6 @@
+const SMALL: i8 = 1
+const WIDE: number = SMALL
+
+fn main() {
+    print(WIDE)
+}

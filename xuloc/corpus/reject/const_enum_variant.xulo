@@ -1,0 +1,9 @@
+enum Level {
+    Low
+}
+
+const PICK = Level::Low
+
+fn main() {
+    print(PICK)
+}

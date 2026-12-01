@@ -1,0 +1,30 @@
+const A: i8 = 1
+const B: i8 = A
+const C = 1 + 2
+const D = (1, 2)
+const E = true ? 1 : 2
+const F = 1 is number
+const G = "a{1}b"
+const H = [1, 2]
+const I = { a: 1 }
+const J = Map<string, number>{ "a": 1 }
+
+fn scaled<const N: int>(): number {
+    const STEP = N
+    return STEP
+}
+
+fn main() {
+    const LOCAL = 1
+    const TOTAL = LOCAL + 1
+    print(A + B)
+    print(C + TOTAL)
+    print(D)
+    print(E)
+    print(F)
+    print(G)
+    print(H)
+    print(I)
+    print(J)
+    print(scaled<3>())
+}

@@ -350,9 +350,12 @@ written return width, arithmetic keeps a width (`u8 + 1` is `u8`, while
 `u8 + u16`/`number + u8` is `E0201`), a comparison needs matching widths
 (`E0201`), unary `-`/`~` on a width is `E0003`, and a binding whose width
 cannot be inferred (match payload, loop variable, destructuring) stays
-unknown, a `const`
-initializer's integer arithmetic is folded for division/remainder by zero and
-a shift outside `0..=63` (`E0210`), and
+unknown, a `const` initializer must be a constant expression (a literal,
+another `const`, or a computation over constants; a call, member/index read,
+`if`/`match`, qualified path, or `let`/parameter reference is `E0210`) and
+applies the written-width rule (`const X: i8 = 127 + 1` is `E0201`, and a
+fixed-width value does not satisfy `number`), while its integer arithmetic is
+folded for division/remainder by zero and a shift outside `0..=63` (`E0210`), and
 ranges, optional chaining, null narrowing, `try`, block
 expressions, and assignment expressions are checked; `str(x)` and a template's
 `${x}` require a string form (base types and tuples/unions/generic parameters

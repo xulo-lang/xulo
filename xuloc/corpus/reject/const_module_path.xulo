@@ -1,0 +1,9 @@
+mod config {
+    pub const LIMIT: number = 10
+}
+
+const COPY = config::LIMIT
+
+fn main() {
+    print(COPY)
+}
