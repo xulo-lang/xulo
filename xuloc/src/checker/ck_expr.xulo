@@ -1,7 +1,7 @@
 // Checker: expressions, calls, patterns, and match arms.
 
 use ast::Node;
-use super::{Checker, FieldSig, AnonSig};
+use super::{Checker, FieldSig, AnonSig, FuncSig};
 use super::ck_util;
 use super::ck_diag;
 use super::ck_module;
@@ -34,6 +34,24 @@ fn check_expr_with(ck: mut Checker, node: Node, allow_move: bool): string {
                 "cannot use moved value `" + node.value + "`",
             )
             return "unknown"
+        }
+        if ck_diag::binding_is_fn(ck, node.value) {
+            // A const parameter cannot be inferred from a value position, so
+            // the nested function has no value form (E0216), like a module
+            // function with const parameters.
+            let idx = ck_decls::local_fn_index(ck, node.value)
+            if idx >= 0 {
+                let sig = ck.local_fn_sigs[ck.local_fns[idx].sig]
+                if requires_written_args(declared_const_flags(sig.decl)) {
+                    ck_diag::fail(ck,
+                        node,
+                        "E0216",
+                        "`" + node.value
+                            + "` declares const parameters and cannot be used as a function value",
+                    )
+                    return "unknown"
+                }
+            }
         }
         let mut ty = ck_diag::lookup(ck, node.value)
         if ty == "" {
@@ -949,6 +967,18 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         ck_diag::fail(ck, callee, "E0204", "this expression is not callable")
         return "unknown"
     }
+    if callee.kind == "Name" and ck_diag::binding_is_fn(ck, name) {
+        // A nested `fn` resolves by lexical scope and its call shape comes
+        // from the resolved signature, not from the binding's value type (a
+        // generic function's value type is only its first type parameter).
+        let idx = ck_decls::local_fn_index(ck, name)
+        if idx >= 0 {
+            let sig_index = ck.local_fns[idx].sig
+            let sig = ck.local_fn_sigs[sig_index]
+            return check_sig_call(ck, node, name, sig,
+                                  has_written, written, arg_types, arg_nodes)
+        }
+    }
     if ck_types::is_fn_type(ck, ck_diag::lookup(ck, name)) {
         if has_written {
             ck_diag::fail(ck, node, "E0807", "`" + name + "` accepts no type arguments")
@@ -1106,6 +1136,15 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         return "unknown"
     }
     let sig = ck.functions[index]
+    return check_sig_call(ck, node, name, sig, has_written, written, arg_types, arg_nodes)
+}
+
+/// The shared tail of a call to a declared function: written type arguments,
+/// arity, parameter types, mutability/sharedness/width, and generic inference.
+/// Module-level functions and nested `fn` declarations have the same shape.
+fn check_sig_call(ck: mut Checker, node: Node, name: string, sig: FuncSig,
+                  has_written: bool, written: List<Node>, arg_types: List<string>,
+                  arg_nodes: List<Node>): string {
     // A written `f<T, …>` list must match the declaration. Only a generic
     // function accepts one, and a const parameter cannot be inferred, so it
     // must always be written (E0807/E0808/E0813/E0816).

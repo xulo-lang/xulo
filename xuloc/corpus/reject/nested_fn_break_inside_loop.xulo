@@ -1,0 +1,9 @@
+fn main() {
+    for value in [1, 2] {
+        fn inner() {
+            break
+        }
+        inner()
+        print(value)
+    }
+}

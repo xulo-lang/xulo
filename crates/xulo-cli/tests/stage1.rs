@@ -246,7 +246,7 @@ fn stage1_tests_run_under_xulo_test() {
     assert_success(&out, "xulo test xuloc/src/tests.xulo");
     let text = stdout_of(&out);
     assert!(
-        text.contains("18 passed, 0 failed"),
+        text.contains("19 passed, 0 failed"),
         "all stage 1 tests should pass:\n{text}\n{}",
         stderr_of(&out)
     );
@@ -483,6 +483,21 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/break_in_method.xulo", false),
         ("xuloc/corpus/reject/await_outside_async.xulo", false),
         ("xuloc/corpus/reject/await_non_promise.xulo", false),
+        ("xuloc/corpus/reject/nested_fn_duplicate.xulo", false),
+        ("xuloc/corpus/reject/nested_fn_break.xulo", false),
+        ("xuloc/corpus/reject/nested_fn_continue.xulo", false),
+        (
+            "xuloc/corpus/reject/nested_fn_await_outside_async.xulo",
+            false,
+        ),
+        ("xuloc/corpus/reject/nested_fn_call_before_decl.xulo", false),
+        ("xuloc/corpus/reject/nested_fn_assign.xulo", false),
+        (
+            "xuloc/corpus/reject/nested_fn_break_inside_loop.xulo",
+            false,
+        ),
+        ("xuloc/corpus/reject/nested_fn_shadow_local.xulo", false),
+        ("xuloc/corpus/reject/const_assign.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);
@@ -540,6 +555,25 @@ fn stage1_check_accepts_templated_generic_enums() {
     let root = repo_root();
     let out = run_stage1("check", &root.join("examples/types/enums_match.xulo"));
     assert_success(&out, "stage 1 check of examples/types/enums_match.xulo");
+    assert!(
+        stdout_of(&out).contains("no errors"),
+        "stage 1 check should report success:\n{}",
+        stdout_of(&out)
+    );
+}
+
+/// A `fn` declared inside a body is a scoped function value: the checker
+/// models its signature, capture, recursion, and generic inference. It is
+/// check-only because the bootstrap backend does not lower nested
+/// declarations yet.
+#[test]
+fn stage1_check_accepts_nested_functions() {
+    let root = repo_root();
+    let out = run_stage1(
+        "check",
+        &root.join("xuloc/corpus/check/nested_functions.xulo"),
+    );
+    assert_success(&out, "stage 1 check of nested functions");
     assert!(
         stdout_of(&out).contains("no errors"),
         "stage 1 check should report success:\n{}",

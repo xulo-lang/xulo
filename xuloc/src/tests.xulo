@@ -170,6 +170,27 @@ fn checker_accepts_the_bootstrap_corpus() {
 }
 
 #[test]
+fn checker_accepts_nested_functions() {
+    let path = "xuloc/corpus/check/nested_functions.xulo"
+    match std::fs::read(path) {
+        Result::Ok(source) => {
+            let lexed: LexResult = lex(source)
+            assert(lexed.error == "", path + ": lex failed: " + lexed.error)
+            let parsed: ParseResult = parse(lexed.tokens)
+            assert(parsed.error == "", path + ": parse failed: " + parsed.error)
+            let result: CheckResult = check(parsed.root)
+            assert(
+                result.ok,
+                path + ": " + result.code + ": " + result.message,
+            )
+        }
+        Result::Err(error) => {
+            assert(false, path + ": cannot read: " + error.message)
+        }
+    }
+}
+
+#[test]
 fn checker_accepts_attribute_and_derive_macros() {
     let parsed: ParseResult = parse_source(
         "#[macro]\nfn answer(input: ast::FunctionInput): Result<ast::FunctionOutput, ast::MacroFailure> { return Result::Ok(ast::FunctionOutput(expr: (ast::quote! { 1 })[0])) }\n#[macro_attr]\nfn banner(input: ast::AttributeInput): Result<ast::AttributeOutput, ast::MacroFailure> { return Result::Ok(ast::AttributeOutput(item: input.target.node, extras: [])) }\n#[macro_derive(Model)]\nfn derive_model(input: ast::DeriveInput): Result<ast::DeriveOutput, ast::MacroFailure> { return Result::Ok(ast::DeriveOutput(items: [])) }\n#[derive(Debug, Model)]\nstruct Widget { id: int }\n#[banner]\nfn main() { print(Widget(id: 1)) }\n"
@@ -247,6 +268,15 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/continue_outside_loop.xulo",
         "xuloc/corpus/reject/await_outside_async.xulo",
         "xuloc/corpus/reject/await_non_promise.xulo",
+        "xuloc/corpus/reject/nested_fn_duplicate.xulo",
+        "xuloc/corpus/reject/nested_fn_break.xulo",
+        "xuloc/corpus/reject/nested_fn_continue.xulo",
+        "xuloc/corpus/reject/nested_fn_await_outside_async.xulo",
+        "xuloc/corpus/reject/nested_fn_call_before_decl.xulo",
+        "xuloc/corpus/reject/nested_fn_assign.xulo",
+        "xuloc/corpus/reject/nested_fn_break_inside_loop.xulo",
+        "xuloc/corpus/reject/nested_fn_shadow_local.xulo",
+        "xuloc/corpus/reject/const_assign.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

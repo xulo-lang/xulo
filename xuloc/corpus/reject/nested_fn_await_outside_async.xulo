@@ -1,0 +1,11 @@
+async fn fetch(): number {
+    return 1
+}
+
+fn main() {
+    fn inner() {
+        let value = await fetch()
+        print(value)
+    }
+    inner()
+}

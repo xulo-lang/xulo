@@ -2087,6 +2087,45 @@ fn break_rejected_in_if_not_loop() {
 }
 
 #[test]
+fn break_rejected_in_nested_fn_inside_loop() {
+    // A nested `fn` is its own body: the enclosing loop is not a target.
+    let src = r#"
+        fn f() {
+            while true {
+                fn inner() {
+                    break
+                }
+                inner()
+            }
+        }
+    "#;
+    let err = analyze_src(src).unwrap_err();
+    assert!(
+        err.message
+            .contains("`break` may only be used inside a `for` or `while` loop")
+    );
+}
+
+#[test]
+fn continue_rejected_in_nested_fn_inside_loop() {
+    let src = r#"
+        fn f() {
+            for i in [1] {
+                fn inner() {
+                    continue
+                }
+                inner()
+            }
+        }
+    "#;
+    let err = analyze_src(src).unwrap_err();
+    assert!(
+        err.message
+            .contains("`continue` may only be used inside a `for` or `while` loop")
+    );
+}
+
+#[test]
 fn modulo_requires_numbers() {
     let src = r#"
         fn f() {

@@ -5635,6 +5635,11 @@ impl Analyzer {
         self.closure_depth = 0;
         let saved_block = self.block_depth;
         self.block_depth = 0;
+        // A nested declaration is its own loop context: `break`/`continue`
+        // inside it must target a loop in its own body, not one that encloses
+        // the declaration.
+        let saved_loop = self.in_loop;
+        self.in_loop = 0;
         // Moves do not cross function boundaries: a binding of the same name
         // in another body is a different binding.
         let saved_moved = std::mem::take(&mut self.moved);
@@ -5645,6 +5650,7 @@ impl Analyzer {
         self.no_await_depth = saved_no_await;
         self.lock_depth = saved_lock;
         self.closure_depth = saved_closure;
+        self.in_loop = saved_loop;
         self.current_return = saved;
         self.declared_return = saved_declared;
         result?;

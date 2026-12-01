@@ -1,0 +1,6 @@
+fn main() {
+    fn inner() {
+        break
+    }
+    inner()
+}

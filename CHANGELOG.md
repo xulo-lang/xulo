@@ -26,6 +26,22 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker now models a `fn` declared inside a body: the name is
+  scoped like a local (a sibling scope may reuse it, a use before the
+  declaration is `E0101`, a same-scope duplicate or a shadowed `let` is
+  `E0003`), calls recurse and infer generics exactly like a module function
+  (default parameters, written type/const arguments, `E0216` for a value use
+  with const parameters), and the body captures enclosing locals while
+  starting a fresh loop/`async` context. A nested declaration may carry
+  `pub`/`async`. Stage 0 now also resets its loop context for a nested `fn`
+  body, so a `break`/`continue` inside one must target a loop in that body.
+  Assigning to a constant or function binding is `E0003` like stage 0.
+  `check/nested_functions.xulo` (check-only: the bootstrap backend does not
+  lower nested declarations yet) and
+  `reject/{nested_fn_duplicate,nested_fn_break,nested_fn_continue,
+  nested_fn_await_outside_async,nested_fn_call_before_decl,nested_fn_assign,
+  nested_fn_break_inside_loop,nested_fn_shadow_local,const_assign}.xulo` pin
+  it.
 - Stage 1's checker now tracks the loop and `async` context of the body it is
   checking: `break`/`continue` outside an enclosing `for`/`while` loop is
   `E0003`, and so is `await` outside an `async fn` (a method, macro body, or

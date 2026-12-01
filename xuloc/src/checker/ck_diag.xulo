@@ -90,7 +90,31 @@ fn bind_with(ck: mut Checker, name: string, ty: string, is_mut: bool,
         is_const: false,
         written_width: "",
         width_known: false,
+        is_fn: false,
     ))
+}
+
+/// Bind a nested `fn` declaration's name. Unlike `bind`, the binding records
+/// that a call resolves through the local function signature.
+pub fn bind_fn(ck: mut Checker, name: string, ty: string) {
+    bind_with(ck, name, ty, false, false, false)
+    if ck.bindings.len > 0 {
+        ck.bindings[ck.bindings.len - 1].is_fn = true
+    }
+}
+
+/// Whether the innermost active binding named `name` is a nested `fn` (as
+/// opposed to a local value that shadows one).
+pub fn binding_is_fn(ck: Checker, name: string): bool {
+    let mut i = ck.bindings.len
+    while i > 0 {
+        i = i - 1
+        let binding = ck.bindings[i]
+        if binding.name == name and scope_active(ck, binding.scope) {
+            return binding.is_fn
+        }
+    }
+    return false
 }
 
 /// Whether the active binding `name` is a `const`. An unknown name returns

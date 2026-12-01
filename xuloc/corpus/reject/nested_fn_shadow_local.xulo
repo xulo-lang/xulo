@@ -1,0 +1,7 @@
+fn main() {
+    let inner = 1
+    fn inner(): number {
+        return 2
+    }
+    print(inner)
+}

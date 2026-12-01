@@ -70,7 +70,45 @@ pub fn st_statement(p: mut Parser): Node {
         return st_while_stmt(p)
     }
     // `fn name(…)` is a nested declaration; `fn(…)` is a closure expression
-    // and belongs to the expression path below.
+    // and belongs to the expression path below. A nested declaration may also
+    // carry `pub`/`async`, exactly like a module-level one.
+    if tokens::tk_at(p, "pub")
+        and ((tokens::tk_peek_text(p, 1) == "fn" and tokens::tk_peek_text(p, 2) != "(")
+            or (tokens::tk_peek_text(p, 1) == "async"
+                and tokens::tk_peek_text(p, 2) == "fn"
+                and tokens::tk_peek_text(p, 3) != "("))
+    {
+        let pub_marker = tokens::tk_advance(p)
+        let mut is_async = false
+        let mut async_start = pub_marker.start
+        let mut async_end = pub_marker.end
+        let mut async_line = pub_marker.line
+        let mut async_column = pub_marker.column
+        if tokens::tk_at(p, "async") {
+            let async_marker = tokens::tk_advance(p)
+            is_async = true
+            async_start = async_marker.start
+            async_end = async_marker.end
+            async_line = async_marker.line
+            async_column = async_marker.column
+        }
+        let mut item = decls::dc_fn_decl(p)
+        add(item, node("Pub", "", pub_marker.start, pub_marker.end, pub_marker.line,
+                       pub_marker.column))
+        if is_async {
+            add(item, node("Async", "", async_start, async_end, async_line,
+                           async_column))
+        }
+        return item
+    }
+    if tokens::tk_at(p, "async") and tokens::tk_peek_text(p, 1) == "fn"
+        and tokens::tk_peek_text(p, 2) != "("
+    {
+        let marker = tokens::tk_advance(p)
+        let mut item = decls::dc_fn_decl(p)
+        add(item, node("Async", "", marker.start, marker.end, marker.line, marker.column))
+        return item
+    }
     if tokens::tk_at(p, "fn") and tokens::tk_peek_text(p, 1) != "(" {
         return decls::dc_fn_decl(p)
     }

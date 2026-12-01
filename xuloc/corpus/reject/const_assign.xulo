@@ -1,0 +1,6 @@
+const LIMIT: number = 3
+
+fn main() {
+    LIMIT = 4
+    print(LIMIT)
+}

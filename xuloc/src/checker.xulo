@@ -51,7 +51,10 @@
 // array literal checks its length against a literal `N`: `E0815`/`E0818`; a
 // `Map` is keyed through `get`/`set`, not subscripting, `E0215`),
 // function types `fn(A)->R` and
-// closures (block and arrow bodies, captured locals) are checked, union types
+// closures (block and arrow bodies, captured locals) are checked, a `fn`
+// declared inside a body is a local, scoped function value (it may recurse,
+// capture enclosing locals, and be generic or `async`; `const` parameters
+// still need a written call-site list, `E0216`), union types
 // `A|B` and `is` narrowing are modeled (a tested type must be testable and fit
 // the subject, `E0222`), a heterogeneous literal is
 // `List<unknown>`, an external `use path::*` keeps bare names opaque,
@@ -190,6 +193,10 @@ pub struct Binding {
     /// Whether `written_width` is known (`""` means a plain `number`). A
     /// match payload or loop variable starts unknown.
     pub width_known: bool,
+    /// Whether the binding names a nested `fn` declaration. A call resolves
+    /// through the local signature instead of the value's function type (a
+    /// generic function's value type is only its first type parameter).
+    pub is_fn: bool,
 }
 
 pub struct FuncSig {
@@ -339,6 +346,15 @@ pub struct AliasSig {
     pub target: string,
 }
 
+/// A `fn` declared inside a body. Its name is scoped like a local, so the
+/// declaration records the scope it was declared in and points at the
+/// `FuncSig` it resolved to (stored in `Checker.functions`).
+pub struct LocalFnSig {
+    pub name: string,
+    pub scope: number,
+    pub sig: number,
+}
+
 pub struct ImportSig {
     pub alias: string,
     pub target: string,
@@ -373,6 +389,13 @@ pub struct ModuleSig {
 
 pub struct Checker {
     pub functions: List<FuncSig>,
+    /// Nested declarations seen so far. A declaration outside every active
+    /// scope (its enclosing function has finished) is invisible, so a lookup
+    /// walks the list backwards and tests `scope_active`. The resolved
+    /// signatures live in `local_fn_sigs` so they never take part in
+    /// module-level function resolution.
+    pub local_fns: List<LocalFnSig>,
+    pub local_fn_sigs: List<FuncSig>,
     pub methods: List<MethodSig>,
     pub trait_impls: List<TraitImplSig>,
     /// Every declared type name (`struct`/`enum`/`type`/`trait`) by module,
@@ -441,6 +464,8 @@ pub struct Checker {
 pub fn check(root: Node): CheckResult {
     let mut checker = Checker(
         functions: [],
+        local_fns: [],
+        local_fn_sigs: [],
         methods: [],
         trait_impls: [],
         type_names: [],

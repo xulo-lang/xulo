@@ -68,6 +68,7 @@ corpus is not compiled by the package, so they stay outside `src/`.
 | `xuloc/runtime/runtime_*.inc` | One module each: tagged values/containers, operators, rendering, method dispatch, `std::regex`, `std::fs`/`std::os`/`std::process`, `std::io`'s readers and terminal probes (its writes live with the renderer), `std::net`'s TCP sockets, `std::json`, `std::path`, `std::math`, `std::fmt`, `std::time`, `std::process::exec` |
 | `xuloc/corpus/accept/` | Files stage 1 and stage 0 must both accept; `.expected` files hold their compiled output |
 | `xuloc/corpus/reject/` | Files both must reject, with a coded semantic diagnostic |
+| `xuloc/corpus/check/` | Programs the checker accepts but the bootstrap backend cannot lower yet (nested `fn` declarations) |
 | `xuloc/src/main.xulo` | CLI: `tokens`, `parse`, `check`, and `build` modes, diagnostics, exit status |
 | `xuloc/src/tests.xulo` | Stage 1's own `#[test]` functions, including self-parse and corpus checks |
 
@@ -269,7 +270,10 @@ literal `N`, `E0815`, and leaves a const `N` unchecked but reported as
 `E0818`; a `Map` is keyed through `get`/`set`, not subscripting, `E0215`; a
 string index reads as untyped),
 function types `fn(…)->…` and closures bind their parameters and returned
-type, union types `A | B` accept either member and `is` / `is not` narrow the
+type, a `fn` declared inside a body is a local, scoped function value (it may
+recurse, capture enclosing locals, and be generic or `async`; a `const`
+parameter still needs a written call-site list, `E0216`), union types `A | B`
+accept either member and `is` / `is not` narrow the
 tested binding in `if` branches (a tested type must have a runtime tag and fit
 the subject, `E0222`), heterogeneous literals infer `unknown`, an
 external `use path::*` keeps bare names opaque, `await` yields its operand's

@@ -7,6 +7,22 @@ use super::ck_diag;
 use super::ck_module;
 use super::ck_types;
 
+/// Index into `ck.local_fns` of the innermost active nested declaration named
+/// `name`, or `-1`. The list is append-only; entries from finished scopes are
+/// skipped, so a sibling function's nested name never leaks.
+pub fn local_fn_index(ck: Checker, name: string): number {
+    let mut i = ck.local_fns.len
+    while i > 0 {
+        i = i - 1
+        if ck.local_fns[i].name == name
+            and ck_diag::scope_active(ck, ck.local_fns[i].scope)
+        {
+            return i
+        }
+    }
+    return -1
+}
+
 pub fn find_function_in(ck: Checker, module_id: string, name: string): number {
     let mut i = ck.functions.len
     while i > 0 {
@@ -2914,86 +2930,104 @@ pub fn resolve_function_signatures(ck: mut Checker) {
     let saved_module = ck.current_module
     let mut i = 0
     while i < ck.functions.len and ck.error == "" {
-        let sig = ck.functions[i]
-        ck.current_module = sig.module_id
-        let item = sig.decl
-        let mut type_params: List<string> = []
-        for child in item.children {
-            if child.kind == "GenericParams" {
-                for param in child.children {
-                    if param.kind == "GenericParam" or param.kind == "ConstGenericParam" {
-                        type_params.push(param.value)
-                    }
-                }
-            }
-        }
-        let mut params: List<string> = []
-        let mut param_templates: List<string> = []
-        let mut ret = "unknown"
-        let mut ret_template = "unknown"
-        if item.kind == "ExternFn" {
-            // A C function without a return annotation is `void`.
-            ret = "unit"
-            ret_template = "unit"
-        }
-        let mut min_params = 0
-        let mut seen_default = false
-        for child in item.children {
-            if child.kind == "Param" {
-                if child.value == "self" or child.value == "mut self" {
-                    if item.kind == "TraitMethod" {
-                        // `Trait::method(receiver, …)`: the receiver occupies
-                        // the first argument slot.
-                        params.push("unknown")
-                        param_templates.push("unknown")
-                        continue
-                    }
-                    ck_diag::fail(ck, child, "E0003", "stage 1 checker does not support methods yet")
-                    break
-                }
-                let mut ty = "unknown"
-                let mut template = "unknown"
-                let mut has_default = false
-                for part in child.children {
-                    if ck_types::is_type_node(ck, part) {
-                        ty = ck_types::type_of(ck, part)
-                        template = ck_types::template_type(ck, part, type_params)
-                    } else if part.kind != "Pub" and part.kind != "Async"
-                        and part.kind != "Mut" and part.kind != "Shared"
-                    {
-                        has_default = true
-                    }
-                }
-                if item.kind == "ExternFn" and ck_types::is_optional(ck, ty) {
-                    // `free(p: Ptr?)`: an omitted optional FFI argument
-                    // binds `null`.
-                    has_default = true
-                }
-                if has_default and !seen_default {
-                    min_params = params.len
-                    seen_default = true
-                }
-                params.push(ty)
-                param_templates.push(template)
-            } else if ck_types::is_type_node(ck, child) {
-                ret = ck_types::type_of(ck, child)
-                ret_template = ck_types::template_type(ck, child, type_params)
-            }
-        }
-        if !seen_default {
-            min_params = params.len
-        }
-        if ck.error == "" {
-            ck.functions[i].min_params = min_params
-            ck.functions[i].params = params
-            ck.functions[i].ret = ret
-            ck.functions[i].type_params = type_params
-            ck.functions[i].param_templates = param_templates
-            ck.functions[i].ret_template = ret_template
-        }
+        ck.current_module = ck.functions[i].module_id
+        let decl = ck.functions[i].decl
+        let resolved = resolved_signature(ck, decl)
+        ck.functions[i].min_params = resolved.min_params
+        ck.functions[i].params = resolved.params
+        ck.functions[i].ret = resolved.ret
+        ck.functions[i].type_params = resolved.type_params
+        ck.functions[i].param_templates = resolved.param_templates
+        ck.functions[i].ret_template = resolved.ret_template
         i = i + 1
     }
     ck.current_module = saved_module
+}
+
+/// Resolve a `fn` declaration's parameter and return types. Used for
+/// module-level functions (all of them, in `resolve_function_signatures`),
+/// trait methods, and a `fn` declared inside a body. The name, module,
+/// visibility, and bounds stay the caller's.
+pub fn resolved_signature(ck: mut Checker, item: Node): FuncSig {
+    let mut type_params: List<string> = []
+    for child in item.children {
+        if child.kind == "GenericParams" {
+            for param in child.children {
+                if param.kind == "GenericParam" or param.kind == "ConstGenericParam" {
+                    type_params.push(param.value)
+                }
+            }
+        }
+    }
+    let mut params: List<string> = []
+    let mut param_templates: List<string> = []
+    let mut ret = "unknown"
+    let mut ret_template = "unknown"
+    if item.kind == "ExternFn" {
+        // A C function without a return annotation is `void`.
+        ret = "unit"
+        ret_template = "unit"
+    }
+    let mut min_params = 0
+    let mut seen_default = false
+    for child in item.children {
+        if child.kind == "Param" {
+            if child.value == "self" or child.value == "mut self" {
+                if item.kind == "TraitMethod" {
+                    // `Trait::method(receiver, …)`: the receiver occupies
+                    // the first argument slot.
+                    params.push("unknown")
+                    param_templates.push("unknown")
+                    continue
+                }
+                ck_diag::fail(ck, child, "E0003", "stage 1 checker does not support methods yet")
+                break
+            }
+            let mut ty = "unknown"
+            let mut template = "unknown"
+            let mut has_default = false
+            for part in child.children {
+                if ck_types::is_type_node(ck, part) {
+                    ty = ck_types::type_of(ck, part)
+                    template = ck_types::template_type(ck, part, type_params)
+                } else if part.kind != "Pub" and part.kind != "Async"
+                    and part.kind != "Mut" and part.kind != "Shared"
+                {
+                    has_default = true
+                }
+            }
+            if item.kind == "ExternFn" and ck_types::is_optional(ck, ty) {
+                // `free(p: Ptr?)`: an omitted optional FFI argument
+                // binds `null`.
+                has_default = true
+            }
+            if has_default and !seen_default {
+                min_params = params.len
+                seen_default = true
+            }
+            params.push(ty)
+            param_templates.push(template)
+        } else if ck_types::is_type_node(ck, child) {
+            ret = ck_types::type_of(ck, child)
+            ret_template = ck_types::template_type(ck, child, type_params)
+        }
+    }
+    if !seen_default {
+        min_params = params.len
+    }
+    return FuncSig(
+        name: item.value,
+        module_id: "",
+        is_pub: false,
+        min_params: min_params,
+        params: params,
+        ret: ret,
+        type_params: type_params,
+        param_templates: param_templates,
+        ret_template: ret_template,
+        bounds: [],
+        decl: item,
+    )
 }
 
 pub fn add_const_sig(ck: mut Checker, item: Node, module_id: string) {

@@ -1,0 +1,9 @@
+fn main() {
+    fn inner(): number {
+        return 1
+    }
+    fn inner(): number {
+        return 2
+    }
+    print(inner())
+}

@@ -1,0 +1,6 @@
+fn main() {
+    fn inner(): number {
+        return 1
+    }
+    inner = 2
+}
