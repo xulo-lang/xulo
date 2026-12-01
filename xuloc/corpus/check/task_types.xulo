@@ -1,0 +1,21 @@
+// Gate 3 (check-only): the prelude `Task<T>` type annotation.
+async fn collect(t: Task<number>): Task<number> {
+    return t
+}
+
+async fn run(t: Task<number>) {
+    let value: number = await t
+    print(value)
+}
+
+async fn main() {
+    let job: Task<number> = spawn async { 1 }
+    let all = Task::all([Task::resolve(1), Task::resolve(2)])
+    print(job)
+    print(await all)
+    let value: number = await job
+    print(value)
+    let again = await collect(job)
+    print(again)
+    await run(job)
+}

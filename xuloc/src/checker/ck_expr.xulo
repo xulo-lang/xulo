@@ -511,6 +511,9 @@ pub fn check_unary(ck: mut Checker, node: Node, allow_move: bool): string {
         if ck_types::is_async_type(ck, ty) {
             return ck_types::async_inner(ck, ty)
         }
+        if ck_types::is_task_type(ck, ty) {
+            return ck_types::task_inner(ck, ty)
+        }
         if cannot_be_promise(ty) {
             ck_diag::fail(ck,
                 node,

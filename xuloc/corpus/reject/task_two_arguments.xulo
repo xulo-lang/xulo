@@ -1,0 +1,7 @@
+async fn run(value: Task<number, string>) {
+    await value
+}
+
+fn main() {
+    print(1)
+}

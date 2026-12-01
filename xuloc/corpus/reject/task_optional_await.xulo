@@ -1,0 +1,8 @@
+async fn run(value: Task<number>?) {
+    let result: number = await value
+    print(result)
+}
+
+fn main() {
+    print(1)
+}

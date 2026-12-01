@@ -68,7 +68,7 @@ corpus is not compiled by the package, so they stay outside `src/`.
 | `xuloc/runtime/runtime_*.inc` | One module each: tagged values/containers, operators, rendering, method dispatch, `std::regex`, `std::fs`/`std::os`/`std::process`, `std::io`'s readers and terminal probes (its writes live with the renderer), `std::net`'s TCP sockets, `std::json`, `std::path`, `std::math`, `std::fmt`, `std::time`, `std::process::exec` |
 | `xuloc/corpus/accept/` | Files stage 1 and stage 0 must both accept; `.expected` files hold their compiled output |
 | `xuloc/corpus/reject/` | Files both must reject, with a coded semantic diagnostic |
-| `xuloc/corpus/check/` | Programs the checker accepts but the bootstrap backend cannot lower yet (nested `fn` declarations) |
+| `xuloc/corpus/check/` | Programs the checker accepts but the bootstrap backend cannot lower yet (nested `fn` declarations, `Task<T>` annotations) |
 | `xuloc/src/main.xulo` | CLI: `tokens`, `parse`, `check`, and `build` modes, diagnostics, exit status |
 | `xuloc/src/tests.xulo` | Stage 1's own `#[test]` functions, including self-parse and corpus checks |
 
@@ -278,7 +278,8 @@ tested binding in `if` branches (a tested type must have a runtime tag and fit
 the subject, `E0222`), heterogeneous literals infer `unknown`, an
 external `use path::*` keeps bare names opaque, `await` is only allowed inside
 an `async fn` body (`E0003`): an `async fn` call yields `Async<T>` and `await`
-unwraps it, any other modeled value is a non-promise (`E0003`: `await 1`,
+unwraps it, the prelude `Task<T>` annotation is awaitable (exactly one type
+argument, `E0230`; payload variance is not checked), any other modeled value is a non-promise (`E0003`: `await 1`,
 `await x` for a `number` binding, `await sync()`), and an unmodeled operand
 stays partial (a `spawn` handle is opaque), a
 `break`/`continue` only targets a loop in the same body (`E0003` outside one; a

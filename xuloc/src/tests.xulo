@@ -170,22 +170,27 @@ fn checker_accepts_the_bootstrap_corpus() {
 }
 
 #[test]
-fn checker_accepts_nested_functions() {
-    let path = "xuloc/corpus/check/nested_functions.xulo"
-    match std::fs::read(path) {
-        Result::Ok(source) => {
-            let lexed: LexResult = lex(source)
-            assert(lexed.error == "", path + ": lex failed: " + lexed.error)
-            let parsed: ParseResult = parse(lexed.tokens)
-            assert(parsed.error == "", path + ": parse failed: " + parsed.error)
-            let result: CheckResult = check(parsed.root)
-            assert(
-                result.ok,
-                path + ": " + result.code + ": " + result.message,
-            )
-        }
-        Result::Err(error) => {
-            assert(false, path + ": cannot read: " + error.message)
+fn checker_accepts_the_check_only_corpus() {
+    let files = [
+        "xuloc/corpus/check/nested_functions.xulo",
+        "xuloc/corpus/check/task_types.xulo",
+    ]
+    for path in files {
+        match std::fs::read(path) {
+            Result::Ok(source) => {
+                let lexed: LexResult = lex(source)
+                assert(lexed.error == "", path + ": lex failed: " + lexed.error)
+                let parsed: ParseResult = parse(lexed.tokens)
+                assert(parsed.error == "", path + ": parse failed: " + parsed.error)
+                let result: CheckResult = check(parsed.root)
+                assert(
+                    result.ok,
+                    path + ": " + result.code + ": " + result.message,
+                )
+            }
+            Result::Err(error) => {
+                assert(false, path + ": cannot read: " + error.message)
+            }
         }
     }
 }
@@ -283,6 +288,10 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/await_value_name.xulo",
         "xuloc/corpus/reject/await_sync_str.xulo",
         "xuloc/corpus/reject/await_async_payload_type.xulo",
+        "xuloc/corpus/reject/task_bare.xulo",
+        "xuloc/corpus/reject/task_two_arguments.xulo",
+        "xuloc/corpus/reject/task_optional_await.xulo",
+        "xuloc/corpus/reject/task_payload_binding.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

@@ -59,7 +59,9 @@
 // the subject, `E0222`), a heterogeneous literal is
 // `List<unknown>`, an external `use path::*` keeps bare names opaque,
 // `await` is only allowed inside an `async fn` body (`E0003`). An `async fn`
-// call yields `Async<T>` and `await` unwraps it; any other modeled value is a
+// call yields `Async<T>` and `await` unwraps it; the prelude `Task<T>`
+// annotation is awaitable too (exactly one type argument, `E0230`; payload
+// variance is not checked); any other modeled value is a
 // non-promise (`E0003`: `await 1`, `await x` for a `number` binding,
 // `await sync()`), while an unmodeled (`unknown`) operand stays partial.
 // `spawn` names an opaque task, so `await job` stays partial.

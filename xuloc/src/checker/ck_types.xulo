@@ -127,7 +127,7 @@ pub fn template_type(ck: mut Checker, node: Node, params: List<string>): string 
         return "$" + name + "$"
     }
     if name == "Result" or name == "Map" or name == "Set"
-        or name == "List" or name == "Array"
+        or name == "List" or name == "Array" or name == "Task"
     {
         let args = template_arguments(ck, node, params)
         if name == "Result" {
@@ -148,6 +148,12 @@ pub fn template_type(ck: mut Checker, node: Node, params: List<string>): string 
         if name == "Set" {
             if args.len >= 1 {
                 return "Set<" + args[0] + ">"
+            }
+            return "unknown"
+        }
+        if name == "Task" {
+            if args.len >= 1 {
+                return "Task<" + args[0] + ">"
             }
             return "unknown"
         }
@@ -493,6 +499,18 @@ pub fn type_of(ck: mut Checker, node: Node): string {
             return "Result<" + args[0] + "," + args[1] + ">"
         }
     }
+    if name == "Task"
+        and ck_decls::resolve_struct(ck, ck.current_module, name, 0) < 0
+        and ck_decls::resolve_enum(ck, ck.current_module, name, 0) < 0
+    {
+        // The prelude `Task<T>`: `await` yields `T`. A user's `struct Task` or
+        // `enum Task` keeps its own meaning.
+        if !check_type_arity(ck, node, name, 1) {
+            return "unknown"
+        }
+        let args = type_arguments(ck, node)
+        return "Task<" + args[0] + ">"
+    }
     let struct_index = ck_decls::resolve_struct(ck, ck.current_module, name, 0)
     if struct_index >= 0 {
         let params = ck.structs[struct_index].generic_params
@@ -687,6 +705,21 @@ pub fn make_async(inner: string): string {
     return "Async<" + inner + ">"
 }
 
+/// The prelude `Task<T>`: a task a `Task<…>` annotation names. `await` yields
+/// `T`; the type arguments are not checked for variance (stage 0 accepts
+/// `Task<string>` where `Task<number>` is expected).
+pub fn is_task_type(ck: Checker, ty: string): bool {
+    return is_generic(ck, ty, "Task")
+}
+
+pub fn task_inner(ck: Checker, ty: string): string {
+    let args = generic_args(ck, ty, "Task")
+    if args.len < 1 {
+        return "unknown"
+    }
+    return args[0]
+}
+
 pub fn result_ok(ck: Checker, ty: string): string {
     let args = generic_args(ck, ty, "Result")
     if args.len < 2 {
@@ -818,6 +851,9 @@ pub fn printable(ck: Checker, ty: string): bool {
     }
     if is_async_type(ck, ty) {
         // A task handle has a runtime form; stage 0 prints it as-is.
+        return true
+    }
+    if is_task_type(ck, ty) {
         return true
     }
     if is_optional(ck, ty) {
@@ -1074,6 +1110,10 @@ pub fn assignable(ck: Checker, expected: string, actual: string): bool {
     }
     if is_async_type(ck, expected) {
         return assignable(ck, async_inner(ck, expected), actual)
+    }
+    if is_task_type(ck, expected) and is_task_type(ck, actual) {
+        // Stage 0 does not check `Task` payload variance.
+        return true
     }
     if is_number(ck, expected) and is_number(ck, actual) {
         return true

@@ -504,6 +504,10 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/await_value_name.xulo", false),
         ("xuloc/corpus/reject/await_sync_str.xulo", false),
         ("xuloc/corpus/reject/await_async_payload_type.xulo", false),
+        ("xuloc/corpus/reject/task_bare.xulo", false),
+        ("xuloc/corpus/reject/task_two_arguments.xulo", false),
+        ("xuloc/corpus/reject/task_optional_await.xulo", false),
+        ("xuloc/corpus/reject/task_payload_binding.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);
@@ -568,23 +572,24 @@ fn stage1_check_accepts_templated_generic_enums() {
     );
 }
 
-/// A `fn` declared inside a body is a scoped function value: the checker
-/// models its signature, capture, recursion, and generic inference. It is
-/// check-only because the bootstrap backend does not lower nested
-/// declarations yet.
+/// The check-only corpus holds programs the checker accepts but the bootstrap
+/// backend cannot lower yet: nested declarations and the prelude `Task<T>`
+/// type annotation. It still runs every check (parse and typed analysis).
 #[test]
-fn stage1_check_accepts_nested_functions() {
+fn stage1_check_accepts_check_only_corpus() {
     let root = repo_root();
-    let out = run_stage1(
-        "check",
-        &root.join("xuloc/corpus/check/nested_functions.xulo"),
-    );
-    assert_success(&out, "stage 1 check of nested functions");
-    assert!(
-        stdout_of(&out).contains("no errors"),
-        "stage 1 check should report success:\n{}",
-        stdout_of(&out)
-    );
+    for relative in [
+        "xuloc/corpus/check/nested_functions.xulo",
+        "xuloc/corpus/check/task_types.xulo",
+    ] {
+        let out = run_stage1("check", &root.join(relative));
+        assert_success(&out, &format!("stage 1 check of {relative}"));
+        assert!(
+            stdout_of(&out).contains("no errors"),
+            "stage 1 check should report success for {relative}:\n{}",
+            stdout_of(&out)
+        );
+    }
 }
 
 /// Untyped object literals get an anonymous shape, so template member reads

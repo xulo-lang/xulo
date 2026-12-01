@@ -26,6 +26,15 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker now models the prelude `Task<T>` type annotation: it must
+  write exactly one generic argument (`E0230`), `await` yields `T`, a task is
+  assignable to another task regardless of payload (stage 0 does not check
+  variance), and a task is printable; `Task` is only the prelude type when no
+  user `struct`/`enum Task` shadows it. An optional `Task<T>?` is not
+  awaitable, and binding a task to a plain type is `E0201`.
+  `check/task_types.xulo` and
+  `reject/{task_bare,task_two_arguments,task_optional_await,
+  task_payload_binding}.xulo` pin it.
 - Stage 1's checker now types an `async fn` (and `async` method or nested
   `fn`) call as `Async<T>`: `await` unwraps it and an `async` function value's
   return carries the marker too, so `await job` after `let job = slow(1)`

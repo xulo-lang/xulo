@@ -1,0 +1,10 @@
+async fn run() {
+    let job: Task<number> = spawn async { 1 }
+    let text: string = job
+    print(text)
+    await job
+}
+
+fn main() {
+    print(1)
+}
