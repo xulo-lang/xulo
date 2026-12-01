@@ -1,0 +1,9 @@
+impl number {
+    fn double(self): number {
+        return self * 2
+    }
+}
+
+fn main() {
+    print(1)
+}

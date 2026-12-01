@@ -46,7 +46,10 @@
 // are modeled as `(T1,T2)` strings (a tuple `let` pattern must match the
 // arity, `E0219`), `type` aliases expand on demand, and an
 // inherent `impl Type` exposes methods with `self`, default parameters relax a
-// call's minimum arity, `Result`/`Error` are prelude types with the payload
+// call's minimum arity, and an `impl` header names a declared trait (prelude
+// `Display`/`Debug` aside) and a struct/enum/alias receiver — an unknown
+// trait/type or a trait receiver is `E0003`, resolved through `use`.
+// `Result`/`Error` are prelude types with the payload
 // types of `Result<T, E>` carried through `?`, constructors, and `match`,
 // `Map<K, V>`, `Set<T>`, and `Array<T, N>` carry their element types through
 // literals, constructors, members, iteration, and spread (a `let`-annotated
@@ -520,6 +523,7 @@ pub fn check(root: Node): CheckResult {
     ck_decls::collect_functions(checker, root, "")
     ck_module::resolve_uses(checker)
     ck_module::validate_modules(checker)
+    ck_decls::validate_impl_headers(checker, root, "")
     ck_decls::validate_attributes(checker, root)
     ck_decls::validate_generics(checker, root)
     ck_decls::validate_externs(checker, root)

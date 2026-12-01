@@ -1,0 +1,13 @@
+struct Point {
+    x: number
+}
+
+impl Point for Point {
+    fn run(self): number {
+        return 1
+    }
+}
+
+fn main() {
+    print(1)
+}

@@ -1,0 +1,13 @@
+trait Job {
+    fn run(self): number
+}
+
+impl Job {
+    fn run(self): number {
+        return 1
+    }
+}
+
+fn main() {
+    print(1)
+}

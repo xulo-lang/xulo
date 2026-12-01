@@ -110,6 +110,100 @@ pub fn find_struct_by_type(ck: Checker, ty: string): number {
     return -1
 }
 
+/// Index into `ck.type_names` for a declared type (struct, enum, alias, or
+/// trait) in `module_id`, or `-1`.
+fn find_type_name_in(ck: Checker, module_id: string, name: string): number {
+    let mut i = ck.type_names.len
+    while i > 0 {
+        i = i - 1
+        let sig = ck.type_names[i]
+        if sig.module_id == module_id and sig.name == name {
+            return i
+        }
+    }
+    return -1
+}
+
+/// A type name exported by `module_id` (a `pub` declaration, re-export, or
+/// glob), or `-1`.
+fn export_type_name(ck: Checker, module_id: string, name: string, depth: number): number {
+    if depth > 32 {
+        return -1
+    }
+    let index = ck_module::module_index(ck, module_id)
+    if index < 0 or ck.modules[index].opaque {
+        return -1
+    }
+    let own = find_type_name_in(ck, module_id, name)
+    if own >= 0 {
+        if ck.type_names[own].is_pub {
+            return own
+        }
+        return -1
+    }
+    let mut i = ck.modules[index].imports.len - 1
+    while i >= 0 {
+        let import = ck.modules[index].imports[i]
+        if import.alias == name and import.is_pub and import.member != "" {
+            let found = export_type_name(ck, import.target, import.member, depth + 1)
+            if found != -1 {
+                return found
+            }
+        }
+        i = i - 1
+    }
+    i = ck.modules[index].globs.len - 1
+    while i >= 0 {
+        if ck.modules[index].globs[i].is_pub {
+            let found = export_type_name(ck, ck.modules[index].globs[i].target, name, depth + 1)
+            if found != -1 {
+                return found
+            }
+        }
+        i = i - 1
+    }
+    return -1
+}
+
+/// Resolve `name` in `module_id` to a declared type name (trait, struct, enum,
+/// or alias) through this module, its `use` imports/globs, and the root module.
+pub fn resolve_type_name(ck: Checker, module_id: string, name: string, depth: number): number {
+    if depth > 32 {
+        return -1
+    }
+    let own = find_type_name_in(ck, module_id, name)
+    if own >= 0 {
+        return own
+    }
+    let scope = ck_module::module_index(ck, module_id)
+    if scope < 0 {
+        return -1
+    }
+    let mut i = ck.modules[scope].imports.len - 1
+    while i >= 0 {
+        let import = ck.modules[scope].imports[i]
+        if import.alias == name and import.member != "" {
+            let found = export_type_name(ck, import.target, import.member, depth + 1)
+            if found != -1 {
+                return found
+            }
+        }
+        i = i - 1
+    }
+    i = ck.modules[scope].globs.len - 1
+    while i >= 0 {
+        let found = export_type_name(ck, ck.modules[scope].globs[i].target, name, depth + 1)
+        if found != -1 {
+            return found
+        }
+        i = i - 1
+    }
+    if module_id != "" {
+        return find_type_name_in(ck, "", name)
+    }
+    return -1
+}
+
 /// Local view: this module's struct, then `use` imports and globs.
 pub fn resolve_struct(ck: Checker, module_id: string, name: string, depth: number): number {
     if depth > 32 {
@@ -2312,6 +2406,74 @@ pub fn add_impl(ck: mut Checker, item: Node, module_id: string) {
                 ),
             )
         }
+    }
+}
+
+/// Validate every `impl` header once imports are resolved: a trait position
+/// names a declared trait (`Display`/`Debug` are prelude), and the receiver
+/// names a struct, enum, or alias rather than a trait or an unknown name.
+/// Stage 0's rules and wording.
+pub fn validate_impl_headers(ck: mut Checker, items: Node, module_id: string) {
+    for item in items.children {
+        if item.kind == "Impl" {
+            check_impl_header(ck, item, module_id)
+        } else if item.kind == "Mod" and ck_util::has_child_kind(item, "ModBody") {
+            let child = if module_id == "" {
+                item.value
+            } else {
+                module_id + "::" + item.value
+            }
+            validate_impl_headers(ck, item, child)
+        }
+    }
+}
+
+fn check_impl_header(ck: mut Checker, item: Node, module_id: string) {
+    if ck.error != "" {
+        return
+    }
+    let mut names: List<string> = []
+    for child in item.children {
+        if child.kind == "TypeName" {
+            names.push(child.value)
+        }
+    }
+    if names.len < 1 or names.len > 2 {
+        return
+    }
+    let mut owner = names[0]
+    let mut trait_name = ""
+    if names.len == 2 {
+        trait_name = names[0]
+        owner = names[1]
+    }
+    if trait_name != "" and trait_name != "Display" and trait_name != "Debug" {
+        let trait_index = resolve_type_name(ck, module_id, trait_name, 0)
+        if trait_index < 0 {
+            ck_diag::fail(ck, item, "E0003", "unknown trait `" + trait_name + "`")
+            return
+        }
+        if !ck.type_names[trait_index].is_trait {
+            ck_diag::fail(ck, item, "E0003", "`" + trait_name + "` is not a trait")
+            return
+        }
+    }
+    let owner_index = resolve_type_name(ck, module_id, owner, 0)
+    if owner_index >= 0 and ck.type_names[owner_index].is_trait {
+        if trait_name == "" {
+            ck_diag::fail(ck, item, "E0003",
+                "`" + owner + "` is a trait and cannot be the receiver type of an inherent `impl`")
+        } else {
+            ck_diag::fail(ck, item, "E0003",
+                "`" + owner + "` is a trait and cannot be the receiver type of an `impl`")
+        }
+        return
+    }
+    if resolve_struct(ck, module_id, owner, 0) < 0
+        and resolve_enum(ck, module_id, owner, 0) < 0
+        and resolve_alias(ck, module_id, owner, 0) < 0
+    {
+        ck_diag::fail(ck, item, "E0003", "unknown type `" + owner + "`")
     }
 }
 

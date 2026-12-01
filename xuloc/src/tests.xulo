@@ -175,6 +175,7 @@ fn checker_accepts_the_check_only_corpus() {
         "xuloc/corpus/check/nested_functions.xulo",
         "xuloc/corpus/check/task_types.xulo",
         "xuloc/corpus/check/method_values.xulo",
+        "xuloc/corpus/check/impl_headers.xulo",
     ]
     for path in files {
         match std::fs::read(path) {
@@ -297,6 +298,12 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/struct_call_missing.xulo",
         "xuloc/corpus/reject/struct_read_missing.xulo",
         "xuloc/corpus/reject/string_member_missing.xulo",
+        "xuloc/corpus/reject/impl_unknown_trait.xulo",
+        "xuloc/corpus/reject/impl_unknown_type.xulo",
+        "xuloc/corpus/reject/impl_builtin_type.xulo",
+        "xuloc/corpus/reject/impl_owner_is_trait.xulo",
+        "xuloc/corpus/reject/impl_trait_for_trait.xulo",
+        "xuloc/corpus/reject/impl_not_a_trait.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

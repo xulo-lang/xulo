@@ -1,0 +1,9 @@
+impl Ghost {
+    fn run(self): number {
+        return 1
+    }
+}
+
+fn main() {
+    print(1)
+}

@@ -1,0 +1,17 @@
+trait First {
+    fn one(self): number
+}
+
+trait Second {
+    fn two(self): number
+}
+
+impl First for Second {
+    fn one(self): number {
+        return 1
+    }
+}
+
+fn main() {
+    print(1)
+}

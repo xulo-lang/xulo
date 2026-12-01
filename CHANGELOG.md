@@ -26,6 +26,15 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker validates `impl` headers after `use` resolution: the
+  trait position must name a declared trait (`Display`/`Debug` are prelude;
+  a non-trait is ``X` is not a trait``), the receiver must be a declared
+  struct/enum/alias, and a trait receiver is rejected
+  (``T` is a trait and cannot be the receiver type of …`); an unknown
+  trait/type or a builtin receiver is `E0003`, matching stage 0's wording.
+  `check/impl_headers.xulo` and
+  `reject/{impl_unknown_trait,impl_unknown_type,impl_builtin_type,
+  impl_owner_is_trait,impl_trait_for_trait,impl_not_a_trait}.xulo` pin it.
 - Stage 1's checker now treats a member read that names an existing method as
   an opaque value (stage 0 accepts `print(s.m)` and a call through the result
   is `E0204`); a missing struct/enum method call or struct field read is

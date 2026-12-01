@@ -1,0 +1,29 @@
+// Gate 3 (check-only): an `impl` header resolves through `use` aliases.
+mod shapes {
+    pub trait Doubler {
+        fn double(self): number
+    }
+
+    pub struct Item {
+        value: number
+    }
+}
+
+use shapes::Doubler;
+use shapes::Item as Thing;
+
+impl Doubler for Thing {
+    fn double(self): number {
+        return self.value * 2
+    }
+}
+
+impl Thing {
+    fn triple(self): number {
+        return self.value * 3
+    }
+}
+
+fn main() {
+    print(1)
+}
