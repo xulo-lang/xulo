@@ -94,6 +94,11 @@ fn check_expr_with(ck: mut Checker, node: Node, allow_move: bool): string {
                     // (E0201/E0202), matching stage 0's diagnostic.
                     return sig.type_params[0]
                 }
+                if sig.is_async {
+                    // Calling the value yields the task; `await` unwraps it.
+                    return ck_types::make_fn_type(ck, sig.params,
+                        ck_types::make_async(sig.ret))
+                }
                 return ck_types::make_fn_type(ck, sig.params, sig.ret)
             }
             if fn_index == -2 {
@@ -380,15 +385,15 @@ fn check_expr_with(ck: mut Checker, node: Node, allow_move: bool): string {
 }
 
 /// `spawn async { … }`, `spawn.thread`, `spawn.process { … }`, and
-/// `spawn.on(target)`: a task's type is its body's type, while a service
-/// declaration is an opaque handle.
+/// `spawn.on(target)`: a spawn expression names a task handle, so its value
+/// stays `unknown` (stage 0's `Task<T>` is not modeled; its payload is `Any`
+/// for a spawned block). The body is still checked.
 pub fn check_spawn(ck: mut Checker, node: Node): string {
-    let mut result = "unit"
     let mut has_body = false
     let mut service = false
     for child in node.children {
         if child.kind == "Block" {
-            result = ck_stmt::check_block(ck, child, true)
+            ck_stmt::check_block(ck, child, true)
             has_body = true
         } else if ck_types::is_type_node(ck, child) {
             service = true
@@ -403,13 +408,10 @@ pub fn check_spawn(ck: mut Checker, node: Node): string {
             }
         }
     }
-    if service {
-        return "unknown"
-    }
-    if !has_body {
+    if !service and !has_body {
         ck.complete = false
     }
-    return result
+    return "unknown"
 }
 
 pub fn check_lock(ck: mut Checker, node: Node): string {
@@ -502,11 +504,14 @@ pub fn check_unary(ck: mut Checker, node: Node, allow_move: bool): string {
             )
             return "unknown"
         }
-        // Only a promise can be awaited. Stage 1 does not model `Task<T>`, so
-        // only a value-shaped operand (a literal, arithmetic, a comparison, a
-        // list, …) is known to be a plain value; a call, member call, or name
-        // stays partial instead of guessing.
-        if cannot_be_promise(node.children[0]) {
+        // An `async fn` call (or a value with an `async` return) yields
+        // `Async<T>`; `await` unwraps it. A plain value cannot be awaited:
+        // stage 1 has no `Task<T>`, so everything except an `Async<T>` and an
+        // unmodeled (`unknown`) value is a non-promise.
+        if ck_types::is_async_type(ck, ty) {
+            return ck_types::async_inner(ck, ty)
+        }
+        if cannot_be_promise(ty) {
             ck_diag::fail(ck,
                 node,
                 "E0003",
@@ -514,8 +519,6 @@ pub fn check_unary(ck: mut Checker, node: Node, allow_move: bool): string {
             )
             return "unknown"
         }
-        // `await task` yields the task's payload; the checker models a
-        // task as the type of its body.
         return ty
     }
     if node.value == "!" {
@@ -539,22 +542,15 @@ pub fn check_unary(ck: mut Checker, node: Node, allow_move: bool): string {
     return "unknown"
 }
 
-/// Whether `node` evaluates to a plain value that a promise can never be
-/// (`await 1`, `await a + b`, `await [1]`, `await -x`). The checker has no
-/// `Task<T>` model, so a name, call, member call, object literal, or index
-/// stays partial instead of being guessed a non-promise.
-fn cannot_be_promise(node: Node): bool {
-    let mut n = node
-    while n.kind == "Group" and n.children.len == 1 {
-        n = n.children[0]
+/// Whether a checked type is a plain value that can never be a promise.
+/// `unknown` stays partial, and `unit` is excluded because stage 0 accepts
+/// awaiting a unit-returning call as `Any`; an `Async<T>` was already
+/// unwrapped by the caller.
+fn cannot_be_promise(ty: string): bool {
+    if ty == "" or ty == "unknown" or ty == "unit" {
+        return false
     }
-    if n.kind == "Literal" or n.kind == "Template" or n.kind == "List"
-        or n.kind == "Tuple" or n.kind == "Binary" or n.kind == "Ternary"
-        or n.kind == "Is" or n.kind == "Unary"
-    {
-        return true
-    }
-    return false
+    return true
 }
 
 pub fn check_binary(ck: mut Checker, node: Node): string {
@@ -1221,7 +1217,14 @@ fn check_sig_call(ck: mut Checker, node: Node, name: string, sig: FuncSig,
             q = q + 1
         }
         ck_decls::check_bounds(ck, sig.module_id, sig.bounds, sig.type_params, values, node)
-        return ck_types::apply_subst(sig.ret_template, sig.type_params, values)
+        let out = ck_types::apply_subst(sig.ret_template, sig.type_params, values)
+        if sig.is_async {
+            return ck_types::make_async(out)
+        }
+        return out
+    }
+    if sig.is_async {
+        return ck_types::make_async(sig.ret)
     }
     return sig.ret
 }
@@ -1411,7 +1414,14 @@ pub fn check_method_call(ck: mut Checker, node: Node, callee: Node): string {
             q = q + 1
         }
         ck_decls::check_bounds(ck, sig.module_id, sig.bounds, sig.type_params, values, node)
-        return ck_types::apply_subst(sig.ret_template, sig.type_params, values)
+        let out = ck_types::apply_subst(sig.ret_template, sig.type_params, values)
+        if sig.is_async {
+            return ck_types::make_async(out)
+        }
+        return out
+    }
+    if sig.is_async {
+        return ck_types::make_async(sig.ret)
     }
     return sig.ret
 }

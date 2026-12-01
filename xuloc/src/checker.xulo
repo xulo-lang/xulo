@@ -58,9 +58,11 @@
 // `A|B` and `is` narrowing are modeled (a tested type must be testable and fit
 // the subject, `E0222`), a heterogeneous literal is
 // `List<unknown>`, an external `use path::*` keeps bare names opaque,
-// `await` yields its operand's task type and is only allowed inside an
-// `async fn` body (`E0003`; an operand that is definitely a plain
-// value such as `await 1` is a non-promise, `E0003`), and a
+// `await` is only allowed inside an `async fn` body (`E0003`). An `async fn`
+// call yields `Async<T>` and `await` unwraps it; any other modeled value is a
+// non-promise (`E0003`: `await 1`, `await x` for a `number` binding,
+// `await sync()`), while an unmodeled (`unknown`) operand stays partial.
+// `spawn` names an opaque task, so `await job` stays partial.
 // `break`/`continue` only targets a loop in the same body (`E0003` outside
 // one; a method, macro body, or closure starts a fresh context),
 // `spawn`/`lock`/`shared` are
@@ -203,6 +205,9 @@ pub struct FuncSig {
     pub name: string,
     pub module_id: string,
     pub is_pub: bool,
+    /// Whether the declaration is `async fn`, so a call yields a task its
+    /// `await` may unwrap. False for extern and trait method declarations.
+    pub is_async: bool,
     pub min_params: number,
     pub params: List<string>,
     /// `unknown` when the declaration omits the return type: the checker does
@@ -224,6 +229,8 @@ pub struct MethodSig {
     pub owner: string,
     pub name: string,
     pub module_id: string,
+    /// Whether the method is `async fn`, so `await s.m()` unwraps its result.
+    pub is_async: bool,
     pub param_names: List<string>,
     pub min_params: number,
     pub params: List<string>,

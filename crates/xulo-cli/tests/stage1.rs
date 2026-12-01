@@ -498,6 +498,12 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ),
         ("xuloc/corpus/reject/nested_fn_shadow_local.xulo", false),
         ("xuloc/corpus/reject/const_assign.xulo", false),
+        ("xuloc/corpus/reject/await_sync_fn.xulo", false),
+        ("xuloc/corpus/reject/await_sync_method.xulo", false),
+        ("xuloc/corpus/reject/await_sync_nested_fn.xulo", false),
+        ("xuloc/corpus/reject/await_value_name.xulo", false),
+        ("xuloc/corpus/reject/await_sync_str.xulo", false),
+        ("xuloc/corpus/reject/await_async_payload_type.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);

@@ -1,0 +1,8 @@
+async fn run() {
+    let value = await str(1)
+    print(value)
+}
+
+fn main() {
+    print(1)
+}

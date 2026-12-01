@@ -26,6 +26,16 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker now types an `async fn` (and `async` method or nested
+  `fn`) call as `Async<T>`: `await` unwraps it and an `async` function value's
+  return carries the marker too, so `await job` after `let job = slow(1)`
+  keeps working. Every other modeled type is rejected as
+  `cannot await a non-promise value of type …` (`E0003`) — literals, a plain
+  binding, a synchronous function/method/nested-`fn` call, `str`, and a
+  member read — while an unmodeled (`unknown`) value stays partial. A `spawn`
+  expression is now an opaque task handle rather than its body's type.
+  `reject/{await_sync_fn,await_sync_method,await_sync_nested_fn,
+  await_value_name,await_sync_str,await_async_payload_type}.xulo` pin it.
 - Stage 1's checker now models a `fn` declared inside a body: the name is
   scoped like a local (a sibling scope may reuse it, a use before the
   declaration is `E0101`, a same-scope duplicate or a shadowed `let` is

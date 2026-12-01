@@ -1,0 +1,11 @@
+async fn run() {
+    fn inner(): number {
+        return 1
+    }
+    let value = await inner()
+    print(value)
+}
+
+fn main() {
+    print(1)
+}

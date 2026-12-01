@@ -277,6 +277,12 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/nested_fn_break_inside_loop.xulo",
         "xuloc/corpus/reject/nested_fn_shadow_local.xulo",
         "xuloc/corpus/reject/const_assign.xulo",
+        "xuloc/corpus/reject/await_sync_fn.xulo",
+        "xuloc/corpus/reject/await_sync_method.xulo",
+        "xuloc/corpus/reject/await_sync_nested_fn.xulo",
+        "xuloc/corpus/reject/await_value_name.xulo",
+        "xuloc/corpus/reject/await_sync_str.xulo",
+        "xuloc/corpus/reject/await_async_payload_type.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

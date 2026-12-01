@@ -1,0 +1,9 @@
+async fn run() {
+    let value = 1
+    let awaited = await value
+    print(awaited)
+}
+
+fn main() {
+    print(1)
+}

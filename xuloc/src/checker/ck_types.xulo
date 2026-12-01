@@ -669,6 +669,24 @@ pub fn is_result(ck: Checker, ty: string): bool {
     return is_generic(ck, ty, "Result")
 }
 
+/// `Async<T>`: the result of calling an `async fn`. Stage 1 has no
+/// `Task<T>` syntax, so this marker only exists for expressions inside a body.
+pub fn is_async_type(ck: Checker, ty: string): bool {
+    return is_generic(ck, ty, "Async")
+}
+
+pub fn async_inner(ck: Checker, ty: string): string {
+    let args = generic_args(ck, ty, "Async")
+    if args.len < 1 {
+        return "unknown"
+    }
+    return args[0]
+}
+
+pub fn make_async(inner: string): string {
+    return "Async<" + inner + ">"
+}
+
 pub fn result_ok(ck: Checker, ty: string): string {
     let args = generic_args(ck, ty, "Result")
     if args.len < 2 {
@@ -796,6 +814,10 @@ pub fn has_display(ck: Checker, ty: string): bool {
 /// tuple/union/object renders when its contained types do.
 pub fn printable(ck: Checker, ty: string): bool {
     if ty == "unknown" or ty == "unit" {
+        return true
+    }
+    if is_async_type(ck, ty) {
+        // A task handle has a runtime form; stage 0 prints it as-is.
         return true
     }
     if is_optional(ck, ty) {
@@ -1044,6 +1066,14 @@ pub fn assignable(ck: Checker, expected: string, actual: string): bool {
         // `unit` is a bottom-like "no value": it can stand in any value
         // position, as in stage 0 (`let n: number = print(1)` is accepted).
         return true
+    }
+    if is_async_type(ck, actual) {
+        // `await` unwraps a task; stage 0 likewise lets its payload stand in
+        // the expected position (`let n: number = fetch()`).
+        return assignable(ck, expected, async_inner(ck, actual))
+    }
+    if is_async_type(ck, expected) {
+        return assignable(ck, async_inner(ck, expected), actual)
     }
     if is_number(ck, expected) and is_number(ck, actual) {
         return true

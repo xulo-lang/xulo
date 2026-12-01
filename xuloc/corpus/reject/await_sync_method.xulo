@@ -1,0 +1,18 @@
+struct Counter {
+    value: number
+}
+
+impl Counter {
+    fn get(self): number {
+        return self.value
+    }
+}
+
+async fn run(counter: Counter) {
+    let value = await counter.get()
+    print(value)
+}
+
+fn main() {
+    print(1)
+}

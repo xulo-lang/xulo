@@ -213,6 +213,7 @@ pub fn check_local_fn(ck: mut Checker, item: Node) {
     sig.name = item.value
     sig.module_id = ck.current_module
     sig.is_pub = ck_util::has_child_kind(item, "Pub")
+    sig.is_async = ck_util::has_child_kind(item, "Async")
     sig.bounds = ck_decls::generic_bounds(item)
     ck.local_fn_sigs.push(sig)
     let sig_index = ck.local_fn_sigs.len - 1
@@ -227,6 +228,10 @@ pub fn check_local_fn(ck: mut Checker, item: Node) {
     let resolved = ck.local_fn_sigs[sig_index]
     if resolved.type_params.len > 0 {
         ck_diag::bind_fn(ck, item.value, resolved.type_params[0])
+    } else if resolved.is_async {
+        ck_diag::bind_fn(ck, item.value,
+            ck_types::make_fn_type(ck, resolved.params,
+                ck_types::make_async(resolved.ret)))
     } else {
         ck_diag::bind_fn(ck, item.value, ck_types::make_fn_type(ck, resolved.params, resolved.ret))
     }

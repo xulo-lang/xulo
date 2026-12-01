@@ -1,0 +1,12 @@
+fn fetch(): number {
+    return 1
+}
+
+async fn run() {
+    let value = await fetch()
+    print(value)
+}
+
+fn main() {
+    print(1)
+}
