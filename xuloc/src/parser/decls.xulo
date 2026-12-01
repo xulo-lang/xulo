@@ -570,9 +570,12 @@ pub fn dc_trait_decl(p: mut Parser): Node {
 }
 
 pub fn dc_trait_method(p: mut Parser): Node {
-    let start = tokens::tk_current(p)
+    let mut start = tokens::tk_current(p)
+    let mut is_async = false
     if tokens::tk_at(p, "async") {
-        tokens::tk_advance(p)
+        let marker = tokens::tk_advance(p)
+        is_async = true
+        start = marker
     }
     let mut n = nodes::nd_mk(p, "TraitMethod", "", start)
     if !tokens::tk_expect(p, "fn") {
@@ -596,6 +599,9 @@ pub fn dc_trait_method(p: mut Parser): Node {
         tokens::tk_advance(p)
     }
     n.end = tokens::tk_prev(p).end
+    if is_async {
+        add(n, node("Async", "", start.start, start.end, start.line, start.column))
+    }
     return n
 }
 

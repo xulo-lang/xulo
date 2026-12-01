@@ -1,0 +1,17 @@
+trait Job {
+    fn run(self): number
+}
+
+struct Worker {
+    id: number
+}
+
+impl Job for Worker {
+    async fn run(self): number {
+        return 1
+    }
+}
+
+fn main() {
+    print(1)
+}

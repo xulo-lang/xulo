@@ -1,0 +1,13 @@
+struct Point {
+    x: number
+}
+
+impl Display for Point {
+    fn other(self, format: Format): string {
+        return "point"
+    }
+}
+
+fn main() {
+    print(1)
+}

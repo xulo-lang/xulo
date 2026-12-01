@@ -26,6 +26,17 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker now checks trait-impl conformance: every declared method
+  must be implemented (`E0802`), only declared methods may appear (`E0804`),
+  and the receiver, async-ness, arity, parameter types, and return type must
+  match the trait (`E0803`). The prelude `Display`/`Debug` contracts are
+  included (`display`/`debug(self, format: Format): string`), and `Format` is
+  now a built-in type with `precision: number?` and `alternate: bool`. The
+  trait-method parser keeps its `async` marker so async-ness is comparable.
+  `check/display_impl.xulo` and
+  `reject/{display_missing,display_arity,display_return,display_no_self,
+  display_async,display_extra,display_param_wrong,trait_self_mismatch,
+  trait_async_mismatch}.xulo` pin it.
 - Stage 1's checker validates `impl` headers after `use` resolution: the
   trait position must name a declared trait (`Display`/`Debug` are prelude;
   a non-trait is ``X` is not a trait``), the receiver must be a declared

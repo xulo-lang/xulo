@@ -176,6 +176,7 @@ fn checker_accepts_the_check_only_corpus() {
         "xuloc/corpus/check/task_types.xulo",
         "xuloc/corpus/check/method_values.xulo",
         "xuloc/corpus/check/impl_headers.xulo",
+        "xuloc/corpus/check/display_impl.xulo",
     ]
     for path in files {
         match std::fs::read(path) {
@@ -304,6 +305,15 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/impl_owner_is_trait.xulo",
         "xuloc/corpus/reject/impl_trait_for_trait.xulo",
         "xuloc/corpus/reject/impl_not_a_trait.xulo",
+        "xuloc/corpus/reject/display_missing.xulo",
+        "xuloc/corpus/reject/display_arity.xulo",
+        "xuloc/corpus/reject/display_return.xulo",
+        "xuloc/corpus/reject/display_no_self.xulo",
+        "xuloc/corpus/reject/display_async.xulo",
+        "xuloc/corpus/reject/display_extra.xulo",
+        "xuloc/corpus/reject/display_param_wrong.xulo",
+        "xuloc/corpus/reject/trait_self_mismatch.xulo",
+        "xuloc/corpus/reject/trait_async_mismatch.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

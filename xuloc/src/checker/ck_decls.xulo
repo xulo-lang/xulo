@@ -1355,6 +1355,26 @@ pub fn add_builtin_types(ck: mut Checker) {
             ),
         )
     }
+    if find_struct_in(ck, "", "Format") < 0 {
+        // The built-in formatting context of `Display`/`Debug` impls:
+        // `precision: number?` (`%.1s`) and `alternate: bool` (`%#s`).
+        ck.structs.push(
+            StructSig(
+                name: "Format",
+                module_id: "",
+                is_pub: true,
+                is_builtin: true,
+                derives_debug: false,
+                generic_params: [],
+                decl: node("Struct", "Format", 0, 0, 0, 0),
+                field_nodes: [],
+                fields: [
+                    FieldSig(name: "precision", ty: "number?", written_width: ""),
+                    FieldSig(name: "alternate", ty: "bool", written_width: ""),
+                ],
+            ),
+        )
+    }
 }
 
 /// Fail the first attribute whose name is in `names` on a declaration that
@@ -2247,7 +2267,7 @@ pub fn add_trait(ck: mut Checker, item: Node, module_id: string) {
                     name: qualified,
                     module_id: module_id,
                     is_pub: is_pub,
-                    is_async: false,
+                    is_async: ck_util::has_child_kind(child, "Async"),
                     min_params: 0,
                     params: [],
                     ret: "unknown",
@@ -2555,13 +2575,30 @@ pub fn resolve_method_signatures(ck: mut Checker) {
             // the trait's declaration (receiver excluded).
             let qualified = trait_name + "::" + item.value
             let tindex = find_function_in(ck, method_module, qualified)
-            if tindex < 0 {
-                // An imported or otherwise opaque trait: not judgeable.
-                ck.complete = false
-            } else {
+            if tindex >= 0 {
                 let tsig = ck.functions[tindex]
+                if decl_has_receiver(item) != decl_has_receiver(tsig.decl) {
+                    if decl_has_receiver(tsig.decl) {
+                        ck_diag::fail(ck, item, "E0803",
+                            "`impl " + trait_name + " for " + owner_name
+                                + "` method `" + item.value
+                                + "` must declare `self` as its first parameter, as the trait does")
+                    } else {
+                        ck_diag::fail(ck, item, "E0803",
+                            "`impl " + trait_name + " for " + owner_name
+                                + "` method `" + item.value
+                                + "` declares `self`, but the trait method has no receiver")
+                    }
+                }
+                if ck.error == "" and ck.methods[i].is_async != tsig.is_async {
+                    let want = if tsig.is_async { "async" } else { "synchronous" }
+                    ck_diag::fail(ck, item, "E0803",
+                        "`impl " + trait_name + " for " + owner_name
+                            + "` method `" + item.value + "` must be " + want
+                            + " to match the trait")
+                }
                 let expected_count = tsig.params.len - 1
-                if expected_count < 0 or params.len != expected_count {
+                if ck.error == "" and (expected_count < 0 or params.len != expected_count) {
                     ck_diag::fail(ck,
                         item,
                         "E0803",
@@ -2569,7 +2606,7 @@ pub fn resolve_method_signatures(ck: mut Checker) {
                             + "` method `" + item.value + "` has the wrong arity (trait declares "
                             + str(expected_count) + ")",
                     )
-                } else {
+                } else if ck.error == "" {
                     let mut p = 0
                     while p < params.len and ck.error == "" {
                         if !mutually_assignable(ck, tsig.params[p + 1], params[p]) {
@@ -2594,6 +2631,53 @@ pub fn resolve_method_signatures(ck: mut Checker) {
                         )
                     }
                 }
+            } else if trait_name == "Display" or trait_name == "Debug" {
+                // The prelude formatting traits declare `display`/`debug(self,
+                // format: Format): string`.
+                let expected_method = if trait_name == "Display" { "display" } else { "debug" }
+                if item.value == expected_method {
+                    if !decl_has_receiver(item) {
+                        ck_diag::fail(ck, item, "E0803",
+                            "`impl " + trait_name + " for " + owner_name
+                                + "` method `" + item.value
+                                + "` must declare `self` as its first parameter, as the trait does")
+                    }
+                    if ck.error == "" and ck.methods[i].is_async {
+                        ck_diag::fail(ck, item, "E0803",
+                            "`impl " + trait_name + " for " + owner_name
+                                + "` method `" + item.value
+                                + "` must be synchronous to match the trait")
+                    }
+                    if ck.error == "" and params.len != 1 {
+                        ck_diag::fail(ck,
+                            item,
+                            "E0803",
+                            "`impl " + trait_name + " for " + owner_name
+                                + "` method `" + item.value
+                                + "` has the wrong arity (trait declares 1)",
+                        )
+                    } else if ck.error == "" and !mutually_assignable(ck, "Format", params[0]) {
+                        ck_diag::fail(ck,
+                            item,
+                            "E0803",
+                            "`impl " + trait_name + " for " + owner_name
+                                + "` method `" + item.value + "` parameter `" + names[0]
+                                + "` must be `Format`, found `" + params[0] + "`",
+                        )
+                    }
+                    if ck.error == "" and !mutually_assignable(ck, "string", ret) {
+                        ck_diag::fail(ck,
+                            item,
+                            "E0803",
+                            "`impl " + trait_name + " for " + owner_name
+                                + "` method `" + item.value + "` must return `string`, found `"
+                                + ret + "`",
+                        )
+                    }
+                }
+            } else {
+                // An imported or otherwise opaque trait: not judgeable.
+                ck.complete = false
             }
         }
         i = i + 1
@@ -2604,6 +2688,35 @@ pub fn resolve_method_signatures(ck: mut Checker) {
 fn mutually_assignable(ck: Checker, expected: string, actual: string): bool {
     return ck_types::assignable(ck, expected, actual)
         and ck_types::assignable(ck, actual, expected)
+}
+
+/// Whether a function/method declaration writes a `self` receiver.
+fn decl_has_receiver(decl: Node): bool {
+    for child in decl.children {
+        if child.kind == "Param"
+            and (child.value == "self" or child.value == "mut self")
+        {
+            return true
+        }
+    }
+    return false
+}
+
+/// Whether the `impl Trait for Type` already registered `method` (rather than
+/// an inherent method of the same name).
+fn impl_declares_trait_method(ck: Checker, module_id: string, trait_name: string,
+                              owner: string, method: string): bool {
+    let mut i = 0
+    while i < ck.methods.len {
+        let sig = ck.methods[i]
+        if sig.module_id == module_id and sig.trait_name == trait_name
+            and sig.owner == owner and sig.name == method
+        {
+            return true
+        }
+        i = i + 1
+    }
+    return false
 }
 
 fn local_trait(ck: Checker, module_id: string, trait_name: string): bool {
@@ -2794,8 +2907,41 @@ pub fn resolve_trait_impls(ck: mut Checker) {
                 f = f + 1
             }
             if !found_trait {
-                // The trait is declared elsewhere; its method set is unknown.
-                ck.complete = false
+                if trait_name == "Display" or trait_name == "Debug" {
+                    let method = if trait_name == "Display" { "display" } else { "debug" }
+                    if !impl_declares_trait_method(ck, ck.trait_impls[i].module_id,
+                        trait_name, owner, method)
+                    {
+                        ck_diag::fail(ck,
+                            decl,
+                            "E0802",
+                            "`impl " + trait_name + " for " + type_name
+                                + "` does not implement all of `" + trait_name
+                                + "`'s methods: missing " + method,
+                        )
+                    }
+                    let mut m = 0
+                    while m < ck.methods.len and ck.error == "" {
+                        let msig = ck.methods[m]
+                        if msig.module_id == ck.trait_impls[i].module_id
+                            and msig.trait_name == trait_name
+                            and msig.owner == owner
+                            and msig.name != method
+                        {
+                            ck_diag::fail(ck,
+                                msig.decl,
+                                "E0804",
+                                "`impl " + trait_name + " for " + type_name
+                                    + "` defines `" + msig.name + "`, which `"
+                                    + trait_name + "` does not declare",
+                            )
+                        }
+                        m = m + 1
+                    }
+                } else {
+                    // The trait is declared elsewhere; its method set is unknown.
+                    ck.complete = false
+                }
             } else {
                 // Every method the impl defines must be one the trait
                 // declares (E0804). Extra methods cannot be dispatched

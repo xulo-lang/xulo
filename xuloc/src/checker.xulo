@@ -48,7 +48,11 @@
 // inherent `impl Type` exposes methods with `self`, default parameters relax a
 // call's minimum arity, and an `impl` header names a declared trait (prelude
 // `Display`/`Debug` aside) and a struct/enum/alias receiver — an unknown
-// trait/type or a trait receiver is `E0003`, resolved through `use`.
+// trait/type or a trait receiver is `E0003`, resolved through `use`. A trait
+// impl must provide every declared method and match its receiver, async-ness,
+// arity, parameters, and return type (`E0802`/`E0803`/`E0804`);
+// `Display`/`Debug` declare `display`/`debug(self, format: Format): string`,
+// and `Format` is a built-in type (`precision: number?`, `alternate: bool`).
 // `Result`/`Error` are prelude types with the payload
 // types of `Result<T, E>` carried through `?`, constructors, and `match`,
 // `Map<K, V>`, `Set<T>`, and `Array<T, N>` carry their element types through

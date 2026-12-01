@@ -68,7 +68,7 @@ corpus is not compiled by the package, so they stay outside `src/`.
 | `xuloc/runtime/runtime_*.inc` | One module each: tagged values/containers, operators, rendering, method dispatch, `std::regex`, `std::fs`/`std::os`/`std::process`, `std::io`'s readers and terminal probes (its writes live with the renderer), `std::net`'s TCP sockets, `std::json`, `std::path`, `std::math`, `std::fmt`, `std::time`, `std::process::exec` |
 | `xuloc/corpus/accept/` | Files stage 1 and stage 0 must both accept; `.expected` files hold their compiled output |
 | `xuloc/corpus/reject/` | Files both must reject, with a coded semantic diagnostic |
-| `xuloc/corpus/check/` | Programs the checker accepts but the bootstrap backend cannot lower yet (nested `fn` declarations, `Task<T>` annotations, method values, `use`-resolved `impl` headers) |
+| `xuloc/corpus/check/` | Programs the checker accepts but the bootstrap backend cannot lower yet (nested `fn` declarations, `Task<T>` annotations, method values, `use`-resolved `impl` headers, `Display` impls) |
 | `xuloc/src/main.xulo` | CLI: `tokens`, `parse`, `check`, and `build` modes, diagnostics, exit status |
 | `xuloc/src/tests.xulo` | Stage 1's own `#[test]` functions, including self-parse and corpus checks |
 
@@ -266,7 +266,11 @@ type through literals, annotations, positional reads/writes, and destructuring
 are callable with arity/type checks, default parameters relax the minimum
 arity, an `impl` header names a declared trait (prelude `Display`/`Debug`
 aside) and a struct/enum/alias receiver — an unknown trait/type or a trait
-receiver is `E0003`, resolved through `use` — optional struct fields may be omitted, `Result`/`Error` are prelude
+receiver is `E0003`, resolved through `use` — a trait impl must provide every
+declared method and match its receiver, async-ness, arity, parameter types, and
+return (`E0802`/`E0803`/`E0804`), `Display`/`Debug` are the prelude formatting
+traits (`display`/`debug(self, format: Format): string`) and `Format` is a
+built-in type (`precision: number?`, `alternate: bool`), optional struct fields may be omitted, `Result`/`Error` are prelude
 types whose `Result<T, E>` payloads flow through `?`, `Result::Ok`/`Err`
 constructors, and `match` bindings, `Map<K, V>`, `Set<T>`, and `Array<T, N>` carry their element/key types
 through literals, constructors, members, indexing, iteration, and spread (a

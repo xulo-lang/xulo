@@ -1,0 +1,18 @@
+struct Money {
+    cents: number
+}
+
+impl Display for Money {
+    fn display(self, format: Format): string {
+        let precision = format.precision ?? 2
+        let alternate = format.alternate
+        if alternate {
+            return "#" + str(self.cents) + ":" + str(precision)
+        }
+        return str(self.cents) + ":" + str(precision)
+    }
+}
+
+fn main() {
+    print(Money(cents: 3))
+}
