@@ -26,6 +26,13 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker now treats a member read that names an existing method as
+  an opaque value (stage 0 accepts `print(s.m)` and a call through the result
+  is `E0204`); a missing struct/enum method call or struct field read is
+  `E0102 no member …` like stage 0, and an unknown string member is `E0003`.
+  `check/method_values.xulo` and
+  `reject/{method_value_call,struct_call_missing,struct_read_missing,
+  string_member_missing}.xulo` pin it.
 - Stage 1's checker now models the prelude `Task<T>` type annotation: it must
   write exactly one generic argument (`E0230`), `await` yields `T`, a task is
   assignable to another task regardless of payload (stage 0 does not check

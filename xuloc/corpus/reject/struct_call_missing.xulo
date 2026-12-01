@@ -1,0 +1,8 @@
+struct Counter {
+    value: number
+}
+
+fn main() {
+    let counter = Counter(value: 1)
+    print(counter.missing())
+}

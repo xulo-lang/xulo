@@ -1361,6 +1361,23 @@ pub fn check_method_call(ck: mut Checker, node: Node, callee: Node): string {
     }
     let index = ck_decls::find_method(ck, recv, callee.value)
     if index < 0 {
+        if ck.has_macros {
+            // A macro may generate the method.
+            ck.complete = false
+            return "unknown"
+        }
+        if ck_decls::find_struct_by_type(ck, recv) >= 0
+            or ck_decls::find_enum_by_type(ck, ck_types::type_head(recv)) >= 0
+        {
+            // A struct/enum receiver with no such method: stage 0 reports the
+            // missing member (an optional receiver stays partial).
+            ck_diag::fail(ck,
+                callee,
+                "E0102",
+                "no member `" + callee.value + "` on `" + recv + "`",
+            )
+            return "unknown"
+        }
         // Built-in collection/string members are outside this pass.
         ck.complete = false
         return "unknown"
@@ -1981,11 +1998,28 @@ pub fn member_type(ck: mut Checker, node: Node, recv: string): string {
             ck.complete = false
             return "unknown"
         }
-        ck_diag::fail(ck, 
+        if ck_decls::find_method(ck, recv, node.value) >= 0 {
+            // Reading a method without calling it is outside the model: stage
+            // 0 accepts the read as an opaque value, and a call through the
+            // result is `E0204` (not a missing field).
+            ck.complete = false
+            return "unknown"
+        }
+        ck_diag::fail(ck,
             node,
-            "E0206",
-            "`" + ck.structs[struct_index].name + "` has no field `"
-                + node.value + "`",
+            "E0102",
+            "no member `" + node.value + "` on `"
+                + ck.structs[struct_index].name + "`",
+        )
+        return "unknown"
+    }
+    if recv == "string" {
+        // A string has runtime methods but they are outside this pass; stage 0
+        // reports any member read on a string as unmodeled (E0003).
+        ck_diag::fail(ck,
+            node,
+            "E0003",
+            "cannot access member `" + node.value + "` of a `string`",
         )
         return "unknown"
     }

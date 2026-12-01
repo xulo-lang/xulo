@@ -1,0 +1,15 @@
+struct Counter {
+    value: number
+}
+
+impl Counter {
+    fn get(self): number {
+        return self.value
+    }
+}
+
+fn main() {
+    let counter = Counter(value: 1)
+    let getter = counter.get
+    print(getter())
+}

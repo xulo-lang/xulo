@@ -68,7 +68,7 @@ corpus is not compiled by the package, so they stay outside `src/`.
 | `xuloc/runtime/runtime_*.inc` | One module each: tagged values/containers, operators, rendering, method dispatch, `std::regex`, `std::fs`/`std::os`/`std::process`, `std::io`'s readers and terminal probes (its writes live with the renderer), `std::net`'s TCP sockets, `std::json`, `std::path`, `std::math`, `std::fmt`, `std::time`, `std::process::exec` |
 | `xuloc/corpus/accept/` | Files stage 1 and stage 0 must both accept; `.expected` files hold their compiled output |
 | `xuloc/corpus/reject/` | Files both must reject, with a coded semantic diagnostic |
-| `xuloc/corpus/check/` | Programs the checker accepts but the bootstrap backend cannot lower yet (nested `fn` declarations, `Task<T>` annotations) |
+| `xuloc/corpus/check/` | Programs the checker accepts but the bootstrap backend cannot lower yet (nested `fn` declarations, `Task<T>` annotations, method values) |
 | `xuloc/src/main.xulo` | CLI: `tokens`, `parse`, `check`, and `build` modes, diagnostics, exit status |
 | `xuloc/src/tests.xulo` | Stage 1's own `#[test]` functions, including self-parse and corpus checks |
 
@@ -245,7 +245,10 @@ destructuring repeat or outer collision, or a module-level repeat), while an
 inner block/`if`/`for`/closure/match arm may shadow. `use type` from such a module marks the name as a foreign type, and operations
 on the resulting `unknown` type stay unchecked. Simple structs are modeled:
 field types, constructors with named or positional fields, and member reads; a
-struct whose fields store it back without an indirection is `E0113`.
+struct whose fields store it back without an indirection is `E0113`. An
+unknown struct/enum member is `E0102` and an unknown string member is `E0003`,
+while a read that names a method stays an opaque value (stage 0 accepts it, and
+a call through it is `E0204`).
 Enums are modeled with payload constructors and `match` arms
 (variant, literal, type, binder, wildcard, and guard patterns); a match's first
 arm fixes its type, a later `unit` arm is ignored, two value arms must unify

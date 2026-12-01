@@ -30,7 +30,9 @@
 // `E0606`/`E0101`/`E0003`); a file-backed module is opaque
 // because the checker has no loader. Simple
 // structs are modeled too: field types, constructors, and member reads (a
-// struct whose fields store it back inline is `E0113`).
+// struct whose fields store it back inline is `E0113`; an unknown member is
+// `E0102`, while a read that names a method stays an opaque value — stage 0
+// accepts it and a call through it is `E0204`; a string member is `E0003`).
 // Enums are modeled with payload constructors and `match` arms (variant,
 // literal, type, binder, wildcard, and guard patterns); a match's first arm
 // fixes its type, a later `unit` arm is ignored, two value arms must unify

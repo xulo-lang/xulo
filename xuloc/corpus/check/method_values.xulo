@@ -1,0 +1,26 @@
+// Gate 3 (check-only): reading a method without calling it. Stage 0 accepts
+// the read as an opaque value (and rejects a call through it as E0204); the
+// bootstrap backend does not lower method values.
+struct Counter {
+    value: number
+}
+
+impl Counter {
+    fn get(self): number {
+        return self.value
+    }
+
+    fn bump(mut self) {
+        self.value = self.value + 1
+    }
+}
+
+fn main() {
+    let mut counter = Counter(value: 1)
+    print(counter.get)
+    print(counter.bump)
+    let pending: Counter? = counter
+    print(pending?.get)
+    let getter = counter.get
+    print(getter)
+}

@@ -508,6 +508,10 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/task_two_arguments.xulo", false),
         ("xuloc/corpus/reject/task_optional_await.xulo", false),
         ("xuloc/corpus/reject/task_payload_binding.xulo", false),
+        ("xuloc/corpus/reject/method_value_call.xulo", false),
+        ("xuloc/corpus/reject/struct_call_missing.xulo", false),
+        ("xuloc/corpus/reject/struct_read_missing.xulo", false),
+        ("xuloc/corpus/reject/string_member_missing.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);
@@ -581,6 +585,7 @@ fn stage1_check_accepts_check_only_corpus() {
     for relative in [
         "xuloc/corpus/check/nested_functions.xulo",
         "xuloc/corpus/check/task_types.xulo",
+        "xuloc/corpus/check/method_values.xulo",
     ] {
         let out = run_stage1("check", &root.join(relative));
         assert_success(&out, &format!("stage 1 check of {relative}"));
