@@ -333,6 +333,15 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/list_number_from_i8.xulo",
         "xuloc/corpus/reject/list_number_from_f32.xulo",
         "xuloc/corpus/reject/tail_number_from_i8.xulo",
+        "xuloc/corpus/reject/struct_associated_call.xulo",
+        "xuloc/corpus/reject/enum_missing_member.xulo",
+        "xuloc/corpus/reject/module_missing_export.xulo",
+        "xuloc/corpus/reject/module_missing_constant.xulo",
+        "xuloc/corpus/reject/map_static_missing.xulo",
+        "xuloc/corpus/reject/trait_dispatch_wrong_receiver.xulo",
+        "xuloc/corpus/reject/trait_dispatch_optional.xulo",
+        "xuloc/corpus/reject/trait_dispatch_arity.xulo",
+        "xuloc/corpus/reject/trait_dispatch_argument.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

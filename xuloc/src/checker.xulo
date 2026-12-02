@@ -28,7 +28,10 @@
 // `m::member` path from outside `m`; a relative `self::`/`super::` expression
 // path is `E0003`; a `use type m::x` binding is type-only, so a value use is
 // `E0606`/`E0101`/`E0003`); a file-backed module is opaque
-// because the checker has no loader. Simple
+// because the checker has no loader. A value path to a missing/private module
+// member is `E0601`/`E0602`, a missing enum member or a struct/`Error`/`Format`
+// head is `E0003`, and an unmodeled `Map`/`Set`/`Array`/`List` static path is
+// `E0003 unknown enum`. Simple
 // structs are modeled too: field types, constructors, and member reads (a
 // struct whose fields store it back inline is `E0113`; an unknown member is
 // `E0102`, while a read that names a method stays an opaque value — stage 0
@@ -95,7 +98,9 @@
 // `E0404`; `move` transfers a whole owned binding only as a `let`
 // initializer, an argument, or a `return` (parameters/receivers are borrows,
 // and a field/computed value or a later use is `E0403`), a trait's methods register as `Trait::method` signatures so
-// their calls get the declared return type, an `impl Trait for Type` also
+// their calls get the declared return type, and a dispatch call requires a
+// non-null receiver of a named type with `impl Trait for Type` (`E0003`, with
+// stage 0's arity/argument wording), an `impl Trait for Type` also
 // keeps its methods on `Type` with `self` typed and must match the trait's
 // signatures and full method set (no missing or extra methods, no duplicate
 // `(trait, type, method)` and no generic trait), inline

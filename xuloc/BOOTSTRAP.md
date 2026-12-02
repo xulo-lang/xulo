@@ -229,9 +229,12 @@ child's parent (including the package root), and module bodies are checked. A
 module's bound names are unique (`E0104`: duplicate imports, an import against
 a declaration or child module, or a glob member against an existing name), and
 a `use m::x` from an inline module must name an export (`E0601`) that is
-`pub` (`E0602`), a qualified `m::f`/`m::K`/`m::S` from outside `m` must be
-`pub` (`E0602`; access from `m` itself and opaque/external modules are
-unchecked), and a relative `self::…`/`super::…` path in expression position is
+`pub` (`E0602`), a qualified `m::f`/`m::K`/`m::S` from outside `m` must exist
+(`E0601`) and be `pub` (`E0602`; access from `m` itself and opaque/external
+modules are unchecked), a value path whose head is a known struct/`Error`/
+`Format` is `E0003` (`is not an enum`), a missing enum member is `E0003`, and
+an unmodeled `Map`/`Set`/`Array`/`List` static path is `E0003 unknown enum`.
+A relative `self::…`/`super::…` path in expression position is
 `E0003` (`use self::…`/`use super::…` is the supported form). A `use type m::x`
 binding exists for type positions only: a value use of a function or constant is
 `E0606`, of a struct or alias `E0101`, and of an enum type `E0003` (annotations,
@@ -315,7 +318,9 @@ parameter's argument must be a mutable place (`E0404`), and `move` transfers a
 whole owned binding only as a `let` initializer, an argument, or a `return`
 (not a parameter/receiver and never a field or computed value), after which a
 use is `E0403`, trait methods register as `Trait::method` signatures with their declared
-return types, `impl Trait for Type` also registers its methods on `Type` (so
+return types, and `Trait::method(recv, …)` requires a non-null receiver of a
+named type with `impl Trait for Type` (stage 0's `E0003` wording for a missing
+receiver, arity, or argument), `impl Trait for Type` also registers its methods on `Type` (so
 `self` is typed and `recv.method()` works), must provide every trait method
 with a matching signature, and may not define a method the trait does not
 declare (a trait may not declare generic parameters and the same

@@ -153,11 +153,12 @@ closures, nested functions (check-only; the backend does not lower them yet),
 the prelude `Task<T>` type (check-only), method values (check-only), `impl`
 header validation and trait-impl conformance (including `Display`/`Debug`),
 fixed `f32`/`f64` widths, width convergence into `number`
-parameters/fields/payloads/lists, `??` fallback typing, unions, concurrency,
-extern, generics, and imports). Stage 1 and
+parameters/fields/payloads/lists, `??` fallback typing, trait dispatch and
+qualified-path diagnostics, unions, concurrency, extern, generics,
+and imports). Stage 1 and
 stage 0
 agree on accept/reject for all twenty-two accepted files and all two hundred
-thirty rejected files, and D4 aligns their
+thirty-nine rejected files, and D4 aligns their
 diagnostic codes as well; rejected diagnostics carry `file:line:column`, an `E…`
 code, and exit 1. Evidence:
 `crates/xulo-cli/tests/stage1.rs::stage1_check_agrees_with_stage0_on_the_corpus`

@@ -1,0 +1,13 @@
+struct S {
+    w: number
+}
+
+impl S {
+    fn make(w: number): S {
+        return S(w: w)
+    }
+}
+
+fn main() {
+    print(S::make(1).w)
+}

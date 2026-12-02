@@ -1,0 +1,18 @@
+trait Scale {
+    fn scale(self, by: number): number
+}
+
+struct Square {
+    side: number
+}
+
+impl Scale for Square {
+    fn scale(self, by: number): number {
+        return self.side * by
+    }
+}
+
+fn main() {
+    let square = Square(side: 2)
+    print(Scale::scale(square, "x"))
+}

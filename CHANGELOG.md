@@ -26,6 +26,20 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker now models trait dispatch calls (`Trait::method(recv, …)`):
+  the receiver must be non-optional and of a named type with
+  `impl Trait for Type` (`E0003`, including stage 0's `does not implement` vs
+  `cannot dispatch on type` wording), arity uses stage 0's
+  `requires a receiver argument` / `expects N argument(s)` messages, and
+  argument mismatches are `E0003 argument to …` rather than `E0202`. Qualified
+  value paths are diagnosed too: a missing/private module member is
+  `E0601`/`E0602`, a missing enum member or a known struct/`Error`/`Format`
+  head is `E0003`, and an unmodeled `Map`/`Set`/`Array`/`List` static path is
+  `E0003 unknown enum`.
+  `reject/{trait_dispatch_wrong_receiver,trait_dispatch_optional,
+  trait_dispatch_arity,trait_dispatch_argument,struct_associated_call,
+  enum_missing_member,module_missing_export,module_missing_constant,
+  map_static_missing}.xulo` pin it.
 - Stage 1's checker now follows stage 0's `??` typing: a non-optional left
   operand keeps its own type (`1 ?? 2` is a `number`, `true ?? false` a
   `bool`), an optional one drops its `?`, and the fallback is not unified

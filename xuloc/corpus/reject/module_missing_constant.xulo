@@ -1,0 +1,7 @@
+mod m {
+    pub const K: number = 1
+}
+
+fn main() {
+    print(m::Nope)
+}

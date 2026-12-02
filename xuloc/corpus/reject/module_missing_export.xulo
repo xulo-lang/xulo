@@ -1,0 +1,9 @@
+mod m {
+    pub fn f(): number {
+        return 1
+    }
+}
+
+fn main() {
+    print(m::g())
+}

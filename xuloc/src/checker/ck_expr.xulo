@@ -141,6 +141,12 @@ fn check_expr_with(ck: mut Checker, node: Node, allow_move: bool): string {
         if ck.error != "" {
             return "unknown"
         }
+        if reject_non_enum_path(ck, node, node.value) {
+            return "unknown"
+        }
+        if check_module_member(ck, node, node.value) {
+            return "unknown"
+        }
         let enum_index = ck_decls::resolve_variant_path(ck, node.value)
         if enum_index >= 0 {
             let parts = ck_util::split_path(node.value)
@@ -1115,6 +1121,14 @@ pub fn check_call(ck: mut Checker, node: Node): string {
     }
     let index = ck_decls::resolve_function(ck, ck.current_module, name, 0)
     if index == -2 {
+        if callee.kind == "Path" {
+            if reject_non_enum_path(ck, callee, name) {
+                return "unknown"
+            }
+            if check_module_member(ck, callee, name) {
+                return "unknown"
+            }
+        }
         // A file-backed module or an external/std path: its interface is
         // outside the checker's input, so this is not a confirmed error.
         ck.complete = false
@@ -1122,6 +1136,12 @@ pub fn check_call(ck: mut Checker, node: Node): string {
     }
     if index < 0 {
         if callee.kind == "Path" {
+            if reject_non_enum_path(ck, callee, name) {
+                return "unknown"
+            }
+            if check_module_member(ck, callee, name) {
+                return "unknown"
+            }
             ck.complete = false
             return "unknown"
         }
@@ -1139,7 +1159,87 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         return "unknown"
     }
     let sig = ck.functions[index]
+    if sig.decl.kind == "TraitMethod" {
+        return check_trait_dispatch(ck, node, name, sig, arg_types, arg_nodes)
+    }
     return check_sig_call(ck, node, name, sig, has_written, written, arg_types, arg_nodes)
+}
+
+/// A `Trait::method(receiver, …)` dispatch. Stage 0 requires a non-null
+/// receiver of a named type that implements the trait, reports argument
+/// mismatches as `E0003`, and rejects arity with its own wording.
+fn check_trait_dispatch(ck: mut Checker, node: Node, name: string, sig: FuncSig,
+                        arg_types: List<string>, arg_nodes: List<Node>): string {
+    let parts = ck_util::split_path(name)
+    let mut trait_name = name
+    if parts.len > 1 {
+        trait_name = parts[0]
+    }
+    if arg_types.len == 0 {
+        ck_diag::fail(ck,
+            node,
+            "E0003",
+            "trait method `" + name + "` requires a receiver argument",
+        )
+        return sig.ret
+    }
+    if arg_types.len != sig.params.len {
+        ck_diag::fail(ck,
+            node,
+            "E0003",
+            "trait method `" + name + "` expects " + str(sig.params.len)
+                + " argument(s), got " + str(arg_types.len),
+        )
+        return sig.ret
+    }
+    let recv = arg_types[0]
+    if recv != "unknown" {
+        if ck_types::is_optional(ck, recv) {
+            ck_diag::fail(ck,
+                node,
+                "E0003",
+                "cannot dispatch `" + name + "` on an optional receiver: it may be `null`"
+                    + " at run time, and dispatch has no null-safe form; pass a concrete,"
+                    + " non-nullable receiver",
+            )
+            return sig.ret
+        }
+        if !ck_decls::implements_trait(ck, ck.current_module, recv, trait_name) {
+            let named = ck_decls::find_struct_by_type(ck, recv) >= 0
+                or ck_decls::find_enum_by_type(ck, ck_types::type_head(recv)) >= 0
+            if named {
+                ck_diag::fail(ck,
+                    node,
+                    "E0003",
+                    "type `" + recv + "` does not implement trait `" + trait_name
+                        + "` (add `impl " + trait_name + " for " + recv + "`)",
+                )
+            } else {
+                ck_diag::fail(ck,
+                    node,
+                    "E0003",
+                    "cannot dispatch `" + name + "` on type `" + recv
+                        + "`: provide a named type with `impl " + trait_name
+                        + " for Type`",
+                )
+            }
+            return sig.ret
+        }
+    }
+    let mut i = 1
+    while i < arg_types.len and ck.error == "" {
+        if !ck_types::assignable(ck, sig.params[i], arg_types[i]) {
+            ck_diag::fail(ck,
+                node,
+                "E0003",
+                "argument to `" + name + "` must be `" + sig.params[i]
+                    + "`, found `" + arg_types[i] + "`",
+            )
+            return sig.ret
+        }
+        i = i + 1
+    }
+    return sig.ret
 }
 
 /// The shared tail of a call to a declared function: written type arguments,
@@ -1769,6 +1869,83 @@ pub fn check_struct_constructor(ck: mut Checker, node: Node, index: number,
     return ck_decls::struct_canonical(ck, index)
 }
 
+/// Diagnose a qualified path whose head resolves to a module in this file:
+/// a missing member is `E0601`, a private one `E0602`. An opaque file-backed
+/// module stays partial. Returns `true` when an error was reported.
+fn check_module_member(ck: mut Checker, node: Node, path: string): bool {
+    let parts = ck_util::split_path(path)
+    if parts.len < 2 {
+        return false
+    }
+    let head = parts[0]
+    let member = parts[parts.len - 1]
+    let mut segments: List<string> = []
+    let mut i = 1
+    while i < parts.len - 1 {
+        segments.push(parts[i])
+        i = i + 1
+    }
+    let module_id = ck_module::resolve_module(ck, ck.current_module, head, segments)
+    if module_id == "#" or ck_module::module_opaque(ck, module_id) {
+        return false
+    }
+    let status = ck_module::module_member_status(ck, module_id, member)
+    if status < 0 {
+        ck_diag::fail(ck,
+            node,
+            "E0601",
+            "module `" + ck_module::module_leaf(module_id) + "` does not export `"
+                + member + "`",
+        )
+        return true
+    }
+    if status == 0 {
+        ck_diag::fail(ck,
+            node,
+            "E0602",
+            "`" + member + "` is private to `" + ck_module::module_leaf(module_id) + "`",
+        )
+        return true
+    }
+    return false
+}
+
+/// Diagnose a `Head::member` value path whose head is known but not a module:
+/// a known enum with no such member (`E0003`), a known non-enum type (`E0003`),
+/// or a builtin container namespace (`E0003 unknown enum`). Returns `true`
+/// when an error was reported; unknown heads (external packages) stay partial.
+fn reject_non_enum_path(ck: mut Checker, node: Node, path: string): bool {
+    let parts = ck_util::split_path(path)
+    if parts.len != 2 {
+        return false
+    }
+    let head = parts[0]
+    let member = parts[1]
+    let enum_index = ck_decls::resolve_enum(ck, ck.current_module, head, 0)
+    if enum_index >= 0 {
+        if ck_decls::variant_index(ck, enum_index, member) < 0 {
+            ck_diag::fail(ck,
+                node,
+                "E0003",
+                "enum `" + head + "` has no member `" + member + "`",
+            )
+            return true
+        }
+        return false
+    }
+    if ck_decls::resolve_struct(ck, ck.current_module, head, 0) >= 0
+        or head == "Error" or head == "Format"
+    {
+        ck_diag::fail(ck, node, "E0003", "`" + head + "` is not an enum")
+        return true
+    }
+    if head == "Map" or head == "Set" or head == "Array" or head == "List" {
+        ck_diag::fail(ck, node, "E0003", "unknown enum `" + head + "`")
+        return true
+    }
+    return false
+}
+
 pub fn check_variant_constructor(ck: mut Checker, node: Node, enum_index: number,
                              path: string, labels: List<string>, types: List<string>,
                              nodes: List<Node>): string {
@@ -1778,8 +1955,8 @@ pub fn check_variant_constructor(ck: mut Checker, node: Node, enum_index: number
     if v < 0 {
         ck_diag::fail(ck, 
             node,
-            "E0102",
-            "`" + ck.enums[enum_index].name + "` has no variant `" + variant + "`",
+            "E0003",
+            "enum `" + ck.enums[enum_index].name + "` has no member `" + variant + "`",
         )
         return ck_decls::enum_canonical(ck, enum_index)
     }

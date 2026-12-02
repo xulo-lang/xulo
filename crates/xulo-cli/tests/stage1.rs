@@ -544,6 +544,18 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/list_number_from_i8.xulo", false),
         ("xuloc/corpus/reject/list_number_from_f32.xulo", false),
         ("xuloc/corpus/reject/tail_number_from_i8.xulo", false),
+        ("xuloc/corpus/reject/struct_associated_call.xulo", false),
+        ("xuloc/corpus/reject/enum_missing_member.xulo", false),
+        ("xuloc/corpus/reject/module_missing_export.xulo", false),
+        ("xuloc/corpus/reject/module_missing_constant.xulo", false),
+        ("xuloc/corpus/reject/map_static_missing.xulo", false),
+        (
+            "xuloc/corpus/reject/trait_dispatch_wrong_receiver.xulo",
+            false,
+        ),
+        ("xuloc/corpus/reject/trait_dispatch_optional.xulo", false),
+        ("xuloc/corpus/reject/trait_dispatch_arity.xulo", false),
+        ("xuloc/corpus/reject/trait_dispatch_argument.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);

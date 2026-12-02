@@ -1,0 +1,17 @@
+trait Area {
+    fn area(self): number
+}
+
+struct Square {
+    side: number
+}
+
+impl Area for Square {
+    fn area(self): number {
+        return self.side * self.side
+    }
+}
+
+fn main() {
+    print(Area::area())
+}
