@@ -26,6 +26,12 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker now follows stage 0's `??` typing: a non-optional left
+  operand keeps its own type (`1 ?? 2` is a `number`, `true ?? false` a
+  `bool`), an optional one drops its `?`, and the fallback is not unified
+  with the payload (so `n ?? null` stays `T` and `n ?? "x"` is still the
+  payload type). The old `??` needs an optional or null left operand` and
+  unification diagnostics are gone. `check/nullish_fallback.xulo` pins it.
 - Stage 1's checker closes the fixed-width convergence gaps: a fixed width
   (`i8`, `f32`, …) can no longer flow into a `number`-typed parameter
   (`E0202`), struct field (`E0202`), enum payload (`E0003`), or a

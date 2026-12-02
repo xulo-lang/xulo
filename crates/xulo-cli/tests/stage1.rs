@@ -621,6 +621,7 @@ fn stage1_check_accepts_check_only_corpus() {
         "xuloc/corpus/check/impl_headers.xulo",
         "xuloc/corpus/check/display_impl.xulo",
         "xuloc/corpus/check/float_widths.xulo",
+        "xuloc/corpus/check/nullish_fallback.xulo",
     ] {
         let out = run_stage1("check", &root.join(relative));
         assert_success(&out, &format!("stage 1 check of {relative}"));

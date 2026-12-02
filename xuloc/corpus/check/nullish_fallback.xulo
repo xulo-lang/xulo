@@ -1,0 +1,31 @@
+// Gate 3 (check-only): `??` fallback typing. An optional left operand yields
+// its payload (the fallback is not unified); a non-optional left operand is
+// accepted as its own type.
+struct Item {
+    value: number
+}
+
+impl Display for Item {
+    fn display(self, format: Format): string {
+        return str(self.value)
+    }
+}
+
+fn main() {
+    let loose = 1 ?? 2
+    let text = "a" ?? "b"
+    let flag = true ?? false
+    let optional: number? = null
+    let value = optional ?? 2
+    let fallback = optional ?? "x"
+    let as_number: number = optional ?? null
+    let item: Item? = null
+    let chosen = item ?? Item(value: 3)
+    print(loose)
+    print(text)
+    print(flag)
+    print(value)
+    print(fallback)
+    print(as_number)
+    print(chosen)
+}

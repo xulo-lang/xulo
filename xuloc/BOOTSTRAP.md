@@ -68,7 +68,7 @@ corpus is not compiled by the package, so they stay outside `src/`.
 | `xuloc/runtime/runtime_*.inc` | One module each: tagged values/containers, operators, rendering, method dispatch, `std::regex`, `std::fs`/`std::os`/`std::process`, `std::io`'s readers and terminal probes (its writes live with the renderer), `std::net`'s TCP sockets, `std::json`, `std::path`, `std::math`, `std::fmt`, `std::time`, `std::process::exec` |
 | `xuloc/corpus/accept/` | Files stage 1 and stage 0 must both accept; `.expected` files hold their compiled output |
 | `xuloc/corpus/reject/` | Files both must reject, with a coded semantic diagnostic |
-| `xuloc/corpus/check/` | Programs the checker accepts but the bootstrap backend cannot lower yet (nested `fn` declarations, `Task<T>` annotations, method values, `use`-resolved `impl` headers, `Display` impls, fixed float widths) |
+| `xuloc/corpus/check/` | Programs the checker accepts but the bootstrap backend cannot lower yet (nested `fn` declarations, `Task<T>` annotations, method values, `use`-resolved `impl` headers, `Display` impls, fixed float widths, nullish fallback typing) |
 | `xuloc/src/main.xulo` | CLI: `tokens`, `parse`, `check`, and `build` modes, diagnostics, exit status |
 | `xuloc/src/tests.xulo` | Stage 1's own `#[test]` functions, including self-parse and corpus checks |
 
@@ -382,7 +382,9 @@ another `const`, or a computation over constants; a call, member/index read,
 applies the written-width rule (`const X: i8 = 127 + 1` is `E0201`, and a
 fixed-width value does not satisfy `number`), while its integer arithmetic is
 folded for division/remainder by zero and a shift outside `0..=63` (`E0210`), and
-ranges, optional chaining, null narrowing, `try`, block
+ranges, optional chaining, null narrowing, `try`, and `??` (a non-optional
+left operand keeps its type and an optional one drops the `?`; the fallback is
+not unified), block
 expressions, and assignment expressions are checked; `str(x)` and a template's
 `${x}` require a string form (base types and tuples/unions/generic parameters
 render, a local struct/enum needs `impl Display`, `E0212`), and `print` scans

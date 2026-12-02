@@ -151,8 +151,9 @@
 // judged like `return` (`E0003`). A binding whose width cannot be inferred
 // stays unknown, a
 // `const` initializer's integer arithmetic folds for division/remainder by
-// zero and a shift outside `0..=63` (`E0210`), and
-// ranges, optional
+// zero and a shift outside `0..=63` (`E0210`), `??` on a non-optional left
+// operand keeps its type and on an optional one drops the `?` (the fallback
+// is not unified), and ranges, optional
 // chaining, `try`, and null narrowing are checked ( `str(x)` and a template's
 // `${x}` require a string form: base types, tuples, unions, and generic
 // parameters render, a local struct/enum needs `impl Display`, `E0212`;

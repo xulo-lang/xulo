@@ -653,14 +653,18 @@ pub fn check_binary(ck: mut Checker, node: Node): string {
         if left == "null" {
             return right
         }
-        if ck_types::is_optional(ck, left) {
-            return ck_types::unify(ck, node, ck_types::optional_inner(ck, left), right)
-        }
         if left == "unknown" {
             return right
         }
-        ck_diag::fail(ck, node, "E0201", "`??` needs an optional or null left operand")
-        return "unknown"
+        if ck_types::is_optional(ck, left) {
+            // Stage 0 takes the optional's payload and does not require the
+            // fallback to match it (`n ?? "a"` is a `number` when `n` is
+            // `number?`); a null fallback keeps the payload too.
+            return ck_types::optional_inner(ck, left)
+        }
+        // A non-optional left operand is accepted as its own type, matching
+        // stage 0 (`1 ?? 2` is a `number`, `true ?? false` a `bool`).
+        return left
     }
     ck_diag::fail(ck, node, "E0003", "stage 1 checker does not support `" + op + "` yet")
     return "unknown"
