@@ -135,7 +135,11 @@
 // a macro invocation is `unknown` (a declared macro also makes unresolved
 // names opaque), names imported from an external module are opaque, a named
 // function used as a value has its `fn(...)->...` type (a generic one is not
-// callable, `E0204`; a `const` parameter means no value form, `E0216`), an
+// callable, `E0204`; a `const` parameter means no value form, `E0216`), a
+// fixed numeric parameter keeps its width in that type (`fn(i8)->…`, `f32`),
+// so a call checks the argument's width (`E0003`, a loose `number` rejects a
+// fixed width, literals adapt) and rejects only too many arguments (`E0207`,
+// as stage 0 accepts fewer), an
 // integer literal must fit a written width on a `let`/`const`, argument,
 // `return`, or simple assignment (`E0209`; `int`/`number` are unbounded), a
 // simple `number` value cannot satisfy a `u8` binding (`E0201`),

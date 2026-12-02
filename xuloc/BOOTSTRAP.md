@@ -364,7 +364,9 @@ assignments, and returns are still checked), and a macro
 invocation is `unknown` (with a declared macro, unresolved names stay opaque),
 a name bound by an external `use` path stays opaque and a named function used
 as a value carries its signature (a generic one's value is not callable,
-`E0204`, and a `const` parameter means no value form, `E0216`), an integer
+`E0204`, and a `const` parameter means no value form, `E0216`; a fixed numeric
+parameter stays a width in the `fn(...)` type, so a call checks it as `E0003`
+and rejects only too many arguments, `E0207`), an integer
 literal must fit a written width on a `let`/`const`, argument, `return`, or
 simple assignment (`E0209`; `int`/`number` are unbounded), a simple `number`
 value cannot satisfy a `u8` binding (`E0201`), free-function argument

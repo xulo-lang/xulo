@@ -1,0 +1,12 @@
+struct Point {
+    x: number
+}
+
+fn take(point: Point): number {
+    return point.x
+}
+
+fn main() {
+    let call = take
+    print(call(1))
+}

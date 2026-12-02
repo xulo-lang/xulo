@@ -179,6 +179,7 @@ fn checker_accepts_the_check_only_corpus() {
         "xuloc/corpus/check/display_impl.xulo",
         "xuloc/corpus/check/float_widths.xulo",
         "xuloc/corpus/check/nullish_fallback.xulo",
+        "xuloc/corpus/check/fn_value_calls.xulo",
     ]
     for path in files {
         match std::fs::read(path) {
@@ -345,6 +346,9 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/private_nested_module.xulo",
         "xuloc/corpus/reject/mod_after_declaration.xulo",
         "xuloc/corpus/reject/use_after_declaration.xulo",
+        "xuloc/corpus/reject/fn_value_width.xulo",
+        "xuloc/corpus/reject/fn_value_loose_width.xulo",
+        "xuloc/corpus/reject/fn_value_param_type.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

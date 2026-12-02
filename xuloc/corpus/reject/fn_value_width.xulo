@@ -1,0 +1,9 @@
+fn narrow(value: i8): number {
+    return 1
+}
+
+fn main() {
+    let loose: number = 1
+    let call = narrow
+    print(call(loose))
+}

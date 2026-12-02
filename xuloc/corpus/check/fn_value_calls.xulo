@@ -1,0 +1,20 @@
+// Gate 3 (check-only): calling a function value. Stage 0 reports width/type
+// mismatches as `E0003` and accepts fewer arguments than the type declares.
+fn narrow(value: i8): number {
+    return 1
+}
+
+fn loose(value: number): number {
+    return 2
+}
+
+fn main() {
+    let call_narrow = narrow
+    let call_loose = loose
+    let tiny: i8 = 1
+    print(call_narrow(1))
+    print(call_narrow(tiny))
+    print(call_loose(2))
+    print(call_loose(2.5))
+    print(call_loose())
+}

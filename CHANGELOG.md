@@ -26,6 +26,14 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker now carries fixed numeric widths in function-value types:
+  `let g = f` keeps `fn(i8)->number`, and calling `g` checks each argument's
+  width (`E0003`, a loose `number` parameter rejects a fixed width, literals
+  adapt); type mismatches use stage 0's `argument to function value` wording,
+  and only too many arguments are `E0207` (stage 0 accepts fewer).
+  `check/fn_value_calls.xulo` and
+  `reject/{fn_value_width,fn_value_loose_width,fn_value_param_type}.xulo`
+  pin it.
 - Stage 1's checker now tracks module visibility: a nested inline module must
   be `pub` when a path reaches it from outside its parent (`E0602`), and
   `mod`/`use` headers must precede every other declaration in every module

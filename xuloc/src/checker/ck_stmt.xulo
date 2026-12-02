@@ -242,14 +242,15 @@ pub fn check_local_fn(ck: mut Checker, item: Node) {
     // A generic function used as a value has its first type parameter's type,
     // matching a module-level generic function.
     let resolved = ck.local_fn_sigs[sig_index]
+    let fn_params = ck_decls::fn_param_texts(item, resolved.params)
     if resolved.type_params.len > 0 {
         ck_diag::bind_fn(ck, item.value, resolved.type_params[0])
     } else if resolved.is_async {
         ck_diag::bind_fn(ck, item.value,
-            ck_types::make_fn_type(ck, resolved.params,
+            ck_types::make_fn_type(ck, fn_params,
                 ck_types::make_async(resolved.ret)))
     } else {
-        ck_diag::bind_fn(ck, item.value, ck_types::make_fn_type(ck, resolved.params, resolved.ret))
+        ck_diag::bind_fn(ck, item.value, ck_types::make_fn_type(ck, fn_params, resolved.ret))
     }
     let saved_return = ck.current_return
     let saved_return_width = ck.current_return_width

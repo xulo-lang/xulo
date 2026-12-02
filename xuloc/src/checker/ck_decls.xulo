@@ -2168,7 +2168,23 @@ pub fn param_width_at(decl: Node, index: number, skip_self: bool): string {
     return ""
 }
 
-/// Whether parameter `index` writes the loose `number`/`int`/`float` layer.
+/// Parameter type texts for a function value: a fixed numeric width is
+/// written as its width (`i8`, `f32`), the loose layer stays `number`.
+pub fn fn_param_texts(decl: Node, params: List<string>): List<string> {
+    let mut out: List<string> = []
+    let mut i = 0
+    while i < params.len {
+        let width = param_width_at(decl, i, false)
+        if width != "" {
+            out.push(width)
+        } else {
+            out.push(params[i])
+        }
+        i = i + 1
+    }
+    return out
+}
+
 pub fn param_number_at(decl: Node, index: number, skip_self: bool): bool {
     let mut seen = 0
     for child in decl.children {

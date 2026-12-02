@@ -96,10 +96,12 @@ fn check_expr_with(ck: mut Checker, node: Node, allow_move: bool): string {
                 }
                 if sig.is_async {
                     // Calling the value yields the task; `await` unwraps it.
-                    return ck_types::make_fn_type(ck, sig.params,
+                    return ck_types::make_fn_type(ck,
+                        ck_decls::fn_param_texts(sig.decl, sig.params),
                         ck_types::make_async(sig.ret))
                 }
-                return ck_types::make_fn_type(ck, sig.params, sig.ret)
+                return ck_types::make_fn_type(ck,
+                    ck_decls::fn_param_texts(sig.decl, sig.params), sig.ret)
             }
             if fn_index == -2 {
                 ck.complete = false
@@ -967,7 +969,7 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         // A call through any expression: `fs[0]()`, `make()(1)`, and so on.
         let target = check_expr(ck, callee)
         if ck_types::is_fn_type(ck, target) {
-            return check_fn_value_call(ck, node, "value", target, arg_types)
+            return check_fn_value_call(ck, node, "value", target, arg_types, arg_nodes)
         }
         if target == "unknown" {
             ck.complete = false
@@ -993,7 +995,7 @@ pub fn check_call(ck: mut Checker, node: Node): string {
             ck_diag::fail(ck, node, "E0807", "`" + name + "` accepts no type arguments")
             return "unknown"
         }
-        return check_fn_value_call(ck, node, name, ck_diag::lookup(ck, name), arg_types)
+        return check_fn_value_call(ck, node, name, ck_diag::lookup(ck, name), arg_types, arg_nodes)
     }
     if has_written and (name == "print" or name == "println" or name == "str"
         or name == "assert" or name == "panic" or name == "reply"
@@ -1433,26 +1435,71 @@ pub fn check_closure(ck: mut Checker, node: Node): string {
 }
 
 pub fn check_fn_value_call(ck: mut Checker, node: Node, label: string, ty: string,
-                       args: List<string>): string {
+                       args: List<string>, arg_nodes: List<Node>): string {
     let params = ck_types::fn_params(ck, ty)
     let ret = ck_types::fn_ret(ck, ty)
-    if args.len != params.len {
-        ck_diag::fail(ck, 
+    // Stage 0 allows a function value to be called with fewer arguments (it
+    // does not model defaults there) and rejects only too many, `E0207`.
+    if args.len > params.len {
+        ck_diag::fail(ck,
             node,
             "E0207",
-            "`" + label + "` expects " + str(params.len) + " arguments, found "
-                + str(args.len),
+            "function values expect at most " + str(params.len) + " argument(s), but "
+                + str(args.len) + " were provided",
         )
         return ret
     }
     let mut i = 0
     while i < args.len {
-        if !ck_types::assignable(ck, params[i], args[i]) {
-            ck_diag::fail(ck, 
+        // A fixed numeric width is part of the parameter text (`fn(i8)->…`);
+        // a loose `number` is the layer that rejects a fixed-width argument.
+        let mut expected_w = "@skip"
+        if ck_types::is_numeric_width(params[i]) {
+            expected_w = params[i]
+        } else if params[i] == "number" {
+            expected_w = ""
+        }
+        if expected_w != "@skip" {
+            if !ck_types::assignable(ck, "number", args[i]) {
+                ck_diag::fail(ck,
+                    node,
+                    "E0003",
+                    "argument to function value must be `"
+                        + ck_stmt::width_display(expected_w) + "`, found `"
+                        + args[i] + "`",
+                )
+                return ret
+            }
+            if i < arg_nodes.len {
+                let value_w = ck_stmt::value_width(ck, arg_nodes[i])
+                if value_w == "@float" and ck_types::is_integer_width(expected_w) {
+                    ck_diag::fail(ck,
+                        node,
+                        "E0003",
+                        "argument to function value must be `"
+                            + ck_stmt::width_display(expected_w) + "`, found `number`",
+                    )
+                    return ret
+                }
+                if value_w != "@skip" and value_w != "@literal" and value_w != "@float"
+                    and value_w != expected_w
+                {
+                    ck_diag::fail(ck,
+                        node,
+                        "E0003",
+                        "argument to function value must be `"
+                            + ck_stmt::width_display(expected_w) + "`, found `"
+                            + ck_stmt::width_display(value_w) + "`",
+                    )
+                    return ret
+                }
+            }
+        } else if !ck_types::assignable(ck, params[i], args[i]) {
+            ck_diag::fail(ck,
                 node,
-                "E0202",
-                "argument " + str(i + 1) + " to `" + label + "` expects `"
-                    + params[i] + "`, found `" + args[i] + "`",
+                "E0003",
+                "argument to function value must be `" + params[i]
+                    + "`, found `" + args[i] + "`",
             )
             return ret
         }
