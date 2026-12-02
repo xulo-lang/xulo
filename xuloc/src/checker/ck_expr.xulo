@@ -148,6 +148,9 @@ fn check_expr_with(ck: mut Checker, node: Node, allow_move: bool): string {
         if ck.error != "" {
             return "unknown"
         }
+        if std_path_hint(ck, node, node.value) {
+            return "unknown"
+        }
         if reject_non_enum_path(ck, node, node.value) {
             return "unknown"
         }
@@ -1127,6 +1130,9 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         }
     }
     if callee.kind == "Path" {
+        if std_path_hint(ck, callee, name) {
+            return "unknown"
+        }
         if reject_non_enum_path(ck, callee, name) {
             return "unknown"
         }
@@ -1965,6 +1971,76 @@ fn check_module_visibility(ck: mut Checker, node: Node, module_id: string): bool
         current = parent
     }
     return false
+}
+
+/// A capitalized head naming a built-in `std` module (`Math`, `Fmt`, …)
+/// without its `std::` prefix: stage 0 suggests the qualified path (`E0607`).
+/// A local module/type/import of the same name wins and is not hinted.
+fn std_module_leaf(head: string): string {
+    if head == "Math" { return "math" }
+    if head == "Time" { return "time" }
+    if head == "Fs" { return "fs" }
+    if head == "Io" { return "io" }
+    if head == "Os" { return "os" }
+    if head == "Path" { return "path" }
+    if head == "Net" { return "net" }
+    if head == "Process" { return "process" }
+    if head == "Json" { return "json" }
+    if head == "Fmt" { return "fmt" }
+    if head == "Http" { return "http" }
+    return ""
+}
+
+fn std_path_hint(ck: mut Checker, node: Node, path: string): bool {
+    let parts = ck_util::split_path(path)
+    if parts.len < 2 {
+        return false
+    }
+    let head = parts[0]
+    let member = parts[parts.len - 1]
+    let leaf = std_module_leaf(head)
+    if leaf == "" {
+        return false
+    }
+    if ck_diag::lookup(ck, head) != "" {
+        return false
+    }
+    if ck_decls::resolve_struct(ck, ck.current_module, head, 0) >= 0
+        or ck_decls::resolve_enum(ck, ck.current_module, head, 0) >= 0
+        or ck_decls::resolve_alias(ck, ck.current_module, head, 0) >= 0
+    {
+        return false
+    }
+    // A local module or an external/glob import may still provide the head.
+    let mut parent = head
+    let mut chosen = "#"
+    let mut i = 1
+    while i < parts.len - 1 {
+        let child = ck_module::child_module(ck, parent, parts[i])
+        if child == "#" {
+            chosen = "#"
+            break
+        }
+        parent = child
+        chosen = child
+        i = i + 1
+    }
+    if chosen != "#" or ck_module::module_index(ck, head) >= 0 {
+        return false
+    }
+    if ck_module::is_external_import(ck, head)
+        or ck_module::has_external_glob(ck, ck.current_module)
+    {
+        return false
+    }
+    ck_diag::fail(ck,
+        node,
+        "E0607",
+        "`" + head + "` lives under `std`: use `std::" + leaf
+            + "::" + member + "` or import it with `use std::" + leaf
+            + "::*`",
+    )
+    return true
 }
 
 /// Diagnose a qualified path whose head resolves to a module in this file:

@@ -26,6 +26,12 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker now names the fixed `std` path for a capitalized built-in
+  module head used without its prefix (`Math::PI`, `Fmt::format`,
+  `Time::now`, …): `E0607` with stage 0's `` `Math` lives under `std`: use
+  `std::math::PI` or import it with `use std::math::*` `` wording. Local
+  modules/types/imports of the same name still win.
+  `reject/std_alias_path.xulo` pins it.
 - Stage 1's checker now keeps a function value's written return width in its
   type (`let g = f` for `fn f(): i8` is `fn()->i8`): the call result flows into
   `i8` bindings, arithmetic, arguments, and comparisons, while binding it to

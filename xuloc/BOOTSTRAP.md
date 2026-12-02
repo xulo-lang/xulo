@@ -235,7 +235,9 @@ must be `pub` (`E0602`), a qualified `m::f`/`m::K`/`m::S` from outside `m` must 
 (`E0601`) and be `pub` (`E0602`; access from `m` itself and opaque/external
 modules are unchecked), a value path whose head is a known struct/`Error`/
 `Format` is `E0003` (`is not an enum`), a missing enum member is `E0003`, and
-an unmodeled `Map`/`Set`/`Array`/`List` static path is `E0003 unknown enum`.
+an unmodeled `Map`/`Set`/`Array`/`List` static path is `E0003 unknown enum`,
+and a capitalized built-in module head without its prefix (`Math::PI`,
+`Fmt::format`) gets the `std::…` hint (`E0607`).
 A relative `self::…`/`super::…` path in expression position is
 `E0003` (`use self::…`/`use super::…` is the supported form). `self`/`super`
 are path heads only: a keyword path member (`super::super`) is a syntax error

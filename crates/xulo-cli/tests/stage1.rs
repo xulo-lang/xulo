@@ -566,6 +566,7 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/fn_value_return_i16.xulo", false),
         ("xuloc/corpus/reject/fn_value_return_argument.xulo", false),
         ("xuloc/corpus/reject/fn_value_return_compare.xulo", false),
+        ("xuloc/corpus/reject/std_alias_path.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);

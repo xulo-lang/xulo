@@ -33,7 +33,8 @@
 // because the checker has no loader. A value path to a missing/private module
 // member is `E0601`/`E0602`, a missing enum member or a struct/`Error`/`Format`
 // head is `E0003`, and an unmodeled `Map`/`Set`/`Array`/`List` static path is
-// `E0003 unknown enum`. Simple
+// `E0003 unknown enum`; a capitalized head naming a built-in `std` module
+// (`Math`, `Fmt`, …) gets the qualified-path hint (`E0607`). Simple
 // structs are modeled too: field types, constructors, and member reads (a
 // struct whose fields store it back inline is `E0113`; an unknown member is
 // `E0102`, while a read that names a method stays an opaque value — stage 0
