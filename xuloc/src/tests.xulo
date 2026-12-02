@@ -90,6 +90,20 @@ fn reports_the_error_position() {
 }
 
 #[test]
+fn rejects_keyword_path_segments() {
+    let result: ParseResult = parse_source("fn main() { super::super::f() }\n")
+    assert(result.error != "", "a keyword path member must fail")
+    assert(
+        contains(result.error, "path member"),
+        "the diagnostic names the path member: " + result.error,
+    )
+    let use_result: ParseResult = parse_source(
+        "mod a {\n    mod b {\n        use super::super::x;\n    }\n}\n",
+    )
+    assert(use_result.error != "", "a keyword use segment must fail")
+}
+
+#[test]
 fn renders_the_tree() {
     let result: ParseResult = parse_source("let x = 1 + 2")
     let text = render(result.root, 0)

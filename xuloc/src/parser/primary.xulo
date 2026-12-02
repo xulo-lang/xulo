@@ -471,7 +471,7 @@ pub fn pr_primary(p: mut Parser): Node {
         let mut n = nodes::nd_mk(p, "Name", start.text, start)
         while p.error == "" and tokens::tk_at(p, "::") {
             tokens::tk_advance(p)
-            let segment = tokens::tk_ident_name(p)
+            let segment = tokens::tk_path_member(p)
             let mut path = node(
                 "Path",
                 n.value + "::" + segment,

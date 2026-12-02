@@ -169,16 +169,13 @@ pub fn dc_use_decl(p: mut Parser): Node {
                 add(n, dc_use_group(p))
                 break
             }
-            if !(tokens::tk_at_kind(p, "ident") or tokens::tk_at_kind(p, "keyword")) {
-                break
-            }
             let at = tokens::tk_current(p)
-            let segment = tokens::tk_ident_name(p)
+            let segment = tokens::tk_ident_only(p)
             add(n, node("UseSegment", segment, at.start, at.end, at.line, at.column))
             if tokens::tk_at(p, "as") {
                 tokens::tk_advance(p)
                 let alias_at = tokens::tk_current(p)
-                let alias = tokens::tk_ident_name(p)
+                let alias = tokens::tk_ident_only(p)
                 add(n, node("UseAlias", alias, alias_at.start, alias_at.end, alias_at.line, alias_at.column))
                 break
             }
@@ -228,9 +225,9 @@ fn dc_use_entry(p: mut Parser): Node {
     let start = tokens::tk_current(p)
     let mut entry = node("UseEntry", "", start.start, start.end, start.line, start.column)
     let mut segments: List<string> = []
-    while p.error == "" and (tokens::tk_at_kind(p, "ident") or tokens::tk_at_kind(p, "keyword")) {
+    while p.error == "" and tokens::tk_at_kind(p, "ident") {
         let at = tokens::tk_current(p)
-        segments.push(tokens::tk_ident_name(p))
+        segments.push(tokens::tk_ident_only(p))
         entry.end = tokens::tk_prev(p).end
         if tokens::tk_at(p, "::") {
             tokens::tk_advance(p)

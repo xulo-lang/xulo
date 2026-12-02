@@ -237,7 +237,9 @@ modules are unchecked), a value path whose head is a known struct/`Error`/
 `Format` is `E0003` (`is not an enum`), a missing enum member is `E0003`, and
 an unmodeled `Map`/`Set`/`Array`/`List` static path is `E0003 unknown enum`.
 A relative `self::…`/`super::…` path in expression position is
-`E0003` (`use self::…`/`use super::…` is the supported form). A `use type m::x`
+`E0003` (`use self::…`/`use super::…` is the supported form). `self`/`super`
+are path heads only: a keyword path member (`super::super`) is a syntax error
+(`Path = PathHead { "::" Identifier }`; expression paths also allow `copy`). A `use type m::x`
 binding exists for type positions only: a value use of a function or constant is
 `E0606`, of a struct or alias `E0101`, and of an enum type `E0003` (annotations,
 struct patterns, and `E::Variant` still work). A free function named `main` (in any module) must not have

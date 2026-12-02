@@ -97,7 +97,7 @@ pub fn ty_type_primary(p: mut Parser): Node {
         }
         while p.error == "" and tokens::tk_at(p, "::") {
             tokens::tk_advance(p)
-            let segment = tokens::tk_ident_name(p)
+            let segment = tokens::tk_ident_only(p)
             let mut path = node(
                 "TypeName",
                 n.value + "::" + segment,

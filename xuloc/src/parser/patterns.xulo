@@ -62,7 +62,7 @@ pub fn pt_pattern_alt(p: mut Parser): Node {
         let mut path = start.text
         while p.error == "" and tokens::tk_at(p, "::") {
             tokens::tk_advance(p)
-            path = path + "::" + tokens::tk_ident_name(p)
+            path = path + "::" + tokens::tk_ident_only(p)
         }
         if tokens::tk_at(p, "(") {
             let mut n = node(

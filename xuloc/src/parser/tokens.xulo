@@ -87,6 +87,35 @@ pub fn tk_ident_name(p: mut Parser): string {
     return ""
 }
 
+/// A path segment after the head: an identifier, or the `copy` keyword
+/// (`PathMember = Identifier | kw_copy | "new"`; `new` lexes as an
+/// identifier). `self`/`super` are only valid as the head.
+pub fn tk_path_member(p: mut Parser): string {
+    let token = tk_current(p)
+    if token.kind == "ident" {
+        tk_advance(p)
+        return token.text
+    }
+    if token.kind == "keyword" and token.text == "copy" {
+        tk_advance(p)
+        return token.text
+    }
+    tk_fail(p, "expected a path member, found " + tk_describe(p))
+    return ""
+}
+
+/// A path segment in a type/pattern/use position, where only an identifier is
+/// allowed (`Path = PathHead { "::" Identifier }`).
+pub fn tk_ident_only(p: mut Parser): string {
+    let token = tk_current(p)
+    if token.kind == "ident" {
+        tk_advance(p)
+        return token.text
+    }
+    tk_fail(p, "expected an identifier, found " + tk_describe(p))
+    return ""
+}
+
 
 pub fn tk_skip_balanced(p: mut Parser, opening: string, closing: string) {
     if !tk_at(p, opening) {

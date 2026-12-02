@@ -155,7 +155,8 @@ header validation and trait-impl conformance (including `Display`/`Debug`),
 fixed `f32`/`f64` widths, width convergence into `number`
 parameters/fields/payloads/lists, `??` fallback typing, trait dispatch and
 qualified-path diagnostics, module visibility and header ordering, function
-value widths, unions, concurrency, extern, generics, and imports). Stage 1 and
+value widths, spec-conform path segments (parser tests), unions, concurrency,
+extern, generics, and imports). Stage 1 and
 stage 0
 agree on accept/reject for all twenty-two accepted files and all two hundred
 forty-five rejected files, and D4 aligns their

@@ -26,6 +26,12 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's parser now enforces the spec path shape: only the head may be
+  `self`/`super` (or a package/identifier); a keyword later in a path is a
+  syntax error (`Path = PathHead { "::" Identifier }`, with `copy` allowed as
+  an expression path member). This rejects `super::super::…` and
+  `use super::super::…` with `E0002` like stage 0, in expressions, types,
+  patterns, and `use` paths; the parser tests cover both forms.
 - Stage 1's checker now carries fixed numeric widths in function-value types:
   `let g = f` keeps `fn(i8)->number`, and calling `g` checks each argument's
   width (`E0003`, a loose `number` parameter rejects a fixed width, literals
