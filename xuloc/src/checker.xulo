@@ -50,7 +50,9 @@
 // checked (object destructuring accepts an object literal, a struct, or a map,
 // and rejects a repeated field, `E0003`). Tuple types, literals, positional reads, writes, and destructuring
 // are modeled as `(T1,T2)` strings (a tuple `let` pattern must match the
-// arity, `E0219`), `type` aliases expand on demand, and an
+// arity, `E0219`), `type` aliases are validated up front (an unknown target
+// type is `E0003`, a wrong argument count `E0230`, even when no body uses
+// the alias) and expand on demand, and an
 // inherent `impl Type` exposes methods with `self`, default parameters relax a
 // call's minimum arity, and an `impl` header names a declared trait (prelude
 // `Display`/`Debug` aside) and a struct/enum/alias receiver — an unknown
@@ -377,7 +379,8 @@ pub struct AnonSig {
 }
 
 /// A `type Name = Target` alias. The target is expanded on demand, so aliases
-/// may name aliases declared later.
+/// may name aliases declared later; its declared type is still validated in
+/// the declaration pass, used or not.
 pub struct AliasSig {
     pub name: string,
     pub module_id: string,
@@ -572,6 +575,7 @@ pub fn check(root: Node): CheckResult {
     ck_decls::resolve_structs(checker)
     ck_decls::check_field_cycles(checker)
     ck_decls::resolve_enums(checker)
+    ck_decls::resolve_aliases(checker)
     ck_decls::resolve_function_signatures(checker)
     ck_decls::resolve_method_signatures(checker)
     ck_decls::resolve_trait_impls(checker)

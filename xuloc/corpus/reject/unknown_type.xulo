@@ -1,0 +1,7 @@
+fn take(value: Nope): number {
+    return 1
+}
+
+fn main() {
+    print(take(1))
+}

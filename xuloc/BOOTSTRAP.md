@@ -271,7 +271,9 @@ accepts an object literal, a struct, or a map, and rejects a repeated field,
 `E0003`), tuples carry a `(T1,T2)`
 type through literals, annotations, positional reads/writes, and destructuring
 (a `let (a, b)` pattern must match the tuple's arity, `E0219`),
-`type` aliases expand on demand, inherent `impl Type` methods bind `self` and
+`type` aliases are validated at declaration (an unknown target is `E0003`, a
+wrong argument count `E0230`) and expand on demand, inherent `impl Type`
+methods bind `self` and
 are callable with arity/type checks, default parameters relax the minimum
 arity, an `impl` header names a declared trait (prelude `Display`/`Debug`
 aside) and a struct/enum/alias receiver — an unknown trait/type or a trait

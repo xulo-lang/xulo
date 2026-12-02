@@ -369,6 +369,9 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/fn_value_return_argument.xulo",
         "xuloc/corpus/reject/fn_value_return_compare.xulo",
         "xuloc/corpus/reject/std_alias_path.xulo",
+        "xuloc/corpus/reject/unknown_type.xulo",
+        "xuloc/corpus/reject/alias_unknown_type.xulo",
+        "xuloc/corpus/reject/alias_arity.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

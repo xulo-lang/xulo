@@ -1,0 +1,6 @@
+// A type alias's target is arity-checked even when no body uses it.
+type Pair = List<number, number>
+
+fn main() {
+    print(1)
+}

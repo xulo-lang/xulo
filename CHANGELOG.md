@@ -26,6 +26,12 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker now validates every `type` alias target in the declaration
+  pass, not only when a body uses the alias: an unknown target type is
+  `E0003`, a wrong generic-argument count `E0230` (e.g. an unused
+  `type Pair = List<number, number>`). An unknown type name now uses stage 0's
+  `E0003` instead of `E0101` in every annotation position.
+  `reject/{unknown_type,alias_unknown_type,alias_arity}.xulo` pin it.
 - Stage 1's checker now names the fixed `std` path for a capitalized built-in
   module head used without its prefix (`Math::PI`, `Fmt::format`,
   `Time::now`, …): `E0607` with stage 0's `` `Math` lives under `std`: use

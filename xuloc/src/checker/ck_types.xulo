@@ -586,9 +586,10 @@ pub fn type_of(ck: mut Checker, node: Node): string {
     }
     // Enum, alias, generic parameter, and opaque imported types are not
     // modeled here; the name is unknown to the checker, not necessarily
-    // wrong, so `build` must not reject on this alone.
+    // wrong, so `build` must not reject on this alone. Stage 0 still reports
+    // the name (`E0003`), which `check` surfaces.
     ck.complete = false
-    ck_diag::fail(ck, node, "E0101", "unknown type `" + name + "`")
+    ck_diag::fail(ck, node, "E0003", "unknown type `" + name + "`")
     return "unknown"
 }
 

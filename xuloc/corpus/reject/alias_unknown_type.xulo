@@ -1,0 +1,6 @@
+// An unused alias is validated like any other declaration.
+type Wide = Nope
+
+fn main() {
+    print(1)
+}

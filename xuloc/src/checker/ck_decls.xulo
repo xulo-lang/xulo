@@ -3098,6 +3098,23 @@ pub fn resolve_enums(ck: mut Checker) {
     ck.current_module = saved_module
 }
 
+/// Validate every alias target, not only the ones a body happens to use.
+/// Stage 0 checks each declaration, so an unused `type A = Nope` is an
+/// unknown type (`E0003`) and `type A = List<number, number>` is a type-arity
+/// error (`E0230`). Generic targets keep their parameters opaque through the
+/// program-wide `generic_names` list.
+pub fn resolve_aliases(ck: mut Checker) {
+    let saved_module = ck.current_module
+    let mut i = 0
+    while i < ck.aliases.len and ck.error == "" {
+        ck.current_module = ck.aliases[i].module_id
+        let type_node = ck.aliases[i].type_node
+        ck_types::type_of(ck, type_node)
+        i = i + 1
+    }
+    ck.current_module = saved_module
+}
+
 pub fn collect_mod(ck: mut Checker, item: Node, parent: string) {
     let module_id = if parent == "" { item.value } else { parent + "::" + item.value }
     let inline = ck_util::has_child_kind(item, "ModBody")
