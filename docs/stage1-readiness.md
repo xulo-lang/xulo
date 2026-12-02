@@ -155,11 +155,11 @@ header validation and trait-impl conformance (including `Display`/`Debug`),
 fixed `f32`/`f64` widths, width convergence into `number`
 parameters/fields/payloads/lists, `??` fallback typing, trait dispatch and
 qualified-path diagnostics, module visibility and header ordering, function
-value widths, spec-conform path segments (parser tests), unions, concurrency,
-extern, generics, and imports). Stage 1 and
+value parameter/return widths, spec-conform path segments (parser tests),
+unions, concurrency, extern, generics, and imports). Stage 1 and
 stage 0
 agree on accept/reject for all twenty-two accepted files and all two hundred
-forty-five rejected files, and D4 aligns their
+forty-nine rejected files, and D4 aligns their
 diagnostic codes as well; rejected diagnostics carry `file:line:column`, an `E…`
 code, and exit 1. Evidence:
 `crates/xulo-cli/tests/stage1.rs::stage1_check_agrees_with_stage0_on_the_corpus`

@@ -1,0 +1,12 @@
+fn take(value: number): number {
+    return value
+}
+
+fn narrow(): i8 {
+    return 1
+}
+
+fn main() {
+    let call = narrow
+    print(take(call()))
+}

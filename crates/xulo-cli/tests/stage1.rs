@@ -562,6 +562,10 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/fn_value_width.xulo", false),
         ("xuloc/corpus/reject/fn_value_loose_width.xulo", false),
         ("xuloc/corpus/reject/fn_value_param_type.xulo", false),
+        ("xuloc/corpus/reject/fn_value_return_number.xulo", false),
+        ("xuloc/corpus/reject/fn_value_return_i16.xulo", false),
+        ("xuloc/corpus/reject/fn_value_return_argument.xulo", false),
+        ("xuloc/corpus/reject/fn_value_return_compare.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);
@@ -641,6 +645,7 @@ fn stage1_check_accepts_check_only_corpus() {
         "xuloc/corpus/check/float_widths.xulo",
         "xuloc/corpus/check/nullish_fallback.xulo",
         "xuloc/corpus/check/fn_value_calls.xulo",
+        "xuloc/corpus/check/fn_value_returns.xulo",
     ] {
         let out = run_stage1("check", &root.join(relative));
         assert_success(&out, &format!("stage 1 check of {relative}"));

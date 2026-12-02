@@ -26,6 +26,15 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker now keeps a function value's written return width in its
+  type (`let g = f` for `fn f(): i8` is `fn()->i8`): the call result flows into
+  `i8` bindings, arithmetic, arguments, and comparisons, while binding it to
+  `number`/another width, passing it to a `number` parameter, or comparing it
+  with `number` is `E0201`/`E0202` like stage 0. `await` uses the task
+  payload's width (direct `async fn` calls, async function values, and
+  task-typed bindings). `check/fn_value_returns.xulo` and
+  `reject/{fn_value_return_number,fn_value_return_i16,
+  fn_value_return_argument,fn_value_return_compare}.xulo` pin it.
 - Stage 1's parser now enforces the spec path shape: only the head may be
   `self`/`super` (or a package/identifier); a keyword later in a path is a
   syntax error (`Path = PathHead { "::" Identifier }`, with `copy` allowed as

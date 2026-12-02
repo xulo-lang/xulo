@@ -593,7 +593,7 @@ pub fn type_of(ck: mut Checker, node: Node): string {
 }
 
 pub fn is_number(ck: Checker, ty: string): bool {
-    return ty == "number"
+    return ty == "number" or is_numeric_width(ty)
 }
 
 /// A written integer width (`u8` … `i64`, `usize`, `isize`). The checker
@@ -835,6 +835,9 @@ pub fn has_display(ck: Checker, ty: string): bool {
     if ty == "number" or ty == "string" or ty == "bool" {
         return true
     }
+    if is_numeric_width(ty) {
+        return true
+    }
     if ty == "null" {
         return false
     }
@@ -859,6 +862,9 @@ pub fn has_display(ck: Checker, ty: string): bool {
 /// tuple/union/object renders when its contained types do.
 pub fn printable(ck: Checker, ty: string): bool {
     if ty == "unknown" or ty == "unit" {
+        return true
+    }
+    if is_numeric_width(ty) {
         return true
     }
     if is_async_type(ck, ty) {

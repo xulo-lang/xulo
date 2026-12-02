@@ -243,14 +243,19 @@ pub fn check_local_fn(ck: mut Checker, item: Node) {
     // matching a module-level generic function.
     let resolved = ck.local_fn_sigs[sig_index]
     let fn_params = ck_decls::fn_param_texts(item, resolved.params)
+    let mut ret_text = resolved.ret
+    let written = ck_decls::return_width(item)
+    if written != "" {
+        ret_text = written
+    }
     if resolved.type_params.len > 0 {
         ck_diag::bind_fn(ck, item.value, resolved.type_params[0])
     } else if resolved.is_async {
         ck_diag::bind_fn(ck, item.value,
             ck_types::make_fn_type(ck, fn_params,
-                ck_types::make_async(resolved.ret)))
+                ck_types::make_async(ret_text)))
     } else {
-        ck_diag::bind_fn(ck, item.value, ck_types::make_fn_type(ck, fn_params, resolved.ret))
+        ck_diag::bind_fn(ck, item.value, ck_types::make_fn_type(ck, fn_params, ret_text))
     }
     let saved_return = ck.current_return
     let saved_return_width = ck.current_return_width
@@ -1109,6 +1114,9 @@ pub fn value_width(ck: Checker, node: Node): string {
     while n.kind == "Group" and n.children.len == 1 {
         n = n.children[0]
     }
+    if n.kind == "Unary" and n.children.len == 1 and n.value == "await" {
+        return awaited_width(ck, n.children[0])
+    }
     if n.kind == "Literal" and ck_types::literal_type(ck, n.value) == "number" {
         if int_literal_text(n) == "" {
             return "@float"
@@ -1181,6 +1189,16 @@ pub fn value_width(ck: Checker, node: Node): string {
     }
     if n.kind == "Call" and n.children.len > 0 {
         let callee = n.children[0]
+        if callee.kind == "Name" {
+            let binding_ty = ck_diag::lookup(ck, callee.value)
+            if ck_types::is_fn_type(ck, binding_ty) {
+                let ret = ck_types::fn_ret(ck, binding_ty)
+                if ck_types::is_numeric_width(ret) {
+                    return ret
+                }
+                return "@skip"
+            }
+        }
         if callee.kind == "Name" or callee.kind == "Path" {
             let index = ck_decls::resolve_function(ck, ck.current_module, callee.value, 0)
             if index >= 0 {
@@ -1198,6 +1216,56 @@ pub fn value_width(ck: Checker, node: Node): string {
             }
         }
         return "@skip"
+    }
+    return "@skip"
+}
+
+/// The numeric payload width of an awaited task: a task-typed binding
+/// (`Async<i8>`), an async function value's `fn(...)->Async<…>`, or a direct
+/// `async fn` call. `@skip` when the task is outside the width model.
+fn awaited_width(ck: Checker, node: Node): string {
+    let mut n = node
+    while n.kind == "Group" and n.children.len == 1 {
+        n = n.children[0]
+    }
+    if n.kind == "Name" {
+        let ty = ck_diag::lookup(ck, n.value)
+        if ck_types::is_async_type(ck, ty) {
+            let inner = ck_types::async_inner(ck, ty)
+            if ck_types::is_numeric_width(inner) {
+                return inner
+            }
+        }
+        return "@skip"
+    }
+    if n.kind != "Call" or n.children.len == 0 {
+        return "@skip"
+    }
+    let callee = n.children[0]
+    if callee.kind == "Name" {
+        let ty = ck_diag::lookup(ck, callee.value)
+        if ck_types::is_fn_type(ck, ty) {
+            let ret = ck_types::fn_ret(ck, ty)
+            if ck_types::is_async_type(ck, ret) {
+                let inner = ck_types::async_inner(ck, ret)
+                if ck_types::is_numeric_width(inner) {
+                    return inner
+                }
+            }
+            return "@skip"
+        }
+    }
+    if callee.kind == "Name" or callee.kind == "Path" {
+        let index = ck_decls::resolve_function(ck, ck.current_module, callee.value, 0)
+        if index >= 0 {
+            let sig = ck.functions[index]
+            if sig.is_async {
+                let written = ck_decls::return_width(sig.decl)
+                if written != "" {
+                    return written
+                }
+            }
+        }
     }
     return "@skip"
 }

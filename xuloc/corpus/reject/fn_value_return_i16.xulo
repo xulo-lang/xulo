@@ -1,0 +1,9 @@
+fn value(): i8 {
+    return 1
+}
+
+fn main() {
+    let call = value
+    let wide: i16 = call()
+    print(wide)
+}

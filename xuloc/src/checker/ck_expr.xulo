@@ -94,14 +94,19 @@ fn check_expr_with(ck: mut Checker, node: Node, allow_move: bool): string {
                     // (E0201/E0202), matching stage 0's diagnostic.
                     return sig.type_params[0]
                 }
+                let mut ret_text = sig.ret
+                let written = ck_decls::return_width(sig.decl)
+                if written != "" {
+                    ret_text = written
+                }
                 if sig.is_async {
                     // Calling the value yields the task; `await` unwraps it.
                     return ck_types::make_fn_type(ck,
                         ck_decls::fn_param_texts(sig.decl, sig.params),
-                        ck_types::make_async(sig.ret))
+                        ck_types::make_async(ret_text))
                 }
                 return ck_types::make_fn_type(ck,
-                    ck_decls::fn_param_texts(sig.decl, sig.params), sig.ret)
+                    ck_decls::fn_param_texts(sig.decl, sig.params), ret_text)
             }
             if fn_index == -2 {
                 ck.complete = false

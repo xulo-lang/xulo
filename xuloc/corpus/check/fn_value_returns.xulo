@@ -1,0 +1,44 @@
+// Gate 3 (check-only): calling a function value keeps the declared return
+// width, including an async task's payload.
+fn narrow(): i8 {
+    return 1
+}
+
+fn single(): f32 {
+    return 1.5
+}
+
+fn fresh(): number {
+    return 2
+}
+
+async fn later(): i8 {
+    return 3
+}
+
+async fn main() {
+    let call_narrow = narrow
+    let call_single = single
+    let call_fresh = fresh
+    let call_later = later
+    let a: i8 = call_narrow()
+    let b: f32 = call_single()
+    let c: number = call_fresh()
+    let d: i8 = call_narrow() + 1
+    print(a)
+    print(b)
+    print(c)
+    print(d)
+    print(call_narrow())
+    print(str(call_narrow()))
+    print(take(call_narrow()))
+    let awaited: i8 = await call_later()
+    let pending = call_later()
+    let again: i8 = await pending
+    print(awaited)
+    print(again)
+}
+
+fn take(value: i8): number {
+    return 1
+}

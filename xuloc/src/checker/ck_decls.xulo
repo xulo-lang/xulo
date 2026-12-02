@@ -2168,6 +2168,16 @@ pub fn param_width_at(decl: Node, index: number, skip_self: bool): string {
     return ""
 }
 
+/// The written numeric width of a declaration's return type, or `""`.
+pub fn return_width(decl: Node): string {
+    for child in decl.children {
+        if child.kind == "TypeName" and ck_types::is_numeric_width(child.value) {
+            return child.value
+        }
+    }
+    return ""
+}
+
 /// Parameter type texts for a function value: a fixed numeric width is
 /// written as its width (`i8`, `f32`), the loose layer stays `number`.
 pub fn fn_param_texts(decl: Node, params: List<string>): List<string> {

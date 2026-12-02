@@ -1,0 +1,11 @@
+fn narrow(): i8 {
+    return 1
+}
+
+fn main() {
+    let call = narrow
+    let loose: number = 1
+    if call() == loose {
+        print(1)
+    }
+}

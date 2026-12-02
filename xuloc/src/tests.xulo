@@ -194,6 +194,7 @@ fn checker_accepts_the_check_only_corpus() {
         "xuloc/corpus/check/float_widths.xulo",
         "xuloc/corpus/check/nullish_fallback.xulo",
         "xuloc/corpus/check/fn_value_calls.xulo",
+        "xuloc/corpus/check/fn_value_returns.xulo",
     ]
     for path in files {
         match std::fs::read(path) {
@@ -363,6 +364,10 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/fn_value_width.xulo",
         "xuloc/corpus/reject/fn_value_loose_width.xulo",
         "xuloc/corpus/reject/fn_value_param_type.xulo",
+        "xuloc/corpus/reject/fn_value_return_number.xulo",
+        "xuloc/corpus/reject/fn_value_return_i16.xulo",
+        "xuloc/corpus/reject/fn_value_return_argument.xulo",
+        "xuloc/corpus/reject/fn_value_return_compare.xulo",
     ]
     for path in files {
         match std::fs::read(path) {
