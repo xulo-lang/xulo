@@ -1,0 +1,8 @@
+fn loose(value: number): number {
+    return value
+}
+
+fn main() {
+    let floating: f32 = 1.5
+    print(loose(floating))
+}

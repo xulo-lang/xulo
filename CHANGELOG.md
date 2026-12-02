@@ -26,6 +26,16 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker closes the fixed-width convergence gaps: a fixed width
+  (`i8`, `f32`, …) can no longer flow into a `number`-typed parameter
+  (`E0202`), struct field (`E0202`), enum payload (`E0003`), or a
+  `List<number>` binding (`E0201`), and a `number` function's tail expression
+  is checked like `return` (`E0003`) using the tail's width captured while the
+  body scope is still live. A function value's parameter widths remain
+  unmodeled.
+  `reject/{arg_number_from_i8,arg_number_from_f32,field_number_from_i8,
+  payload_number_from_i8,list_number_from_i8,list_number_from_f32,
+  tail_number_from_i8}.xulo` pin it.
 - Stage 1's checker now carries `f32`/`f64` as fixed numeric widths: numeric
   literals adapt to the written width, and a fixed width does not interchange
   with `number` or the other float width (binding `E0201`, assignment `E0003`,

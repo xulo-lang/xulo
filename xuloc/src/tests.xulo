@@ -325,6 +325,13 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/f32_list_literal.xulo",
         "xuloc/corpus/reject/f32_compare_number.xulo",
         "xuloc/corpus/reject/i8_float_lit.xulo",
+        "xuloc/corpus/reject/arg_number_from_i8.xulo",
+        "xuloc/corpus/reject/arg_number_from_f32.xulo",
+        "xuloc/corpus/reject/field_number_from_i8.xulo",
+        "xuloc/corpus/reject/payload_number_from_i8.xulo",
+        "xuloc/corpus/reject/list_number_from_i8.xulo",
+        "xuloc/corpus/reject/list_number_from_f32.xulo",
+        "xuloc/corpus/reject/tail_number_from_i8.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

@@ -371,7 +371,10 @@ written return width, arithmetic keeps a width (`u8 + 1` is `u8`, while
 (`E0201`), unary `-`/`~` on a width is `E0003`, `f32`/`f64` are widths too
 (literals adapt; a fixed float width does not interchange with `number` or the
 other float width: binding `E0201`, assignment `E0003`, argument `E0202`,
-return `E0203`), and a binding whose width
+return `E0203`), a fixed width also cannot flow into a `number`
+parameter/field/payload (`E0202`, payload `E0003`) or a `List<number>`
+(`E0201`), a `number` function's tail expression is judged like `return`
+(`E0003`), and a binding whose width
 cannot be inferred (match payload, loop variable, destructuring) stays
 unknown, a `const` initializer must be a constant expression (a literal,
 another `const`, or a computation over constants; a call, member/index read,

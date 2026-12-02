@@ -5,6 +5,10 @@ fn half(value: f32): f32 {
     return value / 2
 }
 
+fn loose(value: number): number {
+    return value
+}
+
 fn main() {
     let single: f32 = 1.5
     let double: f64 = 2.5
@@ -14,6 +18,8 @@ fn main() {
     let optional: f32? = single
     let fallback: f32 = optional ?? 0.0
     print(half(literal))
+    print(loose(2))
+    print(loose(2.5))
     print(sum)
     print(product)
     print(fallback)

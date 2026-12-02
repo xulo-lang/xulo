@@ -145,8 +145,11 @@
 // comparison needs matching widths (`E0201`), unary `-`/`~` on a width is
 // `E0003`, `f32`/`f64` are widths too (literals adapt; neither a fixed width
 // nor another float width satisfies `number`: binding `E0201`, assignment
-// `E0003`, argument `E0202`, return `E0203`), and a binding whose width cannot
-// be inferred stays unknown, a
+// `E0003`, argument `E0202`, return `E0203`), a fixed width also cannot flow
+// into a `number` parameter/field/payload (`E0202`, payload `E0003`) or a
+// `List<number>` (`E0201`), and a `number` function's tail expression is
+// judged like `return` (`E0003`). A binding whose width cannot be inferred
+// stays unknown, a
 // `const` initializer's integer arithmetic folds for division/remainder by
 // zero and a shift outside `0..=63` (`E0210`), and
 // ranges, optional
@@ -209,6 +212,10 @@ pub struct Binding {
     /// Whether `written_width` is known (`""` means a plain `number`). A
     /// match payload or loop variable starts unknown.
     pub width_known: bool,
+    /// For a `List<e>` binding whose element is a numeric width (including
+    /// the loose `number` layer), the element width stage 0 tracks for later
+    /// `List<…>` conversions; `""` when the element is not numeric.
+    pub list_width: string,
     /// Whether the binding names a nested `fn` declaration. A call resolves
     /// through the local signature instead of the value's function type (a
     /// generic function's value type is only its first type parameter).
@@ -440,6 +447,9 @@ pub struct Checker {
     /// Whether the body's return annotation is the loose `number`/`int` layer,
     /// so a fixed width cannot be returned back to it.
     pub current_return_number: bool,
+    /// The written numeric width of the last block's tail expression, set by
+    /// `check_block` while the block's scope (and its bindings) are still live.
+    pub tail_value_width: string,
     /// Whether `self` is mutable in the method body being checked (`mut self`).
     pub self_mut: bool,
     /// Number of enclosing `for`/`while` loops in the body being checked. A
@@ -508,6 +518,7 @@ pub fn check(root: Node): CheckResult {
         current_return: "unit",
         current_return_width: "",
         current_return_number: false,
+        tail_value_width: "",
         self_mut: false,
         loop_depth: 0,
         in_async: false,

@@ -1,0 +1,5 @@
+fn main() {
+    let narrow: List<i8> = []
+    let loose: List<number> = narrow
+    print(loose)
+}

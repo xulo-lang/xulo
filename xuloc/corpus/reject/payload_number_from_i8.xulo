@@ -1,0 +1,9 @@
+enum Value {
+    One(number)
+}
+
+fn main() {
+    let narrow: i8 = 1
+    let value = Value::One(narrow)
+    print(value)
+}

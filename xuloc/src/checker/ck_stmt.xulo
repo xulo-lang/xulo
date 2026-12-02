@@ -175,6 +175,18 @@ pub fn check_function(ck: mut Checker, item: Node) {
                     + body_ty + "`",
             )
         }
+        if ck.error == "" and item.value != "main" and ck.current_return_number
+            and body_ty != "unknown" and body_ty != "unit"
+        {
+            let value_w = ck.tail_value_width
+            if value_w != "@skip" and value_w != "@literal" and value_w != "@float"
+                and value_w != ""
+            {
+                ck_diag::fail(ck, body, "E0003",
+                    "return type mismatch: expected `number`, found `"
+                        + width_display(value_w) + "`")
+            }
+        }
     }
     ck_diag::leave_scope(ck)
     ck.self_mut = saved_self_mut
@@ -298,6 +310,18 @@ pub fn check_local_fn(ck: mut Checker, item: Node) {
                 "return type mismatch: expected `" + resolved.ret + "`, found `"
                     + body_ty + "`",
             )
+        }
+        if ck.error == "" and ck.current_return_number
+            and body_ty != "unknown" and body_ty != "unit"
+        {
+            let value_w = ck.tail_value_width
+            if value_w != "@skip" and value_w != "@literal" and value_w != "@float"
+                and value_w != ""
+            {
+                ck_diag::fail(ck, body, "E0003",
+                    "return type mismatch: expected `number`, found `"
+                        + width_display(value_w) + "`")
+            }
         }
     }
     ck_diag::leave_scope(ck)
@@ -432,6 +456,18 @@ pub fn check_method(ck: mut Checker, item: Node, owner: string) {
                 "return type mismatch: expected `" + sig.ret + "`, found `"
                     + body_ty + "`",
             )
+        }
+        if ck.error == "" and ck.current_return_number
+            and body_ty != "unknown" and body_ty != "unit"
+        {
+            let value_w = ck.tail_value_width
+            if value_w != "@skip" and value_w != "@literal" and value_w != "@float"
+                and value_w != ""
+            {
+                ck_diag::fail(ck, body, "E0003",
+                    "return type mismatch: expected `number`, found `"
+                        + width_display(value_w) + "`")
+            }
         }
     }
     ck_diag::leave_scope(ck)
@@ -1333,6 +1369,11 @@ pub fn check_let(ck: mut Checker, item: Node) {
                         let elem = part.children[0]
                         if elem.kind == "TypeName" and ck_types::is_numeric_width(elem.value) {
                             list_width = elem.value
+                        } else if elem.kind == "TypeName"
+                            and (elem.value == "number" or elem.value == "int"
+                                or elem.value == "float")
+                        {
+                            list_width = "number"
                         }
                     }
                 }
@@ -1431,11 +1472,25 @@ pub fn check_let(ck: mut Checker, item: Node) {
                 }
             }
         }
-        if known and element_width != list_width {
+        if known and element_width != list_width
+            and !(list_width == "number" and element_width == "")
+        {
             ck_diag::fail(ck,
                 initializer,
                 "E0201",
                 "cannot bind a value of type `List<" + width_display(element_width)
+                    + ">` to `let " + item.value + ": List<" + list_width + ">`",
+            )
+            return
+        }
+    }
+    if list_width != "" and initializer.kind == "Name" {
+        let source_width = ck_diag::binding_list_width(ck, initializer.value)
+        if source_width != "" and source_width != list_width {
+            ck_diag::fail(ck,
+                initializer,
+                "E0201",
+                "cannot bind a value of type `List<" + width_display(source_width)
                     + ">` to `let " + item.value + ": List<" + list_width + ">`",
             )
             return
@@ -1533,6 +1588,9 @@ pub fn check_let(ck: mut Checker, item: Node) {
     let bound = bind_let(ck, item, item.value, ty, decl_mut, decl_shared)
     if bound and width_known {
         ck_diag::note_binding_width(ck, item.value, width)
+    }
+    if bound and list_width != "" {
+        ck_diag::note_binding_list_width(ck, item.value, list_width)
     }
 }
 
@@ -1667,6 +1725,21 @@ pub fn check_struct_object(ck: mut Checker, node: Node, index: number) {
                     + sig.fields[target].ty + "`, found `" + ty + "`",
             )
             return
+        }
+        if sig.fields[target].ty == "number" {
+            let value_w = value_width(ck, child.children[0])
+            if value_w != "@skip" and value_w != "@literal" and value_w != "@float"
+                and value_w != ""
+            {
+                ck_diag::fail(ck,
+                    node,
+                    "E0202",
+                    "field `" + sig.fields[target].name + "` of `" + sig.name
+                        + "` expects `number`, found `"
+                        + width_display(value_w) + "`",
+                )
+                return
+            }
         }
     }
     f = 0
@@ -1840,6 +1913,11 @@ pub fn check_block(ck: mut Checker, block: Node, value_used: bool): string {
             stmt,
             value_used and index == block.children.len - 1,
         )
+        if stmt.kind == "ExprStmt" and stmt.children.len > 0 {
+            ck.tail_value_width = value_width(ck, stmt.children[0])
+        } else {
+            ck.tail_value_width = "@skip"
+        }
         index = index + 1
     }
     ck_diag::leave_scope(ck)

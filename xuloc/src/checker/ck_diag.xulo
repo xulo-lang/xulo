@@ -90,6 +90,7 @@ fn bind_with(ck: mut Checker, name: string, ty: string, is_mut: bool,
         is_const: false,
         written_width: "",
         width_known: false,
+        list_width: "",
         is_fn: false,
     ))
 }
@@ -212,6 +213,33 @@ pub fn note_binding_width(ck: mut Checker, name: string, width: string) {
             return
         }
     }
+}
+
+/// Record the numeric element width of a `List<…>` binding (`i8`, `f32`, or
+/// `"number"` for the loose layer).
+pub fn note_binding_list_width(ck: mut Checker, name: string, width: string) {
+    let mut i = ck.bindings.len
+    while i > 0 {
+        i = i - 1
+        let active = ck.bindings[i].scope
+        if ck.bindings[i].name == name and scope_active(ck, active) {
+            ck.bindings[i].list_width = width
+            return
+        }
+    }
+}
+
+/// The numeric list element width recorded for `name`, or `""`.
+pub fn binding_list_width(ck: Checker, name: string): string {
+    let mut i = ck.bindings.len
+    while i > 0 {
+        i = i - 1
+        let binding = ck.bindings[i]
+        if binding.name == name and scope_active(ck, binding.scope) {
+            return binding.list_width
+        }
+    }
+    return ""
 }
 
 pub fn binding_width(ck: Checker, name: string): string {

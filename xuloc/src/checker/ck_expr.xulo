@@ -1208,6 +1208,21 @@ fn check_sig_call(ck: mut Checker, node: Node, name: string, sig: FuncSig,
                 )
             }
         }
+        if ck.error == "" and param_w == ""
+            and ck_decls::param_number_at(sig.decl, w, false)
+        {
+            let value_w = ck_stmt::value_width(ck, arg_nodes[w])
+            if value_w != "@skip" and value_w != "@literal" and value_w != "@float"
+                and value_w != ""
+            {
+                ck_diag::fail(ck,
+                    node,
+                    "E0202",
+                    "argument to `" + name + "` must be `number`, found `"
+                        + ck_stmt::width_display(value_w) + "`",
+                )
+            }
+        }
         w = w + 1
     }
     if sig.type_params.len > 0 {
@@ -1705,6 +1720,21 @@ pub fn check_struct_constructor(ck: mut Checker, node: Node, index: number,
                 return ck_decls::struct_canonical(ck, index)
             }
         }
+        if field_width == "" and a < nodes.len and sig.fields[target].ty == "number" {
+            let value_w = ck_stmt::value_width(ck, nodes[a])
+            if value_w != "@skip" and value_w != "@literal" and value_w != "@float"
+                and value_w != ""
+            {
+                ck_diag::fail(ck,
+                    node,
+                    "E0202",
+                    "field `" + sig.fields[target].name + "` of `" + sig.name
+                        + "` expects `number`, found `"
+                        + ck_stmt::width_display(value_w) + "`",
+                )
+                return ck_decls::struct_canonical(ck, index)
+            }
+        }
         a = a + 1
     }
     f = 0
@@ -1844,6 +1874,20 @@ pub fn check_variant_constructor(ck: mut Checker, node: Node, enum_index: number
                     "E0003",
                     "argument to `" + path + "` must be `" + field_width
                         + "`, found `" + found + "`",
+                )
+                return ck_decls::enum_canonical(ck, enum_index)
+            }
+        }
+        if field_width == "" and i < nodes.len and fields[target].ty == "number" {
+            let value_w = ck_stmt::value_width(ck, nodes[i])
+            if value_w != "@skip" and value_w != "@literal" and value_w != "@float"
+                and value_w != ""
+            {
+                ck_diag::fail(ck,
+                    node,
+                    "E0003",
+                    "argument to `" + path + "` must be `number`, found `"
+                        + ck_stmt::width_display(value_w) + "`",
                 )
                 return ck_decls::enum_canonical(ck, enum_index)
             }

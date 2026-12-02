@@ -1,0 +1,8 @@
+fn widen(): number {
+    let narrow: i8 = 1
+    narrow
+}
+
+fn main() {
+    print(widen())
+}

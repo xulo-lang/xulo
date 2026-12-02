@@ -2168,6 +2168,35 @@ pub fn param_width_at(decl: Node, index: number, skip_self: bool): string {
     return ""
 }
 
+/// Whether parameter `index` writes the loose `number`/`int`/`float` layer.
+pub fn param_number_at(decl: Node, index: number, skip_self: bool): bool {
+    let mut seen = 0
+    for child in decl.children {
+        if child.kind == "Param" {
+            let is_self = child.value == "self" or child.value == "mut self"
+            if is_self and skip_self {
+                continue
+            }
+            if seen == index {
+                if is_self {
+                    return false
+                }
+                for part in child.children {
+                    if part.kind == "TypeName"
+                        and (part.value == "number" or part.value == "int"
+                            or part.value == "float")
+                    {
+                        return true
+                    }
+                }
+                return false
+            }
+            seen = seen + 1
+        }
+    }
+    return false
+}
+
 pub fn param_shared_at(decl: Node, index: number, skip_self: bool): bool {
     let mut seen = 0
     for child in decl.children {

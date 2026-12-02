@@ -1,0 +1,5 @@
+fn main() {
+    let floating: List<f32> = []
+    let loose: List<number> = floating
+    print(loose)
+}
