@@ -1,0 +1,8 @@
+fn single(): f32 {
+    let wide: f64 = 1.5
+    return wide
+}
+
+fn main() {
+    print(single())
+}

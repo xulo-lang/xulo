@@ -605,6 +605,18 @@ pub fn is_integer_width(name: string): bool {
         or name == "i64" or name == "isize"
 }
 
+/// A fixed floating-point width. It is not `number`: stage 0 keeps `f32` and
+/// `f64` distinct and rejects a binding in either direction.
+pub fn is_float_width(name: string): bool {
+    return name == "f32" or name == "f64"
+}
+
+/// A written numeric width the checker carries separately from the `number`
+/// type string (integer width or `f32`/`f64`).
+pub fn is_numeric_width(name: string): bool {
+    return is_integer_width(name) or is_float_width(name)
+}
+
 pub fn is_optional(ck: Checker, ty: string): bool {
     if ty.len == 0 {
         return false

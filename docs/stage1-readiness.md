@@ -152,11 +152,11 @@ non-generic enums with `match` patterns, tuples, type aliases, builtin
 closures, nested functions (check-only; the backend does not lower them yet),
 the prelude `Task<T>` type (check-only), method values (check-only), `impl`
 header validation and trait-impl conformance (including `Display`/`Debug`),
-unions, concurrency, extern, generics,
+fixed `f32`/`f64` widths, unions, concurrency, extern, generics,
 and imports). Stage 1 and
 stage 0
 agree on accept/reject for all twenty-two accepted files and all two hundred
-thirteen rejected files, and D4 aligns their
+twenty-three rejected files, and D4 aligns their
 diagnostic codes as well; rejected diagnostics carry `file:line:column`, an `E…`
 code, and exit 1. Evidence:
 `crates/xulo-cli/tests/stage1.rs::stage1_check_agrees_with_stage0_on_the_corpus`

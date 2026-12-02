@@ -1931,7 +1931,7 @@ pub fn resolve_structs(ck: mut Checker) {
                 if ck_types::is_type_node(ck, child) {
                     ty = ck_types::type_of(ck, child)
                     if child.kind == "TypeName"
-                        and ck_types::is_integer_width(child.value)
+                        and ck_types::is_numeric_width(child.value)
                     {
                         width = child.value
                     }
@@ -2155,7 +2155,7 @@ pub fn param_width_at(decl: Node, index: number, skip_self: bool): string {
                 }
                 for part in child.children {
                     if part.kind == "TypeName"
-                        and ck_types::is_integer_width(part.value)
+                        and ck_types::is_numeric_width(part.value)
                     {
                         return part.value
                     }
@@ -2998,7 +2998,7 @@ pub fn resolve_enums(ck: mut Checker) {
                                     ty = ck_types::type_of(ck, type_child)
                                     node = type_child
                                     if type_child.kind == "TypeName"
-                                        and ck_types::is_integer_width(type_child.value)
+                                        and ck_types::is_numeric_width(type_child.value)
                                     {
                                         width = type_child.value
                                     }
@@ -3013,7 +3013,7 @@ pub fn resolve_enums(ck: mut Checker) {
                         } else if ck_types::is_type_node(ck, part) {
                             let mut width = ""
                             if part.kind == "TypeName"
-                                and ck_types::is_integer_width(part.value)
+                                and ck_types::is_numeric_width(part.value)
                             {
                                 width = part.value
                             }

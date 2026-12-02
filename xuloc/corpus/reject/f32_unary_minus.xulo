@@ -1,0 +1,5 @@
+fn main() {
+    let single: f32 = 1.5
+    let negated: f32 = -single
+    print(negated)
+}

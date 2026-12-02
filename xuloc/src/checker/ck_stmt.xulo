@@ -117,6 +117,7 @@ pub fn check_function(ck: mut Checker, item: Node) {
     let sig = ck.functions[index]
     ck.current_return = sig.ret
     ck.current_return_width = ""
+    ck.current_return_number = false
     // A function body starts a fresh context: `break`/`continue` only target a
     // loop in this body, and only an `async fn` may `await`.
     let saved_loop_depth = ck.loop_depth
@@ -125,7 +126,10 @@ pub fn check_function(ck: mut Checker, item: Node) {
     ck.in_async = ck_util::has_child_kind(item, "Async")
     for child in item.children {
         if child.kind == "TypeName" {
-            ck.current_return_width = written_integer_width(child)
+            ck.current_return_width = written_numeric_width(child)
+            if child.value == "number" or child.value == "int" or child.value == "float" {
+                ck.current_return_number = true
+            }
         }
     }
     let saved_self_mut = ck.self_mut
@@ -237,14 +241,19 @@ pub fn check_local_fn(ck: mut Checker, item: Node) {
     }
     let saved_return = ck.current_return
     let saved_return_width = ck.current_return_width
+    let saved_return_number = ck.current_return_number
     let saved_self_mut = ck.self_mut
     let saved_loop_depth = ck.loop_depth
     let saved_in_async = ck.in_async
     ck.current_return = resolved.ret
     ck.current_return_width = ""
+    ck.current_return_number = false
     for child in item.children {
         if child.kind == "TypeName" {
-            ck.current_return_width = written_integer_width(child)
+            ck.current_return_width = written_numeric_width(child)
+            if child.value == "number" or child.value == "int" or child.value == "float" {
+                ck.current_return_number = true
+            }
         }
     }
     // A nested declaration is its own function: no `self`, no enclosing loop,
@@ -297,14 +306,16 @@ pub fn check_local_fn(ck: mut Checker, item: Node) {
     ck.in_async = saved_in_async
     ck.current_return = saved_return
     ck.current_return_width = saved_return_width
+    ck.current_return_number = saved_return_number
 }
 
 /// Check a macro implementation's body with its one parameter bound as
 /// `unknown`: calls, locals, assignments, and returns are still checked, while
-/// every `ast::…` value stays opaque.
+/// every `ast::鈥 value stays opaque.
 pub fn check_macro_body(ck: mut Checker, item: Node) {
     ck.current_return = "unknown"
     ck.current_return_width = ""
+    ck.current_return_number = false
     let saved_self_mut = ck.self_mut
     ck.self_mut = false
     // A macro is never `async` and owns no loop context.
@@ -357,6 +368,7 @@ pub fn check_method(ck: mut Checker, item: Node, owner: string) {
     let sig = ck.methods[index]
     ck.current_return = sig.ret
     ck.current_return_width = ""
+    ck.current_return_number = false
     // Like a free function, a method body starts a fresh context.
     let saved_loop_depth = ck.loop_depth
     let saved_in_async = ck.in_async
@@ -364,7 +376,10 @@ pub fn check_method(ck: mut Checker, item: Node, owner: string) {
     ck.in_async = ck_util::has_child_kind(item, "Async")
     for child in item.children {
         if child.kind == "TypeName" {
-            ck.current_return_width = written_integer_width(child)
+            ck.current_return_width = written_numeric_width(child)
+            if child.value == "number" or child.value == "int" or child.value == "float" {
+                ck.current_return_number = true
+            }
         }
     }
     let mut receiver_mut = false
@@ -692,7 +707,7 @@ fn check_const_expr(ck: mut Checker, node: Node) {
         }
         let head = parts[0]
         if head == "self" or head == "super" {
-            // `self::…`/`super::…` in an expression is `E0003`; the
+            // `self::鈥/`super::鈥 in an expression is `E0003`; the
             // expression checker reports it.
             return
         }
@@ -746,10 +761,6 @@ fn is_constant_name(ck: Checker, name: string): bool {
     return true
 }
 
-fn is_integer_width(name: string): bool {
-    return ck_types::is_integer_width(name)
-}
-
 fn text_prefix(text: string, prefix: string): bool {
     if text.len < prefix.len {
         return false
@@ -758,7 +769,7 @@ fn text_prefix(text: string, prefix: string): bool {
 }
 
 /// Decimal digits for an integer literal, or `""` when the text is not an
-/// integer (`1.5`, a suffix, …). Hex literals are rendered as decimal, which
+/// integer (`1.5`, a suffix, 鈥?. Hex literals are rendered as decimal, which
 /// is what stage 0 puts in the message.
 fn integer_literal_text(text: string): string {
     if text == "" {
@@ -914,8 +925,13 @@ fn literal_fits_width(text: string, width: string): bool {
     return compare_digits(digits, bound) <= 0
 }
 
-/// An integer literal must fit its written width (`E0209`).
-pub fn check_literal_width(ck: mut Checker, node: Node, width: string) {    if width == "" or ck.error != "" {
+/// An integer literal must fit its written width (`E0209`). A floating-point
+/// width accepts either a float literal or an integer literal.
+pub fn check_literal_width(ck: mut Checker, node: Node, width: string) {
+    if width == "" or ck.error != "" {
+        return
+    }
+    if ck_types::is_float_width(width) {
         return
     }
     let text = int_literal_text(node)
@@ -941,8 +957,8 @@ pub fn check_literal_width(ck: mut Checker, node: Node, width: string) {    if w
     }
 }
 
-fn written_integer_width(node: Node): string {
-    if node.kind == "TypeName" and is_integer_width(node.value) {
+fn written_numeric_width(node: Node): string {
+    if node.kind == "TypeName" and ck_types::is_numeric_width(node.value) {
         return node.value
     }
     return ""
@@ -983,6 +999,27 @@ pub fn check_width_expression(ck: mut Checker, node: Node) {
         if left == "@skip" or right == "@skip" {
             return
         }
+        if left == "@float" or right == "@float" {
+            let other = if left == "@float" { right } else { left }
+            if ck_types::is_integer_width(other) {
+                if width_arithmetic_op(n.value) {
+                    ck_diag::fail(ck,
+                        n,
+                        "E0201",
+                        "cannot apply `" + n.value + "` to `" + width_display(left)
+                            + "` and `" + width_display(right) + "`",
+                    )
+                } else if width_comparison_op(n.value) {
+                    ck_diag::fail(ck,
+                        n,
+                        "E0201",
+                        "cannot compare `" + width_display(left) + "` with `"
+                            + width_display(right) + "`",
+                    )
+                }
+            }
+            return
+        }
         if left == "@literal" or right == "@literal" {
             return
         }
@@ -1014,7 +1051,9 @@ pub fn check_width_expression(ck: mut Checker, node: Node) {
             return
         }
         let width = value_width(ck, n.children[0])
-        if width != "@skip" and width != "@literal" and width != "" {
+        if width != "@skip" and width != "@literal" and width != "@float"
+            and width != ""
+        {
             ck_diag::fail(ck,
                 n,
                 "E0003",
@@ -1033,11 +1072,25 @@ pub fn value_width(ck: Checker, node: Node): string {
     while n.kind == "Group" and n.children.len == 1 {
         n = n.children[0]
     }
-    if n.kind == "Literal" and int_literal_text(n) != "" {
+    if n.kind == "Literal" and ck_types::literal_type(ck, n.value) == "number" {
+        if int_literal_text(n) == "" {
+            return "@float"
+        }
         return "@literal"
     }
     if n.kind == "Unary" and n.children.len == 1 and int_literal_text(n) != "" {
         return "@literal"
+    }
+    if n.kind == "Unary" and n.children.len == 1 and n.value == "-" {
+        let inner = n.children[0]
+        if inner.kind == "Literal"
+            and ck_types::literal_type(ck, inner.value) == "number"
+        {
+            if int_literal_text(inner) == "" {
+                return "@float"
+            }
+            return "@literal"
+        }
     }
     if n.kind == "Name" {
         if ck_diag::lookup(ck, n.value) != "number" {
@@ -1059,13 +1112,15 @@ pub fn value_width(ck: Checker, node: Node): string {
             if left == "@skip" or right == "@skip" {
                 return "@skip"
             }
-            if left == "@literal" and right == "@literal" {
+            let left_literal = left == "@literal" or left == "@float"
+            let right_literal = right == "@literal" or right == "@float"
+            if left_literal and right_literal {
                 return ""
             }
-            if left == "@literal" {
+            if left_literal {
                 return right
             }
-            if right == "@literal" {
+            if right_literal {
                 return left
             }
             if left == right {
@@ -1079,8 +1134,8 @@ pub fn value_width(ck: Checker, node: Node): string {
         and (n.value == "-" or n.value == "~")
     {
         let width = value_width(ck, n.children[0])
-        if width == "@literal" {
-            return "@literal"
+        if width == "@literal" or width == "@float" {
+            return width
         }
         if width == "@skip" {
             return "@skip"
@@ -1094,10 +1149,10 @@ pub fn value_width(ck: Checker, node: Node): string {
             if index >= 0 {
                 for child in ck.functions[index].decl.children {
                     if child.kind == "TypeName" {
-                        if is_integer_width(child.value) {
+                        if ck_types::is_numeric_width(child.value) {
                             return child.value
                         }
-                        if child.value == "number" or child.value == "int" {
+                        if child.value == "number" or child.value == "int" or child.value == "float" {
                             return ""
                         }
                         return "@skip"
@@ -1111,7 +1166,7 @@ pub fn value_width(ck: Checker, node: Node): string {
 }
 
 pub fn width_display(width: string): string {
-    if width == "" {
+    if width == "" or width == "@float" or width == "@literal" {
         return "number"
     }
     return width
@@ -1140,12 +1195,12 @@ pub fn check_const(ck: mut Checker, item: Node) {
         }
         if ck_types::is_type_node(ck, child) {
             ty = ck_types::type_of(ck, child)
-            if child.kind == "TypeName" and is_integer_width(child.value) {
+            if child.kind == "TypeName" and ck_types::is_numeric_width(child.value) {
                 width = child.value
                 width_name = child.value
                 width_annotated = true
             } else if child.kind == "TypeName"
-                and (child.value == "number" or child.value == "int")
+                and (child.value == "number" or child.value == "int" or child.value == "float")
             {
                 // The loose numeric layer: a fixed-width value cannot be
                 // bound back to it, so this still takes part in the width
@@ -1180,7 +1235,18 @@ pub fn check_const(ck: mut Checker, item: Node) {
     }
     if width_annotated {
         let value_w = value_width(ck, initializer)
-        if value_w != "@skip" and value_w != "@literal" and value_w != width {
+        if value_w == "@float" and ck_types::is_integer_width(width) {
+            ck_diag::fail(ck,
+                initializer,
+                "E0201",
+                "cannot bind a value of type `number` to `let " + item.value
+                    + ": " + width_name + "`",
+            )
+            return
+        }
+        if value_w != "@skip" and value_w != "@literal" and value_w != "@float"
+            and value_w != width
+        {
             ck_diag::fail(ck,
                 initializer,
                 "E0201",
@@ -1252,11 +1318,11 @@ pub fn check_let(ck: mut Checker, item: Node) {
         } else if ck_types::is_type_node(ck, child) {
             has_type = true
             ty = ck_types::type_of(ck, child)
-            if child.kind == "TypeName" and is_integer_width(child.value) {
+            if child.kind == "TypeName" and ck_types::is_numeric_width(child.value) {
                 width = child.value
                 width_known = true
             } else if child.kind == "TypeName"
-                and (child.value == "number" or child.value == "int")
+                and (child.value == "number" or child.value == "int" or child.value == "float")
             {
                 width = ""
                 width_known = true
@@ -1265,7 +1331,7 @@ pub fn check_let(ck: mut Checker, item: Node) {
                 for part in child.children {
                     if part.kind == "TypeArgs" and part.children.len > 0 {
                         let elem = part.children[0]
-                        if elem.kind == "TypeName" and is_integer_width(elem.value) {
+                        if elem.kind == "TypeName" and ck_types::is_numeric_width(elem.value) {
                             list_width = elem.value
                         }
                     }
@@ -1293,7 +1359,7 @@ pub fn check_let(ck: mut Checker, item: Node) {
     }
     if !width_known and !has_type {
         let inferred = value_width(ck, initializer)
-        if inferred == "@literal" or inferred == "" {
+        if inferred == "@literal" or inferred == "@float" or inferred == "" {
             width = ""
             width_known = true
         } else if inferred != "@skip" {
@@ -1307,12 +1373,39 @@ pub fn check_let(ck: mut Checker, item: Node) {
     }
     if width != "" {
         let value_w = value_width(ck, initializer)
-        if value_w != "@skip" and value_w != "@literal" and value_w != width {
+        if value_w == "@float" and ck_types::is_integer_width(width) {
+            ck_diag::fail(ck,
+                initializer,
+                "E0201",
+                "cannot bind a value of type `number` to `let " + item.value
+                    + ": " + width + "`",
+            )
+            return
+        }
+        if value_w != "@skip" and value_w != "@literal" and value_w != "@float"
+            and value_w != width
+        {
             ck_diag::fail(ck,
                 initializer,
                 "E0201",
                 "cannot bind a value of type `" + width_display(value_w)
                     + "` to `let " + item.value + ": " + width + "`",
+            )
+            return
+        }
+    }
+    if width_known and width == "" and has_type {
+        // An explicit `number`/`int`/`float` annotation is the loose layer: a
+        // fixed width (`i8`, `f32`, …) cannot be bound back to it.
+        let value_w = value_width(ck, initializer)
+        if ck.error == "" and value_w != "@skip" and value_w != "@literal"
+            and value_w != "@float" and value_w != ""
+        {
+            ck_diag::fail(ck,
+                initializer,
+                "E0201",
+                "cannot bind a value of type `" + width_display(value_w)
+                    + "` to `let " + item.value + ": number`",
             )
             return
         }
@@ -1328,7 +1421,7 @@ pub fn check_let(ck: mut Checker, item: Node) {
                 known = false
             } else {
                 let mut concrete = element_w
-                if element_w == "@literal" {
+                if element_w == "@literal" or element_w == "@float" {
                     concrete = ""
                 }
                 if element_width == "" {
@@ -1369,7 +1462,7 @@ pub fn check_let(ck: mut Checker, item: Node) {
         for part in array_node.children {
             if part.kind == "TypeArgs" and part.children.len > 0 {
                 let elem = part.children[0]
-                if elem.kind == "TypeName" and is_integer_width(elem.value) {
+                if elem.kind == "TypeName" and ck_types::is_numeric_width(elem.value) {
                     elem_width = elem.value
                 }
             }
@@ -1380,18 +1473,22 @@ pub fn check_let(ck: mut Checker, item: Node) {
                 if value_w == "@skip" or value_w == "@literal" {
                     continue
                 }
-                if value_w != elem_width {
+                let mut compare_w = value_w
+                if value_w == "@float" {
+                    compare_w = ""
+                }
+                if compare_w != elem_width {
                     ck_diag::fail(ck,
                         element,
                         "E0202",
                         "array element must be `" + elem_width
-                            + "`, found `" + width_display(value_w) + "`",
+                            + "`, found `" + width_display(compare_w) + "`",
                     )
                     return
                 }
             }
         }
-        // `let a: Array<T, N> = [ … ]`: a literal length is checked against a
+        // `let a: Array<T, N> = [ 鈥?]`: a literal length is checked against a
         // literal `N` (E0815); a const parameter is not known statically
         // (E0818). A non-literal initializer keeps the partial model.
         let mut len_node = item
@@ -1894,6 +1991,30 @@ pub fn check_assign(ck: mut Checker, stmt: Node) {
         if ck.error != "" {
             return
         }
+        if ck_diag::binding_width_known(ck, stmt.children[0].value) {
+            let value_w = value_width(ck, stmt.children[1])
+            if value_w == "@float" and ck_types::is_integer_width(width) {
+                ck_diag::fail(ck,
+                    stmt,
+                    "E0003",
+                    "cannot assign a value of type `number` to `"
+                        + stmt.children[0].value + ": " + width + "`",
+                )
+                return
+            }
+            if value_w != "@skip" and value_w != "@literal" and value_w != "@float"
+                and value_w != width
+            {
+                ck_diag::fail(ck,
+                    stmt,
+                    "E0003",
+                    "cannot assign a value of type `" + width_display(value_w)
+                        + "` to `" + stmt.children[0].value + ": "
+                        + width_display(width) + "`",
+                )
+                return
+            }
+        }
     }
     let lhs = place_type(ck, stmt.children[0])
     let rhs = ck_expr::check_expr(ck, stmt.children[1])
@@ -1950,12 +2071,37 @@ pub fn check_return(ck: mut Checker, stmt: Node) {
         }
         if width != "" {
             let value_w = value_width(ck, stmt.children[0])
-            if value_w != "@skip" and value_w != "@literal" and value_w != width {
+            if value_w == "@float" and ck_types::is_integer_width(width) {
+                ck_diag::fail(ck,
+                    stmt.children[0],
+                    "E0203",
+                    "return type mismatch: expected `" + width
+                        + "`, found `number`",
+                )
+                return
+            }
+            if value_w != "@skip" and value_w != "@literal" and value_w != "@float"
+                and value_w != width
+            {
                 ck_diag::fail(ck,
                     stmt.children[0],
                     "E0203",
                     "return type mismatch: expected `" + width
                         + "`, found `" + width_display(value_w) + "`",
+                )
+                return
+            }
+        } else if ck.current_return_number {
+            // The loose `number`/`int` layer cannot take a fixed width back.
+            let value_w = value_width(ck, stmt.children[0])
+            if value_w != "@skip" and value_w != "@literal" and value_w != "@float"
+                and value_w != ""
+            {
+                ck_diag::fail(ck,
+                    stmt.children[0],
+                    "E0203",
+                    "return type mismatch: expected `number`, found `"
+                        + width_display(value_w) + "`",
                 )
                 return
             }

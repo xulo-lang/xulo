@@ -68,7 +68,7 @@ corpus is not compiled by the package, so they stay outside `src/`.
 | `xuloc/runtime/runtime_*.inc` | One module each: tagged values/containers, operators, rendering, method dispatch, `std::regex`, `std::fs`/`std::os`/`std::process`, `std::io`'s readers and terminal probes (its writes live with the renderer), `std::net`'s TCP sockets, `std::json`, `std::path`, `std::math`, `std::fmt`, `std::time`, `std::process::exec` |
 | `xuloc/corpus/accept/` | Files stage 1 and stage 0 must both accept; `.expected` files hold their compiled output |
 | `xuloc/corpus/reject/` | Files both must reject, with a coded semantic diagnostic |
-| `xuloc/corpus/check/` | Programs the checker accepts but the bootstrap backend cannot lower yet (nested `fn` declarations, `Task<T>` annotations, method values, `use`-resolved `impl` headers, `Display` impls) |
+| `xuloc/corpus/check/` | Programs the checker accepts but the bootstrap backend cannot lower yet (nested `fn` declarations, `Task<T>` annotations, method values, `use`-resolved `impl` headers, `Display` impls, fixed float widths) |
 | `xuloc/src/main.xulo` | CLI: `tokens`, `parse`, `check`, and `build` modes, diagnostics, exit status |
 | `xuloc/src/tests.xulo` | Stage 1's own `#[test]` functions, including self-parse and corpus checks |
 
@@ -368,7 +368,10 @@ binding, an enum payload rejects a `number`/out-of-range literal (`E0003`),
 a `const` carries its width, a simple call carries its user function's
 written return width, arithmetic keeps a width (`u8 + 1` is `u8`, while
 `u8 + u16`/`number + u8` is `E0201`), a comparison needs matching widths
-(`E0201`), unary `-`/`~` on a width is `E0003`, and a binding whose width
+(`E0201`), unary `-`/`~` on a width is `E0003`, `f32`/`f64` are widths too
+(literals adapt; a fixed float width does not interchange with `number` or the
+other float width: binding `E0201`, assignment `E0003`, argument `E0202`,
+return `E0203`), and a binding whose width
 cannot be inferred (match payload, loop variable, destructuring) stays
 unknown, a `const` initializer must be a constant expression (a literal,
 another `const`, or a computation over constants; a call, member/index read,

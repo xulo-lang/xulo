@@ -1,0 +1,4 @@
+fn main() {
+    let small: i8 = 1.5
+    print(small)
+}

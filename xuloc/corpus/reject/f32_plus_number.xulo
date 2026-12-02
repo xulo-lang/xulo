@@ -1,0 +1,6 @@
+fn main() {
+    let single: f32 = 1.5
+    let loose: number = 1
+    let sum = single + loose
+    print(sum)
+}

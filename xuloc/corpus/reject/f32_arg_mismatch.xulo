@@ -1,0 +1,8 @@
+fn half(value: f32): f32 {
+    return value / 2
+}
+
+fn main() {
+    let double: f64 = 1.5
+    print(half(double))
+}

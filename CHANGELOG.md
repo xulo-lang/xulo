@@ -26,6 +26,17 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker now carries `f32`/`f64` as fixed numeric widths: numeric
+  literals adapt to the written width, and a fixed width does not interchange
+  with `number` or the other float width (binding `E0201`, assignment `E0003`,
+  argument `E0202`, return `E0203`); arithmetic and comparisons keep the
+  width, `i8 + 1.5` is `E0201`, and unary `-` rejects a float width (`E0003`).
+  The loose `number`/`int`/`float` layer likewise rejects a fixed width on
+  `let`, `const`, assignment, and return, and a `List<f32>` literal is
+  `List<number>` like the integer case. `check/float_widths.xulo` and
+  `reject/{f32_from_f64,number_from_f32,f32_plus_number,f32_unary_minus,
+  f32_assign_number,f32_arg_mismatch,f32_return_mismatch,f32_list_literal,
+  f32_compare_number,i8_float_lit}.xulo` pin it.
 - Stage 1's checker now checks trait-impl conformance: every declared method
   must be implemented (`E0802`), only declared methods may appear (`E0804`),
   and the receiver, async-ness, arity, parameter types, and return type must

@@ -177,6 +177,7 @@ fn checker_accepts_the_check_only_corpus() {
         "xuloc/corpus/check/method_values.xulo",
         "xuloc/corpus/check/impl_headers.xulo",
         "xuloc/corpus/check/display_impl.xulo",
+        "xuloc/corpus/check/float_widths.xulo",
     ]
     for path in files {
         match std::fs::read(path) {
@@ -314,6 +315,16 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/display_param_wrong.xulo",
         "xuloc/corpus/reject/trait_self_mismatch.xulo",
         "xuloc/corpus/reject/trait_async_mismatch.xulo",
+        "xuloc/corpus/reject/f32_from_f64.xulo",
+        "xuloc/corpus/reject/number_from_f32.xulo",
+        "xuloc/corpus/reject/f32_plus_number.xulo",
+        "xuloc/corpus/reject/f32_unary_minus.xulo",
+        "xuloc/corpus/reject/f32_assign_number.xulo",
+        "xuloc/corpus/reject/f32_arg_mismatch.xulo",
+        "xuloc/corpus/reject/f32_return_mismatch.xulo",
+        "xuloc/corpus/reject/f32_list_literal.xulo",
+        "xuloc/corpus/reject/f32_compare_number.xulo",
+        "xuloc/corpus/reject/i8_float_lit.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

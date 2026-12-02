@@ -143,7 +143,10 @@
 // simple call carries its user function's written return width, arithmetic
 // keeps a width (`u8 + 1` is `u8`, `u8 + u16`/`number + u8` is `E0201`), a
 // comparison needs matching widths (`E0201`), unary `-`/`~` on a width is
-// `E0003`, and a binding whose width cannot be inferred stays unknown, a
+// `E0003`, `f32`/`f64` are widths too (literals adapt; neither a fixed width
+// nor another float width satisfies `number`: binding `E0201`, assignment
+// `E0003`, argument `E0202`, return `E0203`), and a binding whose width cannot
+// be inferred stays unknown, a
 // `const` initializer's integer arithmetic folds for division/remainder by
 // zero and a shift outside `0..=63` (`E0210`), and
 // ranges, optional
@@ -434,6 +437,9 @@ pub struct Checker {
     pub current_return: string,
     /// The written return type (`u8`, `i64`, …) when it is an integer width.
     pub current_return_width: string,
+    /// Whether the body's return annotation is the loose `number`/`int` layer,
+    /// so a fixed width cannot be returned back to it.
+    pub current_return_number: bool,
     /// Whether `self` is mutable in the method body being checked (`mut self`).
     pub self_mut: bool,
     /// Number of enclosing `for`/`while` loops in the body being checked. A
@@ -501,6 +507,7 @@ pub fn check(root: Node): CheckResult {
         next_scope: 1,
         current_return: "unit",
         current_return_width: "",
+        current_return_number: false,
         self_mut: false,
         loop_depth: 0,
         in_async: false,

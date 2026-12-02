@@ -1,0 +1,6 @@
+fn main() {
+    let mut single: f32 = 1.5
+    let loose: number = 2.5
+    single = loose
+    print(single)
+}

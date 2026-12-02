@@ -1190,7 +1190,16 @@ fn check_sig_call(ck: mut Checker, node: Node, name: string, sig: FuncSig,
         ck_stmt::check_literal_width(ck, arg_nodes[w], param_w)
         if ck.error == "" and param_w != "" {
             let value_w = ck_stmt::value_width(ck, arg_nodes[w])
-            if value_w != "@skip" and value_w != "@literal" and value_w != param_w {
+            if value_w == "@float" and ck_types::is_integer_width(param_w) {
+                ck_diag::fail(ck,
+                    node,
+                    "E0202",
+                    "argument to `" + name + "` must be `" + param_w
+                        + "`, found `number`",
+                )
+            } else if value_w != "@skip" and value_w != "@literal"
+                and value_w != "@float" and value_w != param_w
+            {
                 ck_diag::fail(ck,
                     node,
                     "E0202",
@@ -1680,6 +1689,9 @@ pub fn check_struct_constructor(ck: mut Checker, node: Node, index: number,
             } else if value_w == "@literal" {
                 found = "number"
                 fits = ck_stmt::literal_fits_width_node(nodes[a], field_width)
+            } else if value_w == "@float" {
+                found = "number"
+                fits = ck_types::is_float_width(field_width)
             } else if value_w != field_width {
                 fits = false
             }
@@ -1820,6 +1832,9 @@ pub fn check_variant_constructor(ck: mut Checker, node: Node, enum_index: number
             } else if value_w == "@literal" {
                 found = "number"
                 fits = ck_stmt::literal_fits_width_node(nodes[i], field_width)
+            } else if value_w == "@float" {
+                found = "number"
+                fits = ck_types::is_float_width(field_width)
             } else if value_w != field_width {
                 fits = false
             }

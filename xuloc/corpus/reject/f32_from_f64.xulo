@@ -1,0 +1,5 @@
+fn main() {
+    let single: f64 = 1.5
+    let narrowed: f32 = single
+    print(narrowed)
+}

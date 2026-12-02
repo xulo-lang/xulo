@@ -1,0 +1,21 @@
+// Gate 3 (check-only): fixed floating-point widths. `f32` and `f64` are
+// distinct from each other and from the loose `number` layer; literals adapt to
+// the written width.
+fn half(value: f32): f32 {
+    return value / 2
+}
+
+fn main() {
+    let single: f32 = 1.5
+    let double: f64 = 2.5
+    let literal: f32 = 1
+    let sum: f32 = single + 1.5
+    let product: number = 2.5 * 4.0
+    let optional: f32? = single
+    let fallback: f32 = optional ?? 0.0
+    print(half(literal))
+    print(sum)
+    print(product)
+    print(fallback)
+    print(`${single}`)
+}
