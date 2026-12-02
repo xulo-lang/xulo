@@ -5,6 +5,35 @@ use super::{Checker, ImportSig, GlobSig, ModuleSig};
 use super::ck_util;
 use super::ck_diag;
 
+/// `mod` and `use` headers must precede every other declaration in a module
+/// body (spec modules/source-files.md, `E0605`). The rule applies to every
+/// inline module body.
+pub fn validate_header_order(ck: mut Checker, items: Node) {
+    let mut seen_body = false
+    for item in items.children {
+        if item.kind == "ModBody" or item.kind == "Pub" or item.kind == "Async"
+            or item.kind == "Attribute"
+        {
+            continue
+        }
+        let is_header = item.kind == "Mod" or item.kind == "Use"
+        if is_header and seen_body {
+            ck_diag::fail(ck,
+                item,
+                "E0605",
+                "module and use declarations must appear at the top of the file",
+            )
+            return
+        }
+        if !is_header {
+            seen_body = true
+        }
+        if item.kind == "Mod" and ck_util::has_child_kind(item, "ModBody") {
+            validate_header_order(ck, item)
+        }
+    }
+}
+
 pub fn module_index(ck: Checker, module_id: string): number {
     let mut i = 0
     while i < ck.modules.len {
@@ -16,7 +45,8 @@ pub fn module_index(ck: Checker, module_id: string): number {
     return -1
 }
 
-pub fn add_module(ck: mut Checker, module_id: string, parent: string, opaque: bool) {
+pub fn add_module(ck: mut Checker, module_id: string, parent: string, opaque: bool,
+                  is_pub: bool) {
     if module_index(ck, module_id) >= 0 {
         return
     }
@@ -25,6 +55,7 @@ pub fn add_module(ck: mut Checker, module_id: string, parent: string, opaque: bo
             id: module_id,
             parent: parent,
             opaque: opaque,
+            is_pub: is_pub,
             consts: [],
             imports: [],
             globs: [],

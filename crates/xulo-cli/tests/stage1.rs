@@ -556,6 +556,9 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/trait_dispatch_optional.xulo", false),
         ("xuloc/corpus/reject/trait_dispatch_arity.xulo", false),
         ("xuloc/corpus/reject/trait_dispatch_argument.xulo", false),
+        ("xuloc/corpus/reject/private_nested_module.xulo", false),
+        ("xuloc/corpus/reject/mod_after_declaration.xulo", false),
+        ("xuloc/corpus/reject/use_after_declaration.xulo", false),
     ];
     for (relative, accept) in cases {
         let file = root.join(relative);

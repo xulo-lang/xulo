@@ -342,6 +342,9 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/trait_dispatch_optional.xulo",
         "xuloc/corpus/reject/trait_dispatch_arity.xulo",
         "xuloc/corpus/reject/trait_dispatch_argument.xulo",
+        "xuloc/corpus/reject/private_nested_module.xulo",
+        "xuloc/corpus/reject/mod_after_declaration.xulo",
+        "xuloc/corpus/reject/use_after_declaration.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

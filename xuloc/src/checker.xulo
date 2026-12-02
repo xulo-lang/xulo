@@ -25,7 +25,9 @@
 // `use` paths (aliases, groups, globs), and `pub use` re-exports are modeled
 // (a module's names are unique, `E0104`, and an inline-member import must name
 // an export, `E0601`, that is `pub`, `E0602`, as must a qualified
-// `m::member` path from outside `m`; a relative `self::`/`super::` expression
+// `m::member` path from outside `m`; `mod`/`use` headers must precede every
+// other declaration (`E0605`), and a nested module reached from outside its
+// parent must be `pub` (`E0602`); a relative `self::`/`super::` expression
 // path is `E0003`; a `use type m::x` binding is type-only, so a value use is
 // `E0606`/`E0101`/`E0003`); a file-backed module is opaque
 // because the checker has no loader. A value path to a missing/private module
@@ -412,6 +414,9 @@ pub struct ModuleSig {
     pub id: string,
     pub parent: string,
     pub opaque: bool,
+    /// Whether the `mod` declaration is `pub` (nested modules require it when
+    /// accessed from outside their parent module).
+    pub is_pub: bool,
     pub consts: List<ConstSig>,
     pub imports: List<ImportSig>,
     pub globs: List<GlobSig>,
@@ -543,12 +548,13 @@ pub fn check(root: Node): CheckResult {
         column: 1,
     )
     ck_diag::enter_scope(checker)
-    ck_module::add_module(checker, "", "#", false)
+    ck_module::add_module(checker, "", "#", false, true)
     ck_decls::collect_type_names(checker, root, "")
     ck_decls::collect_macro_names(checker, root)
     ck_decls::collect_structs(checker, root, "")
     ck_decls::add_builtin_types(checker)
     ck_decls::collect_functions(checker, root, "")
+    ck_module::validate_header_order(checker, root)
     ck_module::resolve_uses(checker)
     ck_module::validate_modules(checker)
     ck_decls::validate_impl_headers(checker, root, "")

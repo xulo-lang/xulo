@@ -229,7 +229,9 @@ child's parent (including the package root), and module bodies are checked. A
 module's bound names are unique (`E0104`: duplicate imports, an import against
 a declaration or child module, or a glob member against an existing name), and
 a `use m::x` from an inline module must name an export (`E0601`) that is
-`pub` (`E0602`), a qualified `m::f`/`m::K`/`m::S` from outside `m` must exist
+`pub` (`E0602`), `mod`/`use` headers must precede every other declaration in
+every module body (`E0605`), a nested module reached from outside its parent
+must be `pub` (`E0602`), a qualified `m::f`/`m::K`/`m::S` from outside `m` must exist
 (`E0601`) and be `pub` (`E0602`; access from `m` itself and opaque/external
 modules are unchecked), a value path whose head is a known struct/`Error`/
 `Format` is `E0003` (`is not an enum`), a missing enum member is `E0003`, and

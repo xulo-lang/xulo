@@ -1,0 +1,15 @@
+mod tools {
+    pub fn value(): number {
+        return 1
+    }
+}
+
+fn first(): number {
+    return 1
+}
+
+use tools::value;
+
+fn main() {
+    print(first())
+}

@@ -1119,6 +1119,14 @@ pub fn check_call(ck: mut Checker, node: Node): string {
             return check_variant_constructor(ck, node, enum_index, name, arg_names, arg_types, arg_nodes)
         }
     }
+    if callee.kind == "Path" {
+        if reject_non_enum_path(ck, callee, name) {
+            return "unknown"
+        }
+        if check_module_member(ck, callee, name) {
+            return "unknown"
+        }
+    }
     let index = ck_decls::resolve_function(ck, ck.current_module, name, 0)
     if index == -2 {
         if callee.kind == "Path" {
@@ -1869,6 +1877,44 @@ pub fn check_struct_constructor(ck: mut Checker, node: Node, index: number,
     return ck_decls::struct_canonical(ck, index)
 }
 
+/// Whether `text` starts with `prefix + "::"`.
+fn module_path_inside(text: string, prefix: string): bool {
+    if text.len < prefix.len + 2 {
+        return false
+    }
+    return text.slice(0, prefix.len) == prefix
+        and text.slice(prefix.len, prefix.len + 1) == ":"
+}
+
+/// Walk the ancestors of `module_id`; a non-`pub` child module is visible only
+/// from its parent module or from inside itself. Reports `E0602` otherwise.
+fn check_module_visibility(ck: mut Checker, node: Node, module_id: string): bool {
+    let mut current = module_id
+    while current != "" and current != "#" {
+        let parent = ck_module::module_parent(ck, current)
+        if parent == "#" {
+            break
+        }
+        let inside = ck.current_module == parent
+            or ck.current_module == current
+            or module_path_inside(ck.current_module, current)
+        if !inside {
+            let index = ck_module::module_index(ck, current)
+            if index >= 0 and !ck.modules[index].is_pub {
+                ck_diag::fail(ck,
+                    node,
+                    "E0602",
+                    "`" + ck_module::module_leaf(current) + "` is private to `"
+                        + ck_module::module_leaf(parent) + "`",
+                )
+                return true
+            }
+        }
+        current = parent
+    }
+    return false
+}
+
 /// Diagnose a qualified path whose head resolves to a module in this file:
 /// a missing member is `E0601`, a private one `E0602`. An opaque file-backed
 /// module stays partial. Returns `true` when an error was reported.
@@ -1888,6 +1934,9 @@ fn check_module_member(ck: mut Checker, node: Node, path: string): bool {
     let module_id = ck_module::resolve_module(ck, ck.current_module, head, segments)
     if module_id == "#" or ck_module::module_opaque(ck, module_id) {
         return false
+    }
+    if check_module_visibility(ck, node, module_id) {
+        return true
     }
     let status = ck_module::module_member_status(ck, module_id, member)
     if status < 0 {

@@ -3077,7 +3077,8 @@ pub fn collect_mod(ck: mut Checker, item: Node, parent: string) {
     let inline = ck_util::has_child_kind(item, "ModBody")
     // A file-backed module lives in another file; the checker has no
     // loader, so its interface is opaque rather than "not found".
-    ck_module::add_module(ck, module_id, parent, !inline)
+    ck_module::add_module(ck, module_id, parent, !inline,
+        ck_util::has_child_kind(item, "Pub"))
     if !inline {
         return
     }

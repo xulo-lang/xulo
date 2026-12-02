@@ -1,0 +1,11 @@
+mod outer {
+    mod inner {
+        pub fn value(): number {
+            return 1
+        }
+    }
+}
+
+fn main() {
+    print(outer::inner::value())
+}

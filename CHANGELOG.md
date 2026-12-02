@@ -26,6 +26,12 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker now tracks module visibility: a nested inline module must
+  be `pub` when a path reaches it from outside its parent (`E0602`), and
+  `mod`/`use` headers must precede every other declaration in every module
+  body (`E0605`, checked before `use` resolution to win over import errors).
+  `reject/{private_nested_module,mod_after_declaration,
+  use_after_declaration}.xulo` pin it.
 - Stage 1's checker now models trait dispatch calls (`Trait::method(recv, …)`):
   the receiver must be non-optional and of a named type with
   `impl Trait for Type` (`E0003`, including stage 0's `does not implement` vs
