@@ -37,6 +37,15 @@ values, and is left to a future standard-library `std/ui` module.
   `impl S { fn f(x: Nope) }` is accepted instead of `E0003`.
   `check/impl_method_types.xulo` and
   `reject/trait_arity_no_receiver.xulo` pin both.
+- Stage 1's checker reports an undeclared type in an `impl Trait for Type`
+  method signature the way stage 0 does: as the `E0803` signature mismatch
+  (`parameter `by` must be `number`, found `Nope``, `must return `number`,
+  found `Nope``) instead of `E0003`. The message keeps the written spelling in
+  tuple, union, optional, and `List` positions (`List<Nope>`,
+  `(Nope, number)`) and prints a named application as its bare head
+  (`Map<Nope, number>` prints `Map`), matching stage 0's `Type::name()`.
+  A trait declaration's own unknown type stays `E0003`.
+  `reject/{trait_impl_unknown_param,trait_impl_unknown_return}.xulo` pin it.
 - Stage 1's checker now validates every `type` alias target in the declaration
   pass, not only when a body uses the alias: an unknown target type is
   `E0003`, a wrong generic-argument count `E0230` (e.g. an unused

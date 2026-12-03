@@ -162,7 +162,7 @@ generics, and imports).
 Stage 1 and
 stage 0
 agree on accept/reject for all twenty-two accepted files and all two hundred
-fifty-four rejected files, and D4 aligns their
+fifty-six rejected files, and D4 aligns their
 diagnostic codes as well; rejected diagnostics carry `file:line:column`, an `E…`
 code, and exit 1. Evidence:
 `crates/xulo-cli/tests/stage1.rs::stage1_check_agrees_with_stage0_on_the_corpus`
@@ -807,9 +807,9 @@ Last recorded verification (2026-11-22):
 | AOT differential suite | Every discovered example program compares byte for byte on Linux/macOS/Windows, except the two failing examples that declare `@aot-failure-shape` (normalized failure shape, T13); Windows compares the same corpus (including `ffi.xulo`) plus the stage 1 binary |
 | AOT build failure | `xupm build` exits nonzero and reports the diagnostic (`crates/xupm/tests/cli.rs`) |
 | Stage 1 smoke tests | `cargo test -p xulo-cli --test stage1` — self-parses `xuloc/src/*.xulo`, clean diagnostics, `xulo test` |
-| Stage 1 under `xupm test` | `cargo test -p xupm --test cli runs_stage1_test_file` — 18 stage 1 tests passed |
+| Stage 1 under `xupm test` | `cargo test -p xupm --test cli runs_stage1_test_file` — 20 stage 1 tests passed |
 | Stage 1 native build | `cargo test -p xupm --test aot_differential stage1_binary_matches_the_interpreter` (with `XULO_AOT_DIFFERENTIAL=1`) — interpreter and native output agree |
-| Stage 1 checker | `cargo test -p xulo-cli --test stage1 stage1_check_agrees_with_stage0_on_the_corpus` — 20 accept + 156 reject files (including inline modules, structs/methods, enums, tuples, aliases, Result/Error, collections, closures, unions, concurrency, extern, generics, generic enums/structs/methods, bounds/where, call-site type args, traits, macros, and imports) agree with stage 0 |
+| Stage 1 checker | `cargo test -p xulo-cli --test stage1 stage1_check_agrees_with_stage0_on_the_corpus` — 22 accept + 256 reject files (including inline modules, structs/methods, enums, tuples, aliases, Result/Error, collections, closures, unions, concurrency, extern, generics, generic enums/structs/methods, bounds/where, call-site type args, traits, macros, and imports) agree with stage 0 |
 | Stage 1 corpus ratchet | `cargo test -p xulo-cli --test stage1 stage1_example_corpus_tracks_baseline` — 66 files scanned, all lex and parse; `tests/stage1_examples_baseline.tsv` is empty |
 | Stage 1 self-host (WP6) | `XULO_STAGE1_BUILD=1 cargo test -p xupm --test stage1_build` — 20 passed (corpus, stage 2 self-build, T5c differential, B8b reproducible build, root-child `super` imports) in about a minute |
 

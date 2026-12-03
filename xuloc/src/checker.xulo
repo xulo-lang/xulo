@@ -517,6 +517,14 @@ pub struct Checker {
     /// types, stage 0 keeps an unknown type name as opaque text instead of
     /// reporting it. Set around that resolution so `type_of` stays quiet.
     pub lenient_types: bool,
+    /// While resolving an `impl Trait for Type` method signature, stage 0
+    /// reports an undeclared written type as `E0803` (a signature mismatch)
+    /// rather than `E0003`. `type_of` records the name in
+    /// `last_unknown_type` and leaves failing to the caller.
+    pub defer_unknown_types: bool,
+    /// The first genuinely undeclared type name seen by `type_of` while
+    /// `defer_unknown_types` is set, or `""`.
+    pub last_unknown_type: string,
     pub complete: bool,
     pub error: string,
     pub code: string,
@@ -560,6 +568,8 @@ pub fn check(root: Node): CheckResult {
         derive_macros: [],
         external_imports: [],
         lenient_types: false,
+        defer_unknown_types: false,
+        last_unknown_type: "",
         complete: true,
         error: "",
         code: "",

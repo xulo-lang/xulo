@@ -776,6 +776,8 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/alias_unknown_type.xulo", false),
         ("xuloc/corpus/reject/alias_arity.xulo", false),
         ("xuloc/corpus/reject/trait_arity_no_receiver.xulo", false),
+        ("xuloc/corpus/reject/trait_impl_unknown_param.xulo", false),
+        ("xuloc/corpus/reject/trait_impl_unknown_return.xulo", false),
     ];
     let files: Vec<PathBuf> = cases
         .iter()

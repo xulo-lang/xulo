@@ -1,0 +1,17 @@
+trait Shape {
+    fn scale(by: number): number
+}
+
+struct Circle {
+    radius: number,
+}
+
+impl Shape for Circle {
+    fn scale(by: Nope): number {
+        return by
+    }
+}
+
+fn main() {
+    print(1)
+}

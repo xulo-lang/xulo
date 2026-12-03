@@ -282,7 +282,8 @@ aside) and a struct/enum/alias receiver — an unknown trait/type or a trait
 receiver is `E0003`, resolved through `use` — a trait impl must provide every
 declared method and match its receiver, async-ness, arity (the receiver is
 excluded only when the trait declares one), parameter types, and
-return (`E0802`/`E0803`/`E0804`), `Display`/`Debug` are the prelude formatting
+return (`E0802`/`E0803`/`E0804`; an undeclared type written in the impl
+signature is the `E0803` mismatch stage 0 reports, not `E0003`), `Display`/`Debug` are the prelude formatting
 traits (`display`/`debug(self, format: Format): string`) and `Format` is a
 built-in type (`precision: number?`, `alternate: bool`), optional struct fields may be omitted, `Result`/`Error` are prelude
 types whose `Result<T, E>` payloads flow through `?`, `Result::Ok`/`Err`

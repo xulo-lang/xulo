@@ -2577,16 +2577,25 @@ pub fn resolve_method_signatures(ck: mut Checker) {
         // Stage 0 does not resolve an inherent impl method's written types; an
         // unknown name stays opaque there and is only reported when a body or
         // call actually mismatches. Keep the same looseness so a valid program
-        // is not rejected. Trait impl signatures stay strict for `E0803`.
+        // is not rejected. A trait impl keeps strict type errors, but an
+        // undeclared written type becomes the `E0803` signature mismatch
+        // stage 0 reports rather than `E0003`.
         let saved_lenient = ck.lenient_types
+        let saved_defer = ck.defer_unknown_types
         if ck.methods[i].trait_name == "" {
             ck.lenient_types = true
+        } else {
+            ck.defer_unknown_types = true
         }
         let mut names: List<string> = []
         let mut params: List<string> = []
         let mut param_templates: List<string> = []
+        let mut param_unknown: List<bool> = []
+        let mut param_written: List<string> = []
         let mut ret = "unknown"
         let mut ret_template = "unknown"
+        let mut ret_unknown = false
+        let mut ret_written = ""
         let mut min_params = 0
         let mut seen_default = false
         for child in item.children {
@@ -2597,11 +2606,18 @@ pub fn resolve_method_signatures(ck: mut Checker) {
                 names.push(child.value)
                 let mut ty = "unknown"
                 let mut template = "unknown"
+                let mut written = ""
+                let mut has_unknown = false
                 let mut has_default = false
                 for part in child.children {
                     if ck_types::is_type_node(ck, part) {
+                        ck.last_unknown_type = ""
                         ty = ck_types::type_of(ck, part)
                         template = ck_types::template_type(ck, part, type_params)
+                        has_unknown = ck.last_unknown_type != ""
+                        if has_unknown {
+                            written = ck_types::written_type(part)
+                        }
                     } else if part.kind != "Pub" and part.kind != "Async"
                         and part.kind != "Mut" and part.kind != "Shared"
                     {
@@ -2614,9 +2630,16 @@ pub fn resolve_method_signatures(ck: mut Checker) {
                 }
                 params.push(ty)
                 param_templates.push(template)
+                param_unknown.push(has_unknown)
+                param_written.push(written)
             } else if ck_types::is_type_node(ck, child) {
+                ck.last_unknown_type = ""
                 ret = ck_types::type_of(ck, child)
                 ret_template = ck_types::template_type(ck, child, type_params)
+                ret_unknown = ck.last_unknown_type != ""
+                if ret_unknown {
+                    ret_written = ck_types::written_type(child)
+                }
             }
         }
         if !seen_default {
@@ -2631,6 +2654,7 @@ pub fn resolve_method_signatures(ck: mut Checker) {
             ck.methods[i].ret_template = ret_template
         }
         ck.lenient_types = saved_lenient
+        ck.defer_unknown_types = saved_defer
         let trait_name = ck.methods[i].trait_name
         let owner_name = ck.methods[i].owner
         let method_module = ck.methods[i].module_id
@@ -2677,26 +2701,50 @@ pub fn resolve_method_signatures(ck: mut Checker) {
                 } else if ck.error == "" {
                     let mut p = 0
                     while p < params.len and ck.error == "" {
-                        if !mutually_assignable(ck, tsig.params[p + receiver_offset], params[p]) {
+                        let expected = tsig.params[p + receiver_offset]
+                        // An opaque expected type (`unknown` somewhere in it)
+                        // cannot judge the implementation.
+                        if !ck_types::mentions_unknown(expected) {
+                            if param_unknown[p] {
+                                ck_diag::fail(ck,
+                                    item,
+                                    "E0803",
+                                    "`impl " + trait_name + " for " + owner_name
+                                        + "` method `" + item.value + "` parameter `" + names[p]
+                                        + "` must be `" + ck_types::display_type(ck, expected) + "`, found `"
+                                        + param_written[p] + "`",
+                                )
+                            } else if !mutually_assignable(ck, expected, params[p]) {
+                                ck_diag::fail(ck,
+                                    item,
+                                    "E0803",
+                                    "`impl " + trait_name + " for " + owner_name
+                                        + "` method `" + item.value + "` parameter `" + names[p]
+                                        + "` must be `" + ck_types::display_type(ck, expected) + "`, found `"
+                                        + ck_types::display_type(ck, params[p]) + "`",
+                                )
+                            }
+                        }
+                        p = p + 1
+                    }
+                    if ck.error == "" and !ck_types::mentions_unknown(tsig.ret) {
+                        if ret_unknown {
                             ck_diag::fail(ck,
                                 item,
                                 "E0803",
                                 "`impl " + trait_name + " for " + owner_name
-                                    + "` method `" + item.value + "` parameter `" + names[p]
-                                    + "` must be `" + tsig.params[p + receiver_offset] + "`, found `"
-                                    + params[p] + "`",
+                                    + "` method `" + item.value + "` must return `"
+                                    + ck_types::display_type(ck, tsig.ret) + "`, found `" + ret_written + "`",
+                            )
+                        } else if !mutually_assignable(ck, tsig.ret, ret) {
+                            ck_diag::fail(ck,
+                                item,
+                                "E0803",
+                                "`impl " + trait_name + " for " + owner_name
+                                    + "` method `" + item.value + "` must return `"
+                                    + ck_types::display_type(ck, tsig.ret) + "`, found `" + ck_types::display_type(ck, ret) + "`",
                             )
                         }
-                        p = p + 1
-                    }
-                    if ck.error == "" and !mutually_assignable(ck, tsig.ret, ret) {
-                        ck_diag::fail(ck,
-                            item,
-                            "E0803",
-                            "`impl " + trait_name + " for " + owner_name
-                                + "` method `" + item.value + "` must return `"
-                                + tsig.ret + "`, found `" + ret + "`",
-                        )
                     }
                 }
             } else if trait_name == "Display" or trait_name == "Debug" {
@@ -2724,23 +2772,43 @@ pub fn resolve_method_signatures(ck: mut Checker) {
                                 + "` method `" + item.value
                                 + "` has the wrong arity (trait declares 1)",
                         )
-                    } else if ck.error == "" and !mutually_assignable(ck, "Format", params[0]) {
-                        ck_diag::fail(ck,
-                            item,
-                            "E0803",
-                            "`impl " + trait_name + " for " + owner_name
-                                + "` method `" + item.value + "` parameter `" + names[0]
-                                + "` must be `Format`, found `" + params[0] + "`",
-                        )
+                    } else if ck.error == "" and params.len == 1 {
+                        if param_unknown[0] {
+                            ck_diag::fail(ck,
+                                item,
+                                "E0803",
+                                "`impl " + trait_name + " for " + owner_name
+                                    + "` method `" + item.value + "` parameter `" + names[0]
+                                    + "` must be `Format`, found `" + param_written[0] + "`",
+                            )
+                        } else if !mutually_assignable(ck, "Format", params[0]) {
+                            ck_diag::fail(ck,
+                                item,
+                                "E0803",
+                                "`impl " + trait_name + " for " + owner_name
+                                    + "` method `" + item.value + "` parameter `" + names[0]
+                                    + "` must be `Format`, found `" + ck_types::display_type(ck, params[0]) + "`",
+                            )
+                        }
                     }
-                    if ck.error == "" and !mutually_assignable(ck, "string", ret) {
-                        ck_diag::fail(ck,
-                            item,
-                            "E0803",
-                            "`impl " + trait_name + " for " + owner_name
-                                + "` method `" + item.value + "` must return `string`, found `"
-                                + ret + "`",
-                        )
+                    if ck.error == "" {
+                        if ret_unknown {
+                            ck_diag::fail(ck,
+                                item,
+                                "E0803",
+                                "`impl " + trait_name + " for " + owner_name
+                                    + "` method `" + item.value + "` must return `string`, found `"
+                                    + ret_written + "`",
+                            )
+                        } else if !mutually_assignable(ck, "string", ret) {
+                            ck_diag::fail(ck,
+                                item,
+                                "E0803",
+                                "`impl " + trait_name + " for " + owner_name
+                                    + "` method `" + item.value + "` must return `string`, found `"
+                                    + ck_types::display_type(ck, ret) + "`",
+                            )
+                        }
                     }
                 }
             } else {

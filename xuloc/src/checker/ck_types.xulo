@@ -294,7 +294,7 @@ pub fn apply_subst(template: string, params: List<string>, values: List<string>)
     return out
 }
 
-/// The number of arguments written in a type's `<…>` list. Counting the raw
+/// The number of arguments written in a type's `<鈥?` list. Counting the raw
 /// nodes avoids resolving an argument whose only problem is the arity.
 fn type_arg_count(node: Node): number {
     let mut count = 0
@@ -319,7 +319,7 @@ fn type_fail(ck: mut Checker, node: Node, code: string, message: string) {
 }
 
 /// A type application must write exactly the declared number of generic
-/// arguments (`List<T>`, `Map<K, V>`, `Palette<T>`, and so on) — `E0230`.
+/// arguments (`List<T>`, `Map<K, V>`, `Palette<T>`, and so on) 鈥?`E0230`.
 fn check_type_arity(ck: mut Checker, node: Node, name: string,
                     expected: number): bool {
     let found = type_arg_count(node)
@@ -501,7 +501,7 @@ pub fn type_of(ck: mut Checker, node: Node): string {
     }
     if name == "Result" {
         // The prelude `Result` is generic only at use sites; a user's
-        // `enum Result<…>` falls through to the normal enum branch below.
+        // `enum Result<鈥?` falls through to the normal enum branch below.
         let result_index = ck_decls::resolve_enum(ck, ck.current_module, name, 0)
         if result_index < 0 or ck.enums[result_index].is_builtin {
             if !check_type_arity(ck, node, name, 2) {
@@ -599,17 +599,247 @@ pub fn type_of(ck: mut Checker, node: Node): string {
     // Enum, alias, generic parameter, and opaque imported types are not
     // modeled here; the name is unknown to the checker, not necessarily
     // wrong, so `build` must not reject on this alone. Stage 0 still reports
-    // the name (`E0003`), which `check` surfaces.
+    // the name (`E0003`), which `check` surfaces. An `impl Trait for Type`
+    // signature defers that report to its `E0803` comparison instead.
     ck.complete = false
+    if ck.defer_unknown_types {
+        ck.last_unknown_type = name
+        return "unknown"
+    }
     type_fail(ck, node, "E0003", "unknown type `" + name + "`")
     return "unknown"
+}
+
+/// Whether a resolved type mentions `unknown` (an opaque part stage 0 would
+/// not compare against).
+pub fn mentions_unknown(ty: string): bool {
+    return ty.split("unknown").len > 1
+}
+
+/// The spelling stage 0 uses for a written type in a diagnostic. Stage 0
+/// formats the resolved type with `Type::name()`: a named type drops its
+/// type arguments (`Map<Nope, number>` prints `Map`, `Foo<number>` prints
+/// `Foo`), while `List` keeps them (`List<(Nope, number)>`), optionals,
+/// tuples, and unions keep their structure with `, ` and ` | ` separators.
+pub fn written_type(node: Node): string {
+    if node.kind == "OptionalType" {
+        if node.children.len == 0 {
+            return "unknown"
+        }
+        return written_type(node.children[0]) + "?"
+    }
+    if node.kind == "TupleType" {
+        let mut text = "("
+        let mut i = 0
+        while i < node.children.len {
+            if i > 0 {
+                text = text + ", "
+            }
+            text = text + written_type(node.children[i])
+            i = i + 1
+        }
+        return text + ")"
+    }
+    if node.kind == "FnType" {
+        if node.children.len == 0 {
+            return "fn()"
+        }
+        let ret = written_type(node.children[node.children.len - 1])
+        let mut params = "fn("
+        let mut i = 0
+        while i < node.children.len - 1 {
+            if i > 0 {
+                params = params + ", "
+            }
+            params = params + written_type(node.children[i])
+            i = i + 1
+        }
+        return params + "): " + ret
+    }
+    if node.kind == "|" or node.kind == "&" {
+        let mut text = ""
+        for child in node.children {
+            if text != "" {
+                if node.kind == "|" {
+                    text = text + " | "
+                } else {
+                    text = text + " & "
+                }
+            }
+            text = text + written_type(child)
+        }
+        return text
+    }
+    if node.kind == "TypeArgs" {
+        return written_type_args(node)
+    }
+    if node.kind == "TypeName" {
+        if node.value == "List" {
+            for child in node.children {
+                if child.kind == "TypeArgs" and child.children.len > 0 {
+                    return "List<" + written_type(child.children[0]) + ">"
+                }
+            }
+        }
+        return node.value
+    }
+    return node.value
+}
+
+fn written_type_args(node: Node): string {
+    let mut text = "<"
+    let mut i = 0
+    while i < node.children.len {
+        if i > 0 {
+            text = text + ", "
+        }
+        text = text + written_type(node.children[i])
+        i = i + 1
+    }
+    return text + ">"
+}
+
+/// Whether `ty` starts with `prefix`.
+fn type_text_prefix(ty: string, prefix: string): bool {
+    if ty.len < prefix.len {
+        return false
+    }
+    return ty.slice(0, prefix.len) == prefix
+}
+
+/// Split `ty` on `sep` outside `<...>` and `(...)`.
+fn split_top_level(ty: string, sep: string): List<string> {
+    let mut out: List<string> = []
+    let chars = ty.split("")
+    let mut part = StringBuilder::new()
+    let mut depth = 0
+    let mut i = 0
+    while i < chars.len {
+        let c = chars[i]
+        if c == "<" or c == "(" {
+            depth = depth + 1
+        } else if c == ">" or c == ")" {
+            depth = depth - 1
+        }
+        if c == sep and depth == 0 {
+            out.push(part.build())
+            part = StringBuilder::new()
+        } else {
+            part.append(c)
+        }
+        i = i + 1
+    }
+    out.push(part.build())
+    return out
+}
+
+/// The index of the first `<` outside any nested type, or `-1`.
+fn top_level_angle(ty: string): number {
+    let chars = ty.split("")
+    let mut depth = 0
+    let mut i = 0
+    while i < chars.len {
+        let c = chars[i]
+        if c == "<" {
+            if depth == 0 {
+                return i
+            }
+            depth = depth + 1
+        } else if c == "(" {
+            depth = depth + 1
+        } else if c == ">" or c == ")" {
+            depth = depth - 1
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+/// Format a canonical checker type the way stage 0's `Type::name()` does in
+/// an `E0803` message: a named application drops its type arguments
+/// (`Map<number,string>` prints `Map`, `Foo<T>` prints `Foo`) except `List`,
+/// while tuples, unions, intersections, and function types keep their
+/// structure with `, `, ` | `, ` & `, and `: ` separators.
+pub fn display_type(ck: Checker, ty: string): string {
+    if ty.len == 0 {
+        return ty
+    }
+    let union = split_top_level(ty, "|")
+    if union.len > 1 {
+        let mut out = ""
+        for part in union {
+            if out != "" {
+                out = out + " | "
+            }
+            out = out + display_type(ck, part)
+        }
+        return out
+    }
+    let intersection = split_top_level(ty, "&")
+    if intersection.len > 1 {
+        let mut out = ""
+        for part in intersection {
+            if out != "" {
+                out = out + " & "
+            }
+            out = out + display_type(ck, part)
+        }
+        return out
+    }
+    if ty.slice(ty.len - 1, ty.len) == "?" {
+        return display_type(ck, ty.slice(0, ty.len - 1)) + "?"
+    }
+    if is_tuple_type(ck, ty) {
+        let parts = tuple_types(ck, ty)
+        let mut out = "("
+        let mut i = 0
+        while i < parts.len {
+            if i > 0 {
+                out = out + ", "
+            }
+            out = out + display_type(ck, parts[i])
+            i = i + 1
+        }
+        return out + ")"
+    }
+    if type_text_prefix(ty, "fn(") {
+        let close = fn_close(ck, ty)
+        if close < 0 {
+            return ty
+        }
+        let parts = split_top_level(ty.slice(3, close), ",")
+        let mut out = "fn("
+        let mut i = 0
+        while i < parts.len {
+            if i > 0 {
+                out = out + ", "
+            }
+            out = out + display_type(ck, parts[i])
+            i = i + 1
+        }
+        out = out + ")"
+        let rest = ty.slice(close + 1, ty.len)
+        if type_text_prefix(rest, "->") {
+            out = out + ": " + display_type(ck, rest.slice(2, rest.len))
+        }
+        return out
+    }
+    let angle = top_level_angle(ty)
+    if angle >= 0 and ty.slice(ty.len - 1, ty.len) == ">" {
+        let head = ty.slice(0, angle)
+        if head == "List" {
+            return "List<" + display_type(ck, ty.slice(angle + 1, ty.len - 1)) + ">"
+        }
+        return head
+    }
+    return ty
 }
 
 pub fn is_number(ck: Checker, ty: string): bool {
     return ty == "number" or is_numeric_width(ty)
 }
 
-/// A written integer width (`u8` … `i64`, `usize`, `isize`). The checker
+/// A written integer width (`u8` 鈥?`i64`, `usize`, `isize`). The checker
 /// models them all as `number`, but a literal still has to fit the annotation
 /// (`E0209`).
 pub fn is_integer_width(name: string): bool {
@@ -730,7 +960,7 @@ pub fn make_async(inner: string): string {
     return "Async<" + inner + ">"
 }
 
-/// The prelude `Task<T>`: a task a `Task<…>` annotation names. `await` yields
+/// The prelude `Task<T>`: a task a `Task<鈥?` annotation names. `await` yields
 /// `T`; the type arguments are not checked for variance (stage 0 accepts
 /// `Task<string>` where `Task<number>` is expected).
 pub fn is_task_type(ck: Checker, ty: string): bool {
@@ -835,7 +1065,7 @@ pub fn is_fits(ck: Checker, subject: string, tested: string): bool {
     return assignable(ck, subject, target)
 }
 
-/// Whether `str`/`${…}` can render `ty`: base types and (per stage 0) tuples,
+/// Whether `str`/`${鈥` can render `ty`: base types and (per stage 0) tuples,
 /// unions, function values, anonymous objects, and generic parameters can;
 /// `null`, optionals, `List`/`Map`/`Set`/`Array`, and a local struct/enum with
 /// no `impl Display` cannot.
@@ -1345,7 +1575,7 @@ pub fn tuple_types(ck: Checker, ty: string): List<string> {
     return out
 }
 
-/// A member name that is a tuple position (`0`, `1`, …); `-1` otherwise.
+/// A member name that is a tuple position (`0`, `1`, 鈥?; `-1` otherwise.
 pub fn index_text(ck: Checker, text: string): number {
     if text == "" {
         return -1
