@@ -1224,6 +1224,7 @@ pub fn value_width(ck: Checker, node: Node): string {
             if name == "std::time::now" or name == "std::time::now_nanos"
                 or name == "std::time::monotonic"
                 or name == "std::time::monotonic_nanos"
+                or name == "std::time::from_parts"
             {
                 return "u64"
             }

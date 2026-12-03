@@ -830,6 +830,10 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/builtin_unknown_member.xulo", false),
         ("xuloc/corpus/reject/string_unknown_member.xulo", false),
         ("xuloc/corpus/reject/std_time_width.xulo", false),
+        ("xuloc/corpus/reject/std_time_argument.xulo", false),
+        ("xuloc/corpus/reject/std_time_arity.xulo", false),
+        ("xuloc/corpus/reject/std_time_from_parts_width.xulo", false),
+        ("xuloc/corpus/reject/std_time_from_parts_return.xulo", false),
     ];
     let files: Vec<PathBuf> = cases
         .iter()

@@ -1,0 +1,6 @@
+// Gate 3: `std::time` arguments use the documented widths; a `number`
+// variable does not fit `weekday(ms: u64)`.
+fn main() {
+    let n: number = 0
+    print(std::time::weekday(n))
+}

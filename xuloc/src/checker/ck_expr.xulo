@@ -1215,6 +1215,9 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         }
     }
     if callee.kind == "Path" {
+        if std_time_handled(name) {
+            return check_std_time_call(ck, node, name, arg_types, arg_nodes)
+        }
         if std_path_hint(ck, callee, name) {
             return "unknown"
         }
@@ -1803,6 +1806,133 @@ pub fn expect_arg(ck: mut Checker, node: Node, name: string, index: number,
             + ck_types::display_type(ck, args[index]) + "`",
     )
     return false
+}
+
+/// The `std::time` functions with a modeled signature.
+fn std_time_handled(name: string): bool {
+    return name == "std::time::now" or name == "std::time::now_nanos"
+        or name == "std::time::monotonic" or name == "std::time::monotonic_nanos"
+        or name == "std::time::sleep" or name == "std::time::format"
+        or name == "std::time::parse" or name == "std::time::parts"
+        or name == "std::time::from_parts" or name == "std::time::weekday"
+}
+
+fn std_time_arity(ck: mut Checker, node: Node, min: number, max: number,
+                  found: number): bool {
+    if found >= min and found <= max {
+        return true
+    }
+    let mut expected = str(min)
+    let mut noun = " arguments"
+    if min == max {
+        if min == 1 {
+            noun = " argument"
+        }
+    } else {
+        expected = str(min) + " to " + str(max)
+    }
+    ck_diag::fail(ck,
+        node,
+        "E0207",
+        "expected " + expected + noun + ", found " + str(found),
+    )
+    return false
+}
+
+fn std_time_u64_arg(ck: mut Checker, node: Node, name: string, index: number,
+                    args: List<string>, arg_nodes: List<Node>): bool {
+    if index >= args.len {
+        return true
+    }
+    let width = ck_stmt::value_width(ck, arg_nodes[index])
+    if width == "u64" or width == "@literal" {
+        return true
+    }
+    if width == "@skip" and (args[index] == "unknown" or args[index] == "number") {
+        ck.complete = false
+        return true
+    }
+    let mut found = ck_types::display_type(ck, args[index])
+    if args[index] == "number" {
+        found = ck_stmt::width_display(width)
+    }
+    ck_diag::fail(ck,
+        node,
+        "E0202",
+        "argument to `" + name + "` must be `u64`, found `" + found + "`",
+    )
+    return false
+}
+
+fn std_time_int_arg(ck: mut Checker, node: Node, name: string, index: number,
+                    args: List<string>, arg_nodes: List<Node>): bool {
+    if index >= args.len {
+        return true
+    }
+    let width = ck_stmt::value_width(ck, arg_nodes[index])
+    if width == "" or width == "@literal" {
+        return true
+    }
+    if width == "@skip" and (args[index] == "unknown" or args[index] == "number") {
+        ck.complete = false
+        return true
+    }
+    let mut found = ck_types::display_type(ck, args[index])
+    if args[index] == "number" {
+        found = ck_stmt::width_display(width)
+    }
+    ck_diag::fail(ck,
+        node,
+        "E0202",
+        "argument to `" + name + "` must be `int`, found `" + found + "`",
+    )
+    return false
+}
+
+fn check_std_time_call(ck: mut Checker, node: Node, name: string,
+                       args: List<string>, arg_nodes: List<Node>): string {
+    ck.complete = false
+    if name == "std::time::now" or name == "std::time::now_nanos"
+        or name == "std::time::monotonic" or name == "std::time::monotonic_nanos"
+    {
+        std_time_arity(ck, node, 0, 0, args.len)
+        return "unknown"
+    }
+    if name == "std::time::from_parts" {
+        if !std_time_arity(ck, node, 3, 7, args.len) {
+            return "unknown"
+        }
+        let mut i = 0
+        while i < args.len and ck.error == "" {
+            std_time_int_arg(ck, node, name, i, args, arg_nodes)
+            i = i + 1
+        }
+        return "unknown"
+    }
+    if name == "std::time::parse" {
+        if !std_time_arity(ck, node, 1, 1, args.len) {
+            return "unknown"
+        }
+        if args.len > 0 and !ck_types::assignable(ck, "string", args[0]) {
+            ck_diag::fail(ck,
+                node,
+                "E0202",
+                "argument to `" + name + "` must be `string`, found `"
+                    + ck_types::display_type(ck, args[0]) + "`",
+            )
+        }
+        return "unknown"
+    }
+    if name == "std::time::sleep" or name == "std::time::format"
+        or name == "std::time::parts" or name == "std::time::weekday"
+    {
+        if !std_time_arity(ck, node, 1, 1, args.len) {
+            return "unknown"
+        }
+        std_time_u64_arg(ck, node, name, 0, args, arg_nodes)
+        return "unknown"
+    }
+    return "unknown"
 }
 
 /// Whether `name` belongs to the closed inherent member set of a builtin

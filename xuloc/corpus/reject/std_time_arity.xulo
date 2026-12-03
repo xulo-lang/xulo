@@ -1,0 +1,4 @@
+// Gate 3: `from_parts` takes three to seven arguments.
+fn main() {
+    print(std::time::from_parts(1, 2))
+}

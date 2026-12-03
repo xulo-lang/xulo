@@ -122,8 +122,12 @@ values, and is left to a future standard-library `std/ui` module.
 - Stage 1's width model now knows the prelude clock readers
   (`std::time::{now,now_nanos,monotonic,monotonic_nanos}`) return `u64`, so
   mixing one with a `number` in arithmetic or a comparison is `E0201` like
-  stage 0, while a literal operand still adapts. `reject/std_time_width.xulo`
-  pins it.
+  stage 0, while a literal operand still adapts. It also models the
+  `std::time` call signatures: arity (`expected N argument(s), found M`),
+  `u64`/`int` parameter widths (`from_parts` fields are `int`), and
+  `from_parts` returning `u64`.
+  `reject/{std_time_width,std_time_argument,std_time_arity,
+  std_time_from_parts_width,std_time_from_parts_return}.xulo` pin it.
 - Stage 1's checker now validates every `type` alias target in the declaration
   pass, not only when a body uses the alias: an unknown target type is
   `E0003`, a wrong generic-argument count `E0230` (e.g. an unused

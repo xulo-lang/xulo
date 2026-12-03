@@ -1,0 +1,5 @@
+// Gate 3: `from_parts` fields are `int`, not a fixed width.
+fn main() {
+    let year: u64 = 2026
+    print(std::time::from_parts(year, 1, 1))
+}
