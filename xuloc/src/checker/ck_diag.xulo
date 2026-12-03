@@ -82,6 +82,7 @@ fn bind_with(ck: mut Checker, name: string, ty: string, is_mut: bool,
     ck.bindings.push(Binding(
         name: name,
         ty: ty,
+        written_type: "",
         scope: scope,
         is_mut: is_mut,
         is_shared: is_shared,
@@ -213,6 +214,33 @@ pub fn note_binding_width(ck: mut Checker, name: string, width: string) {
             return
         }
     }
+}
+
+/// Record the written annotation text on the most recent active binding of
+/// `name` (called right after it is bound).
+pub fn note_binding_written_type(ck: mut Checker, name: string, written: string) {
+    let mut i = ck.bindings.len
+    while i > 0 {
+        i = i - 1
+        let active = ck.bindings[i].scope
+        if ck.bindings[i].name == name and scope_active(ck, active) {
+            ck.bindings[i].written_type = written
+            return
+        }
+    }
+}
+
+/// The written annotation text recorded for `name`, or `""`.
+pub fn binding_written_type(ck: Checker, name: string): string {
+    let mut i = ck.bindings.len
+    while i > 0 {
+        i = i - 1
+        let binding = ck.bindings[i]
+        if binding.name == name and scope_active(ck, binding.scope) {
+            return binding.written_type
+        }
+    }
+    return ""
 }
 
 /// Record the numeric element width of a `List<…>` binding (`i8`, `f32`, or

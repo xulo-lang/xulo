@@ -798,6 +798,11 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/assert_message.xulo", false),
         ("xuloc/corpus/reject/static_call_argument.xulo", false),
         ("xuloc/corpus/reject/builtin_argument_mismatch.xulo", false),
+        ("xuloc/corpus/reject/let_union_mismatch.xulo", false),
+        ("xuloc/corpus/reject/assign_type_mismatch.xulo", false),
+        ("xuloc/corpus/reject/assign_alias_mismatch.xulo", false),
+        ("xuloc/corpus/reject/assign_index_mismatch.xulo", false),
+        ("xuloc/corpus/reject/array_element_mismatch.xulo", false),
     ];
     let files: Vec<PathBuf> = cases
         .iter()

@@ -1294,12 +1294,16 @@ pub fn check_const(ck: mut Checker, item: Node) {
     let mut width_annotated = false
     let mut initializer = item
     let mut found = false
+    let mut type_node = item
+    let mut has_type = false
     for child in item.children {
         if child.kind == "Pub" or child.kind == "Async" or child.kind == "Attribute" {
             continue
         }
         if ck_types::is_type_node(ck, child) {
             ty = ck_types::type_of(ck, child)
+            type_node = child
+            has_type = true
             if child.kind == "TypeName" and ck_types::is_numeric_width(child.value) {
                 width = child.value
                 width_name = child.value
@@ -1367,7 +1371,9 @@ pub fn check_const(ck: mut Checker, item: Node) {
         ck_diag::fail(ck, 
             initializer,
             "E0201",
-            "expected `" + ty + "`, found `" + actual + "`",
+            "cannot bind a value of type `" + ck_types::display_type(ck, actual)
+                + "` to `let " + item.value + ": "
+                + ck_types::written_type(type_node) + "`",
         )
     }
     if ck_diag::binding_in_current_scope(ck, item.value) {
@@ -1379,6 +1385,9 @@ pub fn check_const(ck: mut Checker, item: Node) {
         return
     }
     ck_diag::bind_const(ck, item.value, ty)
+    if has_type {
+        ck_diag::note_binding_written_type(ck, item.value, ck_types::written_type(type_node))
+    }
     ck_diag::note_binding_width(ck, item.value, width)
 }
 
@@ -1406,6 +1415,7 @@ pub fn check_let(ck: mut Checker, item: Node) {
     let mut width = ""
     let mut width_known = false
     let mut has_type = false
+    let mut type_node = item
     let mut list_width = ""
     let mut initializer = item
     let mut found = false
@@ -1422,6 +1432,7 @@ pub fn check_let(ck: mut Checker, item: Node) {
             // Visibility, async, and attributes are not binding properties.
         } else if ck_types::is_type_node(ck, child) {
             has_type = true
+            type_node = child
             ty = ck_types::type_of(ck, child)
             if child.kind == "TypeName" and ck_types::is_numeric_width(child.value) {
                 width = child.value
@@ -1567,7 +1578,10 @@ pub fn check_let(ck: mut Checker, item: Node) {
     }
     if ty != "" and ck_types::is_map(ck, ty) and initializer.kind == "Map" {
         check_map_against(ck, initializer, ty)
-        let _ = bind_let(ck, item, item.value, ty, decl_mut, decl_shared)
+        let bound = bind_let(ck, item, item.value, ty, decl_mut, decl_shared)
+        if bound and has_type {
+            ck_diag::note_binding_written_type(ck, item.value, ck_types::written_type(type_node))
+        }
         return
     }
     if ty != "" and initializer.kind == "Map" {
@@ -1575,7 +1589,14 @@ pub fn check_let(ck: mut Checker, item: Node) {
         if struct_index >= 0 {
             check_struct_object(ck, initializer, struct_index)
             if ck.error == "" {
-                let _ = bind_let(ck, item, item.value, ty, decl_mut, decl_shared)
+                let bound = bind_let(ck, item, item.value, ty, decl_mut, decl_shared)
+                if bound and has_type {
+                    ck_diag::note_binding_written_type(
+                        ck,
+                        item.value,
+                        ck_types::written_type(type_node),
+                    )
+                }
             }
             return
         }
@@ -1644,6 +1665,26 @@ pub fn check_let(ck: mut Checker, item: Node) {
                 )
             }
         }
+        // The literal's element type must fit `Array<T, N>`; stage 0 reports
+        // the element, not a whole-list binding mismatch (E0202).
+        let mut elem_ty = ""
+        for part in array_node.children {
+            if part.kind == "TypeArgs" and part.children.len > 0 {
+                elem_ty = ck_types::type_of(ck, part.children[0])
+            }
+        }
+        if ck.error == "" and elem_ty != "" and ck_types::is_list(ck, actual) {
+            let found = ck_types::list_element(ck, actual)
+            if !ck_types::assignable(ck, elem_ty, found) {
+                ck_diag::fail(ck,
+                    initializer,
+                    "E0202",
+                    "array element must be `" + ck_types::display_type(ck, elem_ty)
+                        + "`, found `" + ck_types::display_type(ck, found) + "`",
+                )
+                return
+            }
+        }
     }
     if ty == "" {
         ty = actual
@@ -1651,10 +1692,15 @@ pub fn check_let(ck: mut Checker, item: Node) {
         ck_diag::fail(ck, 
             initializer,
             "E0201",
-            "expected `" + ty + "`, found `" + actual + "`",
+            "cannot bind a value of type `" + ck_types::display_type(ck, actual)
+                + "` to `let " + item.value + ": "
+                + ck_types::written_type(type_node) + "`",
         )
     }
     let bound = bind_let(ck, item, item.value, ty, decl_mut, decl_shared)
+    if bound and has_type {
+        ck_diag::note_binding_written_type(ck, item.value, ck_types::written_type(type_node))
+    }
     if bound and width_known {
         ck_diag::note_binding_width(ck, item.value, width)
     }
@@ -2171,10 +2217,20 @@ pub fn check_assign(ck: mut Checker, stmt: Node) {
         return
     }
     if ck.error == "" and !ck_types::assignable(ck, lhs, rhs) {
-        ck_diag::fail(ck, 
+        let target = stmt.children[0]
+        let mut expected_text = ""
+        if target.kind == "Name" {
+            expected_text = ck_diag::binding_written_type(ck, root)
+        }
+        if expected_text == "" {
+            expected_text = ck_types::display_type(ck, lhs)
+        }
+        ck_diag::fail(ck,
             stmt,
-            "E0201",
-            "expected `" + lhs + "`, found `" + rhs + "`",
+            "E0003",
+            "cannot assign a value of type `" + ck_types::display_type(ck, rhs)
+                + "` to `" + ck_util::place_text(target) + ": "
+                + expected_text + "`",
         )
     }
 }

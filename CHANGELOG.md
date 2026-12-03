@@ -74,6 +74,17 @@ values, and is left to a future standard-library `std/ui` module.
   optional `bool?` condition, like stage 0.
   `reject/{arg_call_mismatch,enum_payload_mismatch,assert_condition,
   assert_message,static_call_argument,builtin_argument_mismatch}.xulo` pin it.
+- Stage 1's checker now formats `let`/`const` and assignment mismatches the way
+  stage 0 does. A binding is `E0201` with
+  ``cannot bind a value of type ... to `let x: T```, using the written
+  annotation (an alias stays `Id`, unions/tuples/function types keep their
+  spelling, and a named application prints its bare head). A typed assignment
+  is `E0003` with ``cannot assign a value of type ... to `x: T```, using the
+  written binding annotation, `xs[...]` for an index target, and `t.0` for a
+  tuple member. An `Array<T, N>` literal reports `E0202 array element must be
+  ...` after its length is validated.
+  `reject/{let_union_mismatch,assign_type_mismatch,assign_alias_mismatch,
+  assign_index_mismatch,array_element_mismatch}.xulo` pin it.
 - Stage 1's checker now validates every `type` alias target in the declaration
   pass, not only when a body uses the alias: an unknown target type is
   `E0003`, a wrong generic-argument count `E0230` (e.g. an unused

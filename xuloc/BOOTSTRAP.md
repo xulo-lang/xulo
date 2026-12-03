@@ -224,7 +224,10 @@ their operand types with stage 0's codes and wording (`E0003 cannot apply`,
 arguments, fields, and inner-type annotations. Call, field, enum-payload, and
 `assert` diagnostics use stage 0's wording (``argument to `f` must be ...``,
 ``field `v` of `S```, ``argument to `E::A```); a builtin container method keeps
-the indexed ``argument 1 to `push``` form. The fixed corpus in
+the indexed ``argument 1 to `push``` form. Binding and assignment mismatches
+keep stage 0's ``cannot bind ... to `let x: T``` form (the written annotation,
+including aliases) and ``cannot assign ... to `x: T``` form (`xs[...]` for an
+index target, `t.0` for a tuple member). The fixed corpus in
 `xuloc/corpus/` is the Gate 3 evidence; `crates/xulo-cli/tests/stage1.rs`
 requires stage 1 and stage 0 to agree on accept/reject for every file.
 

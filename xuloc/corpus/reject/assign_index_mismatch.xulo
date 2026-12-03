@@ -1,0 +1,7 @@
+// Gate 3: an index assignment target prints as `xs[...]`, with stage 0's
+// `E0003 cannot assign` wording.
+fn main() {
+    let mut xs: List<number> = [1]
+    xs[0] = "a"
+    print(xs[0])
+}

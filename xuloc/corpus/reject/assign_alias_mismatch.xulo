@@ -1,0 +1,9 @@
+// Gate 3: an assignment prints the binding's written alias, not the expanded
+// type (`x: Id`, not `x: number`).
+type Id = int
+
+fn main() {
+    let mut x: Id = 1
+    x = "a"
+    print(x)
+}

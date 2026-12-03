@@ -213,6 +213,10 @@ pub struct CheckResult {
 pub struct Binding {
     pub name: string,
     pub ty: string,
+    /// The written annotation (`Id`, `number | string`, `fn(number): number`)
+    /// formatted like stage 0's `Type::name()`, or `""` when the binding was
+    /// inferred. Assignment diagnostics use it so an alias prints as written.
+    pub written_type: string,
     pub scope: number,
     /// Whether the binding may be assigned (`let mut`, `mut` parameter).
     pub is_mut: bool,

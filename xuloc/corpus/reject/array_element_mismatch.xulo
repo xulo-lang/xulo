@@ -1,0 +1,6 @@
+// Gate 3: an `Array<T, N>` literal reports the offending element as stage 0's
+// `E0202 array element must be ...`.
+fn main() {
+    let a: Array<number, 2> = ["a", "b"]
+    print(a)
+}

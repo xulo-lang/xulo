@@ -1,0 +1,6 @@
+// Gate 3: a `let` union annotation prints as written, with stage 0's
+// `cannot bind` wording.
+fn main() {
+    let v: number | string = true
+    print(v)
+}

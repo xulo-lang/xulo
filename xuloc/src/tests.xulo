@@ -393,6 +393,11 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/assert_message.xulo",
         "xuloc/corpus/reject/static_call_argument.xulo",
         "xuloc/corpus/reject/builtin_argument_mismatch.xulo",
+        "xuloc/corpus/reject/let_union_mismatch.xulo",
+        "xuloc/corpus/reject/assign_type_mismatch.xulo",
+        "xuloc/corpus/reject/assign_alias_mismatch.xulo",
+        "xuloc/corpus/reject/assign_index_mismatch.xulo",
+        "xuloc/corpus/reject/array_element_mismatch.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

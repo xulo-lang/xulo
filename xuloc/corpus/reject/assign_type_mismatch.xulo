@@ -1,0 +1,6 @@
+// Gate 3: a typed assignment is stage 0's `E0003 cannot assign`.
+fn main() {
+    let mut x: number = 1
+    x = "a"
+    print(x)
+}
