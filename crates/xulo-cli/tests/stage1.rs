@@ -50,6 +50,19 @@ fn first_error_code(output: &Output) -> Option<String> {
     Some(rest[..end].to_string())
 }
 
+/// The semantic message of the first rendered error, without the
+/// `file:line:column` prefix or code.
+fn first_error_message(output: &Output) -> Option<String> {
+    first_semantic_message(&stderr_of(output))
+}
+
+fn first_semantic_message(text: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let at = line.find("] semantic: ")?;
+        Some(line[at + "] semantic: ".len()..].trim().to_string())
+    })
+}
+
 fn assert_success(output: &Output, context: &str) {
     assert!(
         output.status.success(),
@@ -803,6 +816,10 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/assign_alias_mismatch.xulo", false),
         ("xuloc/corpus/reject/assign_index_mismatch.xulo", false),
         ("xuloc/corpus/reject/array_element_mismatch.xulo", false),
+        ("xuloc/corpus/reject/arity_defaults.xulo", false),
+        ("xuloc/corpus/reject/assert_arity.xulo", false),
+        ("xuloc/corpus/reject/undefined_assign.xulo", false),
+        ("xuloc/corpus/reject/builtin_arity.xulo", false),
     ];
     let files: Vec<PathBuf> = cases
         .iter()
@@ -851,6 +868,11 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
                 stage0_code.as_deref(),
                 Some(row.code.as_str()),
                 "stage 0 and stage 1 disagreed on the code for {relative}"
+            );
+            assert_eq!(
+                first_error_message(&stage0),
+                first_semantic_message(&row.payload),
+                "stage 0 and stage 1 disagreed on the message for {relative}"
             );
         }
     }

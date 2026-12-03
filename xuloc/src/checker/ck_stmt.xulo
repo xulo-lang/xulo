@@ -111,7 +111,7 @@ pub fn check_module_items(ck: mut Checker, items: Node, module_id: string, neste
 pub fn check_function(ck: mut Checker, item: Node) {
     let index = ck_decls::find_function_in(ck, ck.current_module, item.value)
     if index < 0 {
-        ck_diag::fail(ck, item, "E0101", "cannot find function `" + item.value + "`")
+        ck_diag::fail(ck, item, "E0101", "unknown function `" + item.value + "`")
         return
     }
     let sig = ck.functions[index]
@@ -171,8 +171,9 @@ pub fn check_function(ck: mut Checker, item: Node) {
             ck_diag::fail(ck,
                 body,
                 "E0003",
-                "return type mismatch: expected `" + sig.ret + "`, found `"
-                    + body_ty + "`",
+                "return type mismatch: expected `"
+                    + ck_types::display_type(ck, sig.ret) + "`, found `"
+                    + ck_types::display_type(ck, body_ty) + "`",
             )
         }
         if ck.error == "" and item.value != "main" and ck.current_return_number
@@ -313,8 +314,9 @@ pub fn check_local_fn(ck: mut Checker, item: Node) {
             ck_diag::fail(ck,
                 body,
                 "E0003",
-                "return type mismatch: expected `" + resolved.ret + "`, found `"
-                    + body_ty + "`",
+                "return type mismatch: expected `"
+                    + ck_types::display_type(ck, resolved.ret) + "`, found `"
+                    + ck_types::display_type(ck, body_ty) + "`",
             )
         }
         if ck.error == "" and ck.current_return_number
@@ -459,8 +461,9 @@ pub fn check_method(ck: mut Checker, item: Node, owner: string) {
             ck_diag::fail(ck,
                 body,
                 "E0003",
-                "return type mismatch: expected `" + sig.ret + "`, found `"
-                    + body_ty + "`",
+                "return type mismatch: expected `"
+                    + ck_types::display_type(ck, sig.ret) + "`, found `"
+                    + ck_types::display_type(ck, body_ty) + "`",
             )
         }
         if ck.error == "" and ck.current_return_number
@@ -1884,8 +1887,8 @@ pub fn bind_destructure(ck: mut Checker, pattern: Node, actual: string) {
             ck_diag::fail(ck,
                 pattern,
                 "E0003",
-                "cannot destructure as an object (expected an object, found `"
-                    + actual + "`)",
+                "cannot destructure `` as an object (expected an object, found `"
+                    + ck_types::display_type(ck, actual) + "`)",
             )
         }
         let mut seen: List<string> = []
@@ -1951,15 +1954,16 @@ pub fn bind_destructure(ck: mut Checker, pattern: Node, actual: string) {
                 ck_diag::fail(ck,
                     pattern,
                     "E0003",
-                    "cannot destructure as a tuple (expected a tuple, found `"
-                        + actual + "`)",
+                    "cannot destructure `` as a list (expected a list, found `"
+                        + ck_types::display_type(ck, actual) + "`)",
                 )
             } else if parts.len != pattern.children.len {
                 ck_diag::fail(ck,
                     pattern,
                     "E0219",
                     "expected a tuple of " + str(pattern.children.len)
-                        + " elements, found `" + actual + "`",
+                        + " elements, found `"
+                        + ck_types::display_type(ck, actual) + "`",
                 )
             }
         }
@@ -2170,6 +2174,17 @@ pub fn check_assign(ck: mut Checker, stmt: Node) {
         )
         return
     }
+    if root != "" and stmt.children[0].kind == "Name"
+        and ck_diag::lookup(ck, root) == ""
+        and ck_decls::resolve_function(ck, ck.current_module, root, 0) < 0
+    {
+        ck_diag::fail(ck,
+            stmt.children[0],
+            "E0101",
+            "undefined variable `" + root + "` cannot be assigned",
+        )
+        return
+    }
     if mutability == 0 {
         ck_diag::fail(ck,
             stmt.children[0],
@@ -2239,7 +2254,7 @@ pub fn place_type(ck: mut Checker, node: Node): string {
     if node.kind == "Name" {
         let ty = ck_diag::lookup(ck, node.value)
         if ty == "" {
-            ck_diag::fail(ck, node, "E0101", "cannot find value `" + node.value + "` in this scope")
+            ck_diag::fail(ck, node, "E0101", "undefined variable `" + node.value + "`")
             return "unknown"
         }
         return ty
@@ -2319,8 +2334,9 @@ pub fn check_return(ck: mut Checker, stmt: Node) {
         ck_diag::fail(ck, 
             stmt,
             "E0203",
-            "return type mismatch: expected `" + ck.current_return
-                + "`, found `" + actual + "`",
+            "return type mismatch: expected `"
+                + ck_types::display_type(ck, ck.current_return)
+                + "`, found `" + ck_types::display_type(ck, actual) + "`",
         )
     }
 }
@@ -2374,7 +2390,8 @@ pub fn check_for(ck: mut Checker, stmt: Node) {
         ck_diag::fail(ck, 
             stmt.children[0],
             "E0213",
-            "`" + iterable + "` is not iterable",
+            "for loop must iterate over a `List`, `Map`, or `Set`, found `"
+                + ck_types::display_type(ck, iterable) + "`",
         )
         return
     }

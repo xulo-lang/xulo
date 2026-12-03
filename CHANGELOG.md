@@ -85,6 +85,23 @@ values, and is left to a future standard-library `std/ui` module.
   ...` after its length is validated.
   `reject/{let_union_mismatch,assign_type_mismatch,assign_alias_mismatch,
   assign_index_mismatch,array_element_mismatch}.xulo` pin it.
+- Stage 1's checker now reproduces stage 0's remaining corpus diagnostics.
+  Undefined names are `undefined variable` / `unknown function` (and
+  ``undefined variable `x` cannot be assigned`` for an undeclared target);
+  callability is `` `x` is not a function`` or ``expression of type `T` is not
+  callable``; a bad `for` iterable and destructuring use stage 0's wording.
+  Free-function arity is ``function `f` expects A argument(s), but N were
+  provided`` (or `A to B` with defaults), while builtins use
+  `` `f()` expects N..=N arguments`` / `exactly 1 argument` / `exactly two
+  arguments` forms. Argument messages keep the written parameter annotation
+  (alias, fixed width, and `int`/`float` normalized to `number`), and return,
+  `await`, and `print` diagnostics use `Type::name()` formatting (`print`
+  names the first unprintable contained type). The `#[test]` option list and
+  the duplicate macro-attribute message also match stage 0.
+  `crates/xulo-cli/tests/stage1.rs` now compares each reject file's full first
+  semantic message, not only its code.
+  `reject/{arity_defaults,assert_arity,undefined_assign,builtin_arity}.xulo`
+  pin the new cases.
 - Stage 1's checker now validates every `type` alias target in the declaration
   pass, not only when a body uses the alias: an unknown target type is
   `E0003`, a wrong generic-argument count `E0230` (e.g. an unused

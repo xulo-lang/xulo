@@ -1,0 +1,6 @@
+// Gate 3: a builtin container method keeps stage 0's indexed `N..=N` arity.
+fn main() {
+    let xs: List<number> = [1]
+    xs.push(2, 3)
+    print(xs)
+}

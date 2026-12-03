@@ -682,6 +682,11 @@ pub fn written_type(node: Node): string {
         return written_type_args(node)
     }
     if node.kind == "TypeName" {
+        // The loose numeric names resolve to `number`; a fixed width and a
+        // user alias keep their written name.
+        if node.value == "int" or node.value == "float" {
+            return "number"
+        }
         if node.value == "List" {
             for child in node.children {
                 if child.kind == "TypeArgs" and child.children.len > 0 {
@@ -1195,6 +1200,56 @@ pub fn printable(ck: Checker, ty: string): bool {
         return true
     }
     return true
+}
+
+/// The first contained type stage 0 names when `print` cannot render `ty`
+/// (`List<S>` reports `S`, not `List<S>`), or `""` when `printable` accepts it.
+pub fn unprintable(ck: Checker, ty: string): string {
+    if printable(ck, ty) {
+        return ""
+    }
+    if is_optional(ck, ty) {
+        return unprintable(ck, optional_inner(ck, ty))
+    }
+    if is_list(ck, ty) {
+        return unprintable(ck, list_element(ck, ty))
+    }
+    if is_map(ck, ty) {
+        let key = unprintable(ck, map_key(ck, ty))
+        if key != "" {
+            return key
+        }
+        return unprintable(ck, map_value(ck, ty))
+    }
+    if is_set(ck, ty) {
+        return unprintable(ck, set_element(ck, ty))
+    }
+    if is_tuple_type(ck, ty) {
+        for member in tuple_types(ck, ty) {
+            let bad = unprintable(ck, member)
+            if bad != "" {
+                return bad
+            }
+        }
+    }
+    if is_union(ck, ty) {
+        for member in union_members(ck, ty) {
+            let bad = unprintable(ck, member)
+            if bad != "" {
+                return bad
+            }
+        }
+    }
+    let anon = find_anon(ck, ty)
+    if anon >= 0 {
+        for field in ck.anon_objects[anon].fields {
+            let bad = unprintable(ck, field.ty)
+            if bad != "" {
+                return bad
+            }
+        }
+    }
+    return display_type(ck, ty)
 }
 
 pub fn is_union(ck: Checker, ty: string): bool {

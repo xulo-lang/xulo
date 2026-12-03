@@ -1,0 +1,8 @@
+// Gate 3: a defaulted function reports stage 0's `A to B argument(s)` arity.
+fn take(value: number, fallback: number = 0): number {
+    return value + fallback
+}
+
+fn main() {
+    print(take())
+}

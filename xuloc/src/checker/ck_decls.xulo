@@ -951,7 +951,7 @@ fn check_macro_shape(ck: mut Checker, item: Node) {
         ck_diag::fail(ck,
             item,
             "E1010",
-            "invalid macro definition: a function takes exactly one macro definition attribute",
+            "a function takes exactly one macro definition attribute",
         )
         return
     }
@@ -1414,7 +1414,7 @@ fn test_shape_fail(ck: mut Checker, node: Node) {
     ck_diag::fail(ck,
         node,
         "E0110",
-        "attribute `test` has an invalid shape: a test takes no parameters, return type, generics, or `pub`, and only the documented options",
+        "attribute `test` takes `should_fail`, `should_panic`, `should_panic = \"…\"`, `skip`, `skip = \"…\"`, or `timeout = N`",
     )
 }
 
@@ -2158,6 +2158,34 @@ pub fn param_width_at(decl: Node, index: number, skip_self: bool): string {
                         and ck_types::is_numeric_width(part.value)
                     {
                         return part.value
+                    }
+                }
+                return ""
+            }
+            seen = seen + 1
+        }
+    }
+    return ""
+}
+
+/// The written type of a declaration's `index`-th parameter, formatted like
+/// stage 0's `Type::name()`, or `""` when the parameter has no annotation.
+pub fn param_written_at(ck: Checker, decl: Node, index: number,
+                        skip_self: bool): string {
+    let mut seen = 0
+    for child in decl.children {
+        if child.kind == "Param" {
+            let is_self = child.value == "self" or child.value == "mut self"
+            if is_self and skip_self {
+                continue
+            }
+            if seen == index {
+                if is_self {
+                    return ""
+                }
+                for part in child.children {
+                    if ck_types::is_type_node(ck, part) {
+                        return ck_types::written_type(part)
                     }
                 }
                 return ""

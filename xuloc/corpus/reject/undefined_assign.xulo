@@ -1,0 +1,5 @@
+// Gate 3: assigning an undeclared name is stage 0's
+// `undefined variable `missing` cannot be assigned`.
+fn main() {
+    missing = 1
+}

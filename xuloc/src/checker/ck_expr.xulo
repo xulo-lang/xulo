@@ -138,7 +138,7 @@ fn check_expr_with(ck: mut Checker, node: Node, allow_move: bool): string {
                 )
                 return "unknown"
             }
-            ck_diag::fail(ck, node, "E0101", "cannot find value `" + node.value + "` in this scope")
+            ck_diag::fail(ck, node, "E0101", "undefined variable `" + node.value + "`")
             return "unknown"
         }
         return ty
@@ -534,7 +534,8 @@ pub fn check_unary(ck: mut Checker, node: Node, allow_move: bool): string {
             ck_diag::fail(ck,
                 node,
                 "E0003",
-                "cannot await a non-promise value of type `" + ty + "`",
+                "cannot await a non-promise value of type `"
+                    + ck_types::display_type(ck, ty) + "`",
             )
             return "unknown"
         }
@@ -981,7 +982,7 @@ pub fn check_call(ck: mut Checker, node: Node): string {
     {
         // A `use type` binding names no callable value: stage 0 reports the
         // missing function rather than the type-only binding (E0101).
-        ck_diag::fail(ck, callee, "E0101", "cannot find function `" + name + "`")
+        ck_diag::fail(ck, callee, "E0101", "unknown function `" + name + "`")
         return "unknown"
     }
     // A struct/enum constructor's field values are not argument positions:
@@ -1029,7 +1030,12 @@ pub fn check_call(ck: mut Checker, node: Node): string {
             ck.complete = false
             return "unknown"
         }
-        ck_diag::fail(ck, callee, "E0204", "this expression is not callable")
+        ck_diag::fail(ck,
+            callee,
+            "E0204",
+            "expression of type `" + ck_types::display_type(ck, target)
+                + "` is not callable",
+        )
         return "unknown"
     }
     if callee.kind == "Name" and ck_diag::binding_is_fn(ck, name) {
@@ -1063,10 +1069,14 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         let mut a = 0
         while a < arg_types.len {
             if !ck_types::printable(ck, arg_types[a]) {
+                let mut bad = ck_types::unprintable(ck, arg_types[a])
+                if bad == "" {
+                    bad = ck_types::display_type(ck, arg_types[a])
+                }
                 ck_diag::fail(ck,
                     node,
                     "E0212",
-                    "`" + arg_types[a] + "` has no string form; implement `Display`",
+                    "`" + bad + "` has no string form; implement `Display`",
                 )
                 return "unit"
             }
@@ -1076,7 +1086,11 @@ pub fn check_call(ck: mut Checker, node: Node): string {
     }
     if name == "str" {
         if arg_types.len != 1 {
-            ck_diag::fail(ck, node, "E0207", "`str` expects 1 argument")
+            ck_diag::fail(ck,
+                node,
+                "E0003",
+                "`str` expects exactly one argument, got " + str(arg_types.len),
+            )
         } else if !ck_types::has_display(ck, arg_types[0]) {
             ck_diag::fail(ck,
                 node,
@@ -1088,7 +1102,12 @@ pub fn check_call(ck: mut Checker, node: Node): string {
     }
     if name == "assert" {
         if arg_types.len != 2 {
-            ck_diag::fail(ck, node, "E0207", "`assert` expects 2 arguments")
+            ck_diag::fail(ck,
+                node,
+                "E0003",
+                "`assert` expects exactly two arguments (condition, message), got "
+                    + str(arg_types.len),
+            )
             return "unit"
         }
         if !ck_types::assignable(ck, "bool", arg_types[0]) {
@@ -1134,7 +1153,12 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         }
         let elem = type_args[0]
         if arg_types.len != 1 {
-            ck_diag::fail(ck, node, "E0207", "`Array::filled` expects 1 argument")
+            ck_diag::fail(ck,
+                node,
+                "E0207",
+                "`Array::filled` expects exactly 1 argument, found "
+                    + str(arg_types.len),
+            )
             return "List<" + elem + ">"
         }
         if !ck_types::assignable(ck, elem, arg_types[0]) {
@@ -1149,7 +1173,12 @@ pub fn check_call(ck: mut Checker, node: Node): string {
     }
     if name == "Set::from_list" {
         if arg_types.len != 1 {
-            ck_diag::fail(ck, node, "E0207", "`Set::from_list` expects 1 argument")
+            ck_diag::fail(ck,
+                node,
+                "E0207",
+                "`Set::from_list` expects exactly 1 argument, found "
+                    + str(arg_types.len),
+            )
             return "Set<unknown>"
         }
         if ck_types::is_list(ck, arg_types[0]) {
@@ -1228,10 +1257,10 @@ pub fn check_call(ck: mut Checker, node: Node): string {
             return "unknown"
         }
         if ck_diag::lookup(ck, name) != "" {
-            ck_diag::fail(ck, node, "E0204", "`" + name + "` is not callable")
+            ck_diag::fail(ck, node, "E0204", "`" + name + "` is not a function")
         } else {
             ck.complete = false
-            ck_diag::fail(ck, node, "E0101", "cannot find function `" + name + "`")
+            ck_diag::fail(ck, node, "E0101", "unknown function `" + name + "`")
         }
         return "unknown"
     }
@@ -1306,11 +1335,15 @@ fn check_trait_dispatch(ck: mut Checker, node: Node, name: string, sig: FuncSig,
     let mut i = 1
     while i < arg_types.len and ck.error == "" {
         if !ck_types::assignable(ck, sig.params[i], arg_types[i]) {
+            let mut expected_text = ck_decls::param_written_at(ck, sig.decl, i, false)
+            if expected_text == "" {
+                expected_text = ck_types::display_type(ck, sig.params[i])
+            }
             ck_diag::fail(ck,
                 node,
                 "E0003",
-                "argument to `" + name + "` must be `" + sig.params[i]
-                    + "`, found `" + arg_types[i] + "`",
+                "argument to `" + name + "` must be `" + expected_text
+                    + "`, found `" + ck_types::display_type(ck, arg_types[i]) + "`",
             )
             return sig.ret
         }
@@ -1343,22 +1376,29 @@ fn check_sig_call(ck: mut Checker, node: Node, name: string, sig: FuncSig,
         return sig.ret
     }
     if arg_types.len < sig.min_params or arg_types.len > sig.params.len {
+        let mut expected_args = str(sig.min_params)
+        if sig.min_params != sig.params.len {
+            expected_args = str(sig.min_params) + " to " + str(sig.params.len)
+        }
         ck_diag::fail(ck, 
             node,
             "E0207",
-            "`" + name + "` expects " + str(sig.min_params) + ".." + str(sig.params.len)
-                + " arguments, found " + str(arg_types.len),
+            "function `" + name + "` expects " + expected_args
+                + " argument(s), but " + str(arg_types.len) + " were provided",
         )
         return sig.ret
     }
     let mut p = 0
     while p < arg_types.len {
         if !ck_types::assignable(ck, sig.params[p], arg_types[p]) {
+            let mut expected_text = ck_decls::param_written_at(ck, sig.decl, p, false)
+            if expected_text == "" {
+                expected_text = ck_types::display_type(ck, sig.params[p])
+            }
             ck_diag::fail(ck, 
             node,
                 "E0202",
-                "argument to `" + name + "` must be `"
-                    + ck_types::display_type(ck, sig.params[p]) + "`, found `"
+                "argument to `" + name + "` must be `" + expected_text + "`, found `"
                     + ck_types::display_type(ck, arg_types[p]) + "`",
             )
             return sig.ret
@@ -1647,12 +1687,15 @@ pub fn check_method_call(ck: mut Checker, node: Node, callee: Node): string {
     let mut p = 0
     while p < arg_types.len {
         if !ck_types::assignable(ck, sig.params[p], arg_types[p]) {
+            let mut expected_text = ck_decls::param_written_at(ck, sig.decl, p, true)
+            if expected_text == "" {
+                expected_text = ck_types::display_type(ck, sig.params[p])
+            }
             ck_diag::fail(ck, 
                 node,
                 "E0202",
-                "argument to `" + sig.name + "` must be `"
-                    + ck_types::display_type(ck, sig.params[p]) + "`, found `"
-                    + ck_types::display_type(ck, arg_types[p]) + "`",
+                "argument to `" + sig.name + "` must be `" + expected_text
+                    + "`, found `" + ck_types::display_type(ck, arg_types[p]) + "`",
             )
             return sig.ret
         }
@@ -1707,7 +1750,8 @@ pub fn expect_arity(ck: mut Checker, node: Node, name: string, args: List<string
     ck_diag::fail(ck, 
         node,
         "E0207",
-        "`" + name + "` expects " + str(count) + " arguments, found " + str(args.len),
+        "`" + name + "()` expects " + str(count) + "..=" + str(count)
+            + " arguments, found " + str(args.len),
     )
     return false
 }

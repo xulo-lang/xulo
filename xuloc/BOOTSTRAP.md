@@ -229,7 +229,8 @@ keep stage 0's ``cannot bind ... to `let x: T``` form (the written annotation,
 including aliases) and ``cannot assign ... to `x: T``` form (`xs[...]` for an
 index target, `t.0` for a tuple member). The fixed corpus in
 `xuloc/corpus/` is the Gate 3 evidence; `crates/xulo-cli/tests/stage1.rs`
-requires stage 1 and stage 0 to agree on accept/reject for every file.
+requires stage 1 and stage 0 to agree on accept/reject, the first error code,
+and its full semantic message for every file.
 
 The checker is not yet a full bootstrap checker. Inline modules are modeled:
 their functions and constants are collected in a module namespace, `use`
