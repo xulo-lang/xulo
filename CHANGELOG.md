@@ -26,6 +26,10 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- The stage 1 CLI gained `check-batch`/`parse-batch` modes (`XULO_STAGE1_FILES`
+  names a file list, one process reports every file) and the CLI test suite
+  drives the corpus through them instead of one `xulo run` per file, so the
+  suite no longer re-parses all of `xuloc/src` for each case.
 - Stage 1's checker no longer rejects a valid `impl` signature: a trait method
   without a receiver counts its parameters correctly (the `E0803` arity used to
   be off by one, e.g. "trait declares -1"), and an inherent `impl` method may

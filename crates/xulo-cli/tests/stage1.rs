@@ -5,8 +5,11 @@
 //! These drive the real CLI binary rather than the Rust parser, because Gate 1
 //! and Gate 2 are statements about the interpreted path.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const BIN: &str = env!("CARGO_BIN_EXE_xulo");
 
@@ -54,6 +57,191 @@ fn assert_success(output: &Output, context: &str) {
         output.status,
         stdout_of(output),
         stderr_of(output)
+    );
+}
+
+/// One file's result from a stage 1 batch run.
+struct BatchResult {
+    ok: bool,
+    code: String,
+    /// What the single-file mode would print: `no errors`, the rendered tree,
+    /// or the `file:line:column: error[CODE] kind: message` diagnostic.
+    payload: String,
+}
+
+/// Run `mode` over `files` in one interpreted stage 1 process.
+///
+/// `run_stage1` re-parses all of `xuloc/src` (~5s on Windows) before touching
+/// the input, so the corpus suite must pay that once per batch, not once per
+/// file. The protocol is one `@@FILE\t<path>\t<ok|error>\t<code>` header,
+/// the payload lines, then `@@END`.
+fn run_stage1_batch(mode: &str, files: &[PathBuf]) -> BTreeMap<String, BatchResult> {
+    // Parsing the stage 1 sources dominates the self-parse gate, and the
+    // interpreter only uses one core, so split the list across a few
+    // concurrent processes (each pays its own startup, in parallel).
+    const WORKERS: usize = 8;
+    if files.len() <= WORKERS {
+        return run_stage1_batch_one(mode, files);
+    }
+    let chunk_size = files.len().div_ceil(WORKERS);
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = files
+            .chunks(chunk_size)
+            .map(|chunk| scope.spawn(move || run_stage1_batch_one(mode, chunk)))
+            .collect();
+        let mut merged = BTreeMap::new();
+        for handle in handles {
+            merged.extend(handle.join().expect("a stage 1 batch worker panicked"));
+        }
+        merged
+    })
+}
+
+fn run_stage1_batch_one(mode: &str, files: &[PathBuf]) -> BTreeMap<String, BatchResult> {
+    let root = repo_root();
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let list = std::env::temp_dir().join(format!(
+        "xulo-stage1-{mode}-{}-{id}.txt",
+        std::process::id()
+    ));
+    let mut text = String::new();
+    for file in files {
+        text.push_str(&file.to_string_lossy());
+        text.push('\n');
+    }
+    std::fs::write(&list, text).expect("the batch file list should be writable");
+    let out = Command::new(BIN)
+        .arg("run")
+        .arg(root.join("xuloc/src/main.xulo"))
+        .env("XULO_STAGE1_MODE", format!("{mode}-batch"))
+        .env("XULO_STAGE1_FILES", &list)
+        .current_dir(&root)
+        .output()
+        .expect("xulo run should start");
+    let _ = std::fs::remove_file(&list);
+    assert!(
+        out.status.success(),
+        "stage 1 {mode} batch failed:\nstdout:\n{}\nstderr:\n{}",
+        stdout_of(&out),
+        stderr_of(&out)
+    );
+
+    let mut results = BTreeMap::new();
+    let stdout = stdout_of(&out);
+    let mut lines = stdout.lines();
+    while let Some(line) = lines.next() {
+        let Some(rest) = line.strip_prefix("@@FILE\t") else {
+            continue;
+        };
+        let mut fields = rest.splitn(3, '\t');
+        let path = fields.next().unwrap_or_default().to_string();
+        let status = fields.next().unwrap_or_default();
+        let code = fields.next().unwrap_or_default().to_string();
+        let mut payload = Vec::new();
+        for body in lines.by_ref() {
+            if body == "@@END" {
+                break;
+            }
+            payload.push(body);
+        }
+        results.insert(
+            path,
+            BatchResult {
+                ok: status == "ok",
+                code,
+                payload: payload.join("\n"),
+            },
+        );
+    }
+    results
+}
+
+fn batch_row<'a>(results: &'a BTreeMap<String, BatchResult>, relative: &str) -> &'a BatchResult {
+    let key = repo_root().join(relative).to_string_lossy().into_owned();
+    results.get(&key).unwrap_or_else(|| {
+        panic!(
+            "the stage 1 batch did not report {relative}\nreported: {:?}",
+            results.keys().collect::<Vec<_>>()
+        )
+    })
+}
+
+fn batch_row_for<'a>(results: &'a BTreeMap<String, BatchResult>, path: &Path) -> &'a BatchResult {
+    let key = path.to_string_lossy().into_owned();
+    results.get(&key).unwrap_or_else(|| {
+        panic!(
+            "the stage 1 batch did not report {}\nreported: {:?}",
+            path.display(),
+            results.keys().collect::<Vec<_>>()
+        )
+    })
+}
+
+/// Every file the individual `stage1_check_accepts_*` tests inspect, checked
+/// by one shared batch (initialized by whichever test runs first).
+const CHECK_FILES: &[&str] = &[
+    "xuloc/corpus/check/nested_functions.xulo",
+    "xuloc/corpus/check/task_types.xulo",
+    "xuloc/corpus/check/method_values.xulo",
+    "xuloc/corpus/check/impl_headers.xulo",
+    "xuloc/corpus/check/display_impl.xulo",
+    "xuloc/corpus/check/float_widths.xulo",
+    "xuloc/corpus/check/nullish_fallback.xulo",
+    "xuloc/corpus/check/fn_value_calls.xulo",
+    "xuloc/corpus/check/fn_value_returns.xulo",
+    "xuloc/corpus/check/impl_method_types.xulo",
+    "examples/types/enums_match.xulo",
+    "examples/basics/templates.xulo",
+    "examples/basics/bindings.xulo",
+    "examples/patterns/destructuring.xulo",
+    "examples/types/tuples.xulo",
+    "examples/types/structs.xulo",
+    "examples/functions/params.xulo",
+    "examples/basics/for.xulo",
+    "examples/types/optional_chaining.xulo",
+    "examples/collections/arrays.xulo",
+    "examples/collections/maps.xulo",
+    "examples/collections/sets.xulo",
+    "examples/collections/collections.xulo",
+    "examples/functions/closures_hof.xulo",
+    "examples/std/regex.xulo",
+    "examples/types/aliases.xulo",
+    "examples/std/fmt.xulo",
+    "examples/std/json.xulo",
+    "examples/std/io_extra.xulo",
+    "examples/concurrency/async_tasks.xulo",
+    "examples/concurrency/spawn_lock.xulo",
+    "examples/testing/test_functions.xulo",
+    "examples/ffi/ffi.xulo",
+    "examples/functions/generics.xulo",
+    "examples/types/generics_impl.xulo",
+    "examples/types/trait_shapes.xulo",
+    "examples/macros/macros.xulo",
+    "examples/std/http.xulo",
+];
+
+static CHECK_RESULTS: OnceLock<BTreeMap<String, BatchResult>> = OnceLock::new();
+
+fn check_results() -> &'static BTreeMap<String, BatchResult> {
+    CHECK_RESULTS.get_or_init(|| {
+        let root = repo_root();
+        let files: Vec<PathBuf> = CHECK_FILES.iter().map(|path| root.join(path)).collect();
+        run_stage1_batch("check", &files)
+    })
+}
+
+fn assert_check_ok(relative: &str) {
+    let row = batch_row(check_results(), relative);
+    assert!(
+        row.ok,
+        "stage 1 check of {relative} failed:\n{}",
+        row.payload
+    );
+    assert!(
+        row.payload.contains("no errors"),
+        "stage 1 check should report success for {relative}:\n{}",
+        row.payload
     );
 }
 
@@ -173,21 +361,36 @@ fn stage1_parses_its_own_source() {
         sources.len() >= 6,
         "expected at least the six stage 1 sources, found {sources:?}"
     );
+    let results = run_stage1_batch("parse", &sources);
     for path in &sources {
         let name = path
             .file_name()
             .expect("a source path has a file name")
             .to_string_lossy();
-        let out = run_stage1("parse", path);
-        assert_success(&out, &format!("self-parse of xuloc/src/{name}"));
-        let text = stdout_of(&out);
+        let key = path.to_string_lossy();
+        let row = results
+            .get(key.as_ref())
+            .unwrap_or_else(|| panic!("the parse batch did not report {name}"));
         assert!(
-            text.starts_with("Program @"),
-            "xuloc/src/{name} produced no Program root:\n{text}"
+            row.ok,
+            "self-parse of xuloc/src/{name} failed:\n{}",
+            row.payload
         );
         assert!(
-            text.contains("Fn "),
-            "xuloc/src/{name} tree has no functions:\n{text}"
+            row.payload.starts_with("Program @"),
+            "xuloc/src/{name} produced no Program root:\n{}",
+            row.payload
+        );
+        let functions: usize = row
+            .payload
+            .lines()
+            .find_map(|line| line.strip_prefix("Fn="))
+            .and_then(|count| count.parse().ok())
+            .unwrap_or(0);
+        assert!(
+            functions > 0,
+            "xuloc/src/{name} tree has no functions:\n{}",
+            row.payload
         );
     }
 }
@@ -207,9 +410,13 @@ fn stage1_reports_clean_diagnostics() {
     std::fs::create_dir_all(&dir).unwrap();
     let syntax = dir.join("syntax.xulo");
     std::fs::write(&syntax, "fn main( {\n}\n").unwrap();
-    let out = run_stage1("parse", &syntax);
-    assert!(!out.status.success(), "a syntax error must exit nonzero");
-    let err = stderr_of(&out);
+    let lexical = dir.join("lexical.xulo");
+    std::fs::write(&lexical, "fn main() {\n    let x = \"open\n}\n").unwrap();
+    let results = run_stage1_batch("parse", &[syntax.clone(), lexical.clone()]);
+
+    let syntax_row = batch_row_for(&results, &syntax);
+    assert!(!syntax_row.ok, "a syntax error must be reported");
+    let err = &syntax_row.payload;
     assert!(
         err.contains(&format!("{}:1:10: error[E0002] syntax:", syntax.display())),
         "diagnostic should name the file, line, and column:\n{err}"
@@ -219,11 +426,9 @@ fn stage1_reports_clean_diagnostics() {
         "diagnostic should explain the failure:\n{err}"
     );
 
-    let lexical = dir.join("lexical.xulo");
-    std::fs::write(&lexical, "fn main() {\n    let x = \"open\n}\n").unwrap();
-    let out = run_stage1("parse", &lexical);
-    assert!(!out.status.success(), "a lexical error must exit nonzero");
-    let err = stderr_of(&out);
+    let lexical_row = batch_row_for(&results, &lexical);
+    assert!(!lexical_row.ok, "a lexical error must be reported");
+    let err = &lexical_row.payload;
     assert!(
         err.contains(&format!(
             "{}:2:13: error[E0001] lexical: unterminated string literal",
@@ -270,7 +475,7 @@ fn stage1_entry_point_checks() {
 #[test]
 fn stage1_check_agrees_with_stage0_on_the_corpus() {
     let root = repo_root();
-    let cases = [
+    let cases: &[(&str, bool)] = &[
         ("xuloc/corpus/accept/fibonacci.xulo", true),
         ("xuloc/corpus/accept/basics.xulo", true),
         ("xuloc/corpus/accept/modules.xulo", true),
@@ -572,6 +777,11 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/alias_arity.xulo", false),
         ("xuloc/corpus/reject/trait_arity_no_receiver.xulo", false),
     ];
+    let files: Vec<PathBuf> = cases
+        .iter()
+        .map(|(relative, _)| root.join(relative))
+        .collect();
+    let stage1 = run_stage1_batch("check", &files);
     for (relative, accept) in cases {
         let file = root.join(relative);
         let stage0 = Command::new(BIN)
@@ -580,27 +790,25 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
             .current_dir(&root)
             .output()
             .expect("xulo check should start");
-        let stage1 = run_stage1("check", &file);
         assert_eq!(
             stage0.status.success(),
-            accept,
+            *accept,
             "stage 0 disagreed on {relative}:\n{}",
             stderr_of(&stage0)
         );
+        let row = batch_row(&stage1, relative);
         assert_eq!(
-            stage1.status.success(),
-            accept,
-            "stage 1 disagreed on {relative}:\n{}\n{}",
-            stdout_of(&stage1),
-            stderr_of(&stage1)
+            row.ok, *accept,
+            "stage 1 disagreed on {relative}:\n{}",
+            row.payload
         );
-        if accept {
+        if *accept {
             assert!(
-                stdout_of(&stage1).contains("no errors"),
+                row.payload.contains("no errors"),
                 "stage 1 check should report success for {relative}"
             );
         } else {
-            let err = stderr_of(&stage1);
+            let err = &row.payload;
             assert!(
                 err.contains(": error[") && err.contains("] semantic:"),
                 "stage 1 should report a coded semantic diagnostic for {relative}:\n{err}"
@@ -612,9 +820,9 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
             // D4: the corpus codes must agree, not just the accept/reject
             // verdict.
             let stage0_code = first_error_code(&stage0);
-            let stage1_code = first_error_code(&stage1);
             assert_eq!(
-                stage0_code, stage1_code,
+                stage0_code.as_deref(),
+                Some(row.code.as_str()),
                 "stage 0 and stage 1 disagreed on the code for {relative}"
             );
         }
@@ -625,14 +833,7 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
 /// even when the full type is outside the checker's subset.
 #[test]
 fn stage1_check_accepts_templated_generic_enums() {
-    let root = repo_root();
-    let out = run_stage1("check", &root.join("examples/types/enums_match.xulo"));
-    assert_success(&out, "stage 1 check of examples/types/enums_match.xulo");
-    assert!(
-        stdout_of(&out).contains("no errors"),
-        "stage 1 check should report success:\n{}",
-        stdout_of(&out)
-    );
+    assert_check_ok("examples/types/enums_match.xulo");
 }
 
 /// The check-only corpus holds programs the checker accepts but the bootstrap
@@ -640,7 +841,6 @@ fn stage1_check_accepts_templated_generic_enums() {
 /// type annotation. It still runs every check (parse and typed analysis).
 #[test]
 fn stage1_check_accepts_check_only_corpus() {
-    let root = repo_root();
     for relative in [
         "xuloc/corpus/check/nested_functions.xulo",
         "xuloc/corpus/check/task_types.xulo",
@@ -653,13 +853,7 @@ fn stage1_check_accepts_check_only_corpus() {
         "xuloc/corpus/check/fn_value_returns.xulo",
         "xuloc/corpus/check/impl_method_types.xulo",
     ] {
-        let out = run_stage1("check", &root.join(relative));
-        assert_success(&out, &format!("stage 1 check of {relative}"));
-        assert!(
-            stdout_of(&out).contains("no errors"),
-            "stage 1 check should report success for {relative}:\n{}",
-            stdout_of(&out)
-        );
+        assert_check_ok(relative);
     }
 }
 
@@ -667,33 +861,19 @@ fn stage1_check_accepts_check_only_corpus() {
 /// (`${user.name}`) are checked rather than rejected.
 #[test]
 fn stage1_check_accepts_object_literals() {
-    let root = repo_root();
-    let out = run_stage1("check", &root.join("examples/basics/templates.xulo"));
-    assert_success(&out, "stage 1 check of examples/basics/templates.xulo");
-    assert!(
-        stdout_of(&out).contains("no errors"),
-        "stage 1 check should report success:\n{}",
-        stdout_of(&out)
-    );
+    assert_check_ok("examples/basics/templates.xulo");
 }
 
 /// Tuple literals, tuple type annotations, positional reads, and tuple
 /// destructuring are modeled by the checker.
 #[test]
 fn stage1_check_accepts_tuples() {
-    let root = repo_root();
     for relative in [
         "examples/basics/bindings.xulo",
         "examples/patterns/destructuring.xulo",
         "examples/types/tuples.xulo",
     ] {
-        let out = run_stage1("check", &root.join(relative));
-        assert_success(&out, &format!("stage 1 check of {relative}"));
-        assert!(
-            stdout_of(&out).contains("no errors"),
-            "{relative} should check cleanly:\n{}",
-            stdout_of(&out)
-        );
+        assert_check_ok(relative);
     }
 }
 
@@ -701,82 +881,47 @@ fn stage1_check_accepts_tuples() {
 /// struct patterns are all modeled.
 #[test]
 fn stage1_check_accepts_struct_methods() {
-    let root = repo_root();
-    let out = run_stage1("check", &root.join("examples/types/structs.xulo"));
-    assert_success(&out, "stage 1 check of examples/types/structs.xulo");
-    assert!(
-        stdout_of(&out).contains("no errors"),
-        "struct methods should check cleanly:\n{}",
-        stdout_of(&out)
-    );
+    assert_check_ok("examples/types/structs.xulo");
 }
 
 /// Default parameters relax the call's minimum arity.
 #[test]
 fn stage1_check_accepts_default_params() {
-    let root = repo_root();
-    let out = run_stage1("check", &root.join("examples/functions/params.xulo"));
-    assert_success(&out, "stage 1 check of examples/functions/params.xulo");
-    assert!(
-        stdout_of(&out).contains("no errors"),
-        "default parameters should check cleanly:\n{}",
-        stdout_of(&out)
-    );
+    assert_check_ok("examples/functions/params.xulo");
 }
 
 /// Ranges, optional chaining, and null narrowing are modeled.
 #[test]
 fn stage1_check_accepts_ranges_and_optional_chaining() {
-    let root = repo_root();
     for relative in [
         "examples/basics/for.xulo",
         "examples/types/optional_chaining.xulo",
     ] {
-        let out = run_stage1("check", &root.join(relative));
-        assert_success(&out, &format!("stage 1 check of {relative}"));
-        assert!(
-            stdout_of(&out).contains("no errors"),
-            "{relative} should check cleanly:\n{}",
-            stdout_of(&out)
-        );
+        assert_check_ok(relative);
     }
 }
 
 /// Builtin collection types and member calls are modeled.
 #[test]
 fn stage1_check_accepts_builtin_collections() {
-    let root = repo_root();
     for relative in [
         "examples/collections/arrays.xulo",
         "examples/collections/maps.xulo",
         "examples/collections/sets.xulo",
         "examples/collections/collections.xulo",
     ] {
-        let out = run_stage1("check", &root.join(relative));
-        assert_success(&out, &format!("stage 1 check of {relative}"));
-        assert!(
-            stdout_of(&out).contains("no errors"),
-            "{relative} should check cleanly:\n{}",
-            stdout_of(&out)
-        );
+        assert_check_ok(relative);
     }
 }
 
 /// Function types and closures are modeled, including calls through values.
 #[test]
 fn stage1_check_accepts_function_values() {
-    let root = repo_root();
     for relative in [
         "examples/functions/closures_hof.xulo",
         "examples/std/regex.xulo",
     ] {
-        let out = run_stage1("check", &root.join(relative));
-        assert_success(&out, &format!("stage 1 check of {relative}"));
-        assert!(
-            stdout_of(&out).contains("no errors"),
-            "{relative} should check cleanly:\n{}",
-            stdout_of(&out)
-        );
+        assert_check_ok(relative);
     }
 }
 
@@ -784,39 +929,25 @@ fn stage1_check_accepts_function_values() {
 /// infer `unknown` instead of failing.
 #[test]
 fn stage1_check_accepts_unions_and_narrowing() {
-    let root = repo_root();
     for relative in [
         "examples/types/aliases.xulo",
         "examples/std/fmt.xulo",
         "examples/std/json.xulo",
         "examples/std/io_extra.xulo",
     ] {
-        let out = run_stage1("check", &root.join(relative));
-        assert_success(&out, &format!("stage 1 check of {relative}"));
-        assert!(
-            stdout_of(&out).contains("no errors"),
-            "{relative} should check cleanly:\n{}",
-            stdout_of(&out)
-        );
+        assert_check_ok(relative);
     }
 }
 
 /// `async` functions, `await`, `spawn`, `lock`, and `shared` are modeled.
 #[test]
 fn stage1_check_accepts_concurrency() {
-    let root = repo_root();
     for relative in [
         "examples/concurrency/async_tasks.xulo",
         "examples/concurrency/spawn_lock.xulo",
         "examples/testing/test_functions.xulo",
     ] {
-        let out = run_stage1("check", &root.join(relative));
-        assert_success(&out, &format!("stage 1 check of {relative}"));
-        assert!(
-            stdout_of(&out).contains("no errors"),
-            "{relative} should check cleanly:\n{}",
-            stdout_of(&out)
-        );
+        assert_check_ok(relative);
     }
 }
 
@@ -824,34 +955,19 @@ fn stage1_check_accepts_concurrency() {
 /// arguments are modeled.
 #[test]
 fn stage1_check_accepts_extern() {
-    let root = repo_root();
-    let relative = "examples/ffi/ffi.xulo";
-    let out = run_stage1("check", &root.join(relative));
-    assert_success(&out, &format!("stage 1 check of {relative}"));
-    assert!(
-        stdout_of(&out).contains("no errors"),
-        "{relative} should check cleanly:\n{}",
-        stdout_of(&out)
-    );
+    assert_check_ok("examples/ffi/ffi.xulo");
 }
 
 /// Generic type/const parameters and trait declarations are modeled; trait
 /// dispatch stays opaque.
 #[test]
 fn stage1_check_accepts_generics_and_traits() {
-    let root = repo_root();
     for relative in [
         "examples/functions/generics.xulo",
         "examples/types/generics_impl.xulo",
         "examples/types/trait_shapes.xulo",
     ] {
-        let out = run_stage1("check", &root.join(relative));
-        assert_success(&out, &format!("stage 1 check of {relative}"));
-        assert!(
-            stdout_of(&out).contains("no errors"),
-            "{relative} should check cleanly:\n{}",
-            stdout_of(&out)
-        );
+        assert_check_ok(relative);
     }
 }
 
@@ -859,29 +975,13 @@ fn stage1_check_accepts_generics_and_traits() {
 /// macro invocations stay opaque.
 #[test]
 fn stage1_check_accepts_macro_declarations() {
-    let root = repo_root();
-    let relative = "examples/macros/macros.xulo";
-    let out = run_stage1("check", &root.join(relative));
-    assert_success(&out, &format!("stage 1 check of {relative}"));
-    assert!(
-        stdout_of(&out).contains("no errors"),
-        "{relative} should check cleanly:\n{}",
-        stdout_of(&out)
-    );
+    assert_check_ok("examples/macros/macros.xulo");
 }
 
 /// External group imports and named function values are modeled.
 #[test]
 fn stage1_check_accepts_external_imports() {
-    let root = repo_root();
-    let relative = "examples/std/http.xulo";
-    let out = run_stage1("check", &root.join(relative));
-    assert_success(&out, &format!("stage 1 check of {relative}"));
-    assert!(
-        stdout_of(&out).contains("no errors"),
-        "{relative} should check cleanly:\n{}",
-        stdout_of(&out)
-    );
+    assert_check_ok("examples/std/http.xulo");
 }
 
 /// T9: the stage 1 lexer/parser is measured against the example corpus, and

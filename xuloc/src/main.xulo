@@ -13,6 +13,19 @@
 //
 //   XULO_STAGE1_MODE=scan XULO_STAGE1_DIR=examples xulo run xuloc/src/main.xulo
 //
+// A fourth form runs `check` or `parse` over a file list in one process, which
+// is how the CLI test suite covers the corpus without re-parsing all of
+// `xuloc/src` per file:
+//
+//   XULO_STAGE1_MODE=check-batch XULO_STAGE1_FILES=list.txt xulo run xuloc/src/main.xulo
+//
+// Each file reports a `@@FILE\t<path>\t<ok|error>\t<code>` header, the same
+// payload the single-file mode prints (`no errors` or the diagnostic), and
+// `@@END`. `parse-batch` reports a structural summary (`Program @line:column`
+// and `Fn=<count>`) instead of the full rendered tree: rendering every stage 1
+// source is the expensive part of the self-parse gate, and the smoke tests
+// already assert the rendered shape on smaller inputs.
+//
 // The default mode is `parse`. Diagnostics go to stderr in the stage 0 shape
 // `<file>:<line>:<column>: error: <message>` and the process exits 1.
 
@@ -22,7 +35,7 @@ mod lexer;
 mod parser;
 mod backend;
 
-use ast::{render};
+use ast::{render, Node};
 use backend::{compile, BuildResult};
 use backend::bk_util::{base_of, dir_of, join_path, stem_of};
 use checker::{check, CheckResult};
@@ -32,6 +45,23 @@ use parser::{parse, ParseResult};
 struct CcRun {
     code: number,
     output: string,
+}
+
+struct CheckOutcome {
+    ok: bool,
+    code: string,
+    line: number,
+    column: number,
+    message: string,
+}
+
+struct ParseOutcome {
+    ok: bool,
+    code: string,
+    line: number,
+    column: number,
+    message: string,
+    tree: string,
 }
 
 fn make_dir(path: string) {
@@ -175,6 +205,7 @@ fn usage() {
     std::io::eprintln("usage: xuloc <tokens|parse|check|build> <file>")
     std::io::eprintln("   or: XULO_STAGE1_MODE=tokens|parse|check|build XULO_STAGE1_FILE=<file> xulo run xuloc/src/main.xulo")
     std::io::eprintln("   or: XULO_STAGE1_MODE=scan XULO_STAGE1_DIR=<dir> xulo run xuloc/src/main.xulo")
+    std::io::eprintln("   or: XULO_STAGE1_MODE=check-batch|parse-batch XULO_STAGE1_FILES=<list> xulo run xuloc/src/main.xulo")
 }
 
 fn kind_label(code: string): string {
@@ -193,10 +224,13 @@ fn kind_label(code: string): string {
     return "semantic"
 }
 
+fn render_diagnostic(file: string, line: number, column: number,
+                     code: string, message: string): string {
+    return file + ":" + str(line) + ":" + str(column) + ": error[" + code + "] " + kind_label(code) + ": " + message
+}
+
 fn fail(file: string, line: number, column: number, code: string, message: string) {
-    std::io::eprintln(
-        file + ":" + str(line) + ":" + str(column) + ": error[" + code + "] " + kind_label(code) + ": " + message,
-    )
+    std::io::eprintln(render_diagnostic(file, line, column, code, message))
     std::process::exit(1)
 }
 
@@ -226,32 +260,150 @@ fn run_tokens(file: string, source: string) {
     print_tokens(result.tokens)
 }
 
-fn run_check(file: string, source: string) {
+fn check_source(source: string): CheckOutcome {
     let lexed: LexResult = lex(source)
     if lexed.error != "" {
-        fail(file, lexed.line, lexed.column, "E0001", lexed.error)
+        return CheckOutcome(ok: false, code: "E0001", line: lexed.line, column: lexed.column, message: lexed.error)
     }
     let parsed: ParseResult = parse(lexed.tokens)
     if parsed.error != "" {
-        fail(file, parsed.line, parsed.column, "E0002", parsed.error)
+        return CheckOutcome(ok: false, code: "E0002", line: parsed.line, column: parsed.column, message: parsed.error)
     }
     let result: CheckResult = check(parsed.root)
     if !result.ok {
-        fail(file, result.line, result.column, result.code, result.message)
+        return CheckOutcome(ok: false, code: result.code, line: result.line, column: result.column, message: result.message)
+    }
+    return CheckOutcome(ok: true, code: "", line: 1, column: 1, message: "")
+}
+
+fn run_check(file: string, source: string) {
+    let outcome = check_source(source)
+    if !outcome.ok {
+        fail(file, outcome.line, outcome.column, outcome.code, outcome.message)
     }
     print("no errors")
 }
 
-fn run_parse(file: string, source: string) {
+fn parse_source(source: string, verbose: bool): ParseOutcome {
     let lexed: LexResult = lex(source)
     if lexed.error != "" {
-        fail(file, lexed.line, lexed.column, "E0001", lexed.error)
+        return ParseOutcome(ok: false, code: "E0001", line: lexed.line, column: lexed.column, message: lexed.error, tree: "")
     }
     let result: ParseResult = parse(lexed.tokens)
     if result.error != "" {
-        fail(file, result.line, result.column, "E0002", result.error)
+        return ParseOutcome(ok: false, code: "E0002", line: result.line, column: result.column, message: result.error, tree: "")
     }
-    print(render(result.root, 0))
+    let mut tree = ""
+    if verbose {
+        tree = render(result.root, 0)
+    } else {
+        tree = "Program @" + str(result.root.line) + ":" + str(result.root.column) + "\nFn=" + str(count_kind(result.root, "Fn"))
+    }
+    return ParseOutcome(ok: true, code: "", line: 1, column: 1, message: "", tree: tree)
+}
+
+fn run_parse(file: string, source: string) {
+    let outcome = parse_source(source, true)
+    if !outcome.ok {
+        fail(file, outcome.line, outcome.column, outcome.code, outcome.message)
+    }
+    print(outcome.tree)
+}
+
+/// Number of nodes of `wanted` anywhere in `node`'s subtree (cheap, unlike
+/// rendering the whole tree to text).
+fn count_kind(node: Node, wanted: string): number {
+    let mut total = 0
+    if node.kind == wanted {
+        total = 1
+    }
+    for child in node.children {
+        total = total + count_kind(child, wanted)
+    }
+    return total
+}
+
+/// The paths listed in `XULO_STAGE1_FILES`, one per line (CRLF tolerated).
+fn list_paths(): List<string> {
+    let list_file = env_or("XULO_STAGE1_FILES", "")
+    if list_file == "" {
+        usage()
+        std::process::exit(1)
+    }
+    let mut paths: List<string> = []
+    match std::fs::read(list_file) {
+        Result::Ok(text) => {
+            for line in split_on(text, "\n") {
+                let mut path = line
+                if path.len > 0 {
+                    if path.slice(path.len - 1, path.len) == "\r" {
+                        path = path.slice(0, path.len - 1)
+                    }
+                }
+                if path != "" {
+                    paths.push(path)
+                }
+            }
+        }
+        Result::Err(error) => {
+            fail(list_file, 1, 1, "E0004", "cannot read the file list: " + error.message)
+        }
+    }
+    return paths
+}
+
+fn run_check_batch(paths: List<string>) {
+    for file in paths {
+        let mut status = "ok"
+        let mut code = ""
+        let mut payload = "no errors"
+        match std::fs::read(file) {
+            Result::Ok(source) => {
+                let outcome = check_source(source)
+                if !outcome.ok {
+                    status = "error"
+                    code = outcome.code
+                    payload = render_diagnostic(file, outcome.line, outcome.column, outcome.code, outcome.message)
+                }
+            }
+            Result::Err(error) => {
+                status = "error"
+                code = "E0004"
+                payload = render_diagnostic(file, 1, 1, "E0004", "cannot read file: " + error.message)
+            }
+        }
+        std::io::println("@@FILE\t" + file + "\t" + status + "\t" + code)
+        std::io::println(payload)
+        std::io::println("@@END")
+    }
+}
+
+fn run_parse_batch(paths: List<string>) {
+    for file in paths {
+        let mut status = "ok"
+        let mut code = ""
+        let mut payload = ""
+        match std::fs::read(file) {
+            Result::Ok(source) => {
+                let outcome = parse_source(source, false)
+                if !outcome.ok {
+                    status = "error"
+                    code = outcome.code
+                    payload = render_diagnostic(file, outcome.line, outcome.column, outcome.code, outcome.message)
+                } else {
+                    payload = outcome.tree
+                }
+            }
+            Result::Err(error) => {
+                status = "error"
+                code = "E0004"
+                payload = render_diagnostic(file, 1, 1, "E0004", "cannot read file: " + error.message)
+            }
+        }
+        std::io::println("@@FILE\t" + file + "\t" + status + "\t" + code)
+        std::io::println(payload)
+        std::io::println("@@END")
+    }
 }
 
 fn has_xulo_suffix(path: string): bool {
@@ -376,6 +528,14 @@ fn main() {
             std::process::exit(1)
         }
         run_scan(dir)
+        return
+    }
+    if mode == "check-batch" {
+        run_check_batch(list_paths())
+        return
+    }
+    if mode == "parse-batch" {
+        run_parse_batch(list_paths())
         return
     }
     if file == "" {
