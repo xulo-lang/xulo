@@ -1,0 +1,5 @@
+// Gate 3: the builtin string member set is closed; `starts_with` is not a
+// member (`E0102`).
+fn main() {
+    print("abc".starts_with("a"))
+}

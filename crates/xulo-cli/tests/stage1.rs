@@ -823,6 +823,12 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/array_mixed_element.xulo", false),
         ("xuloc/corpus/reject/array_null_element.xulo", false),
         ("xuloc/corpus/reject/array_spread_length.xulo", false),
+        ("xuloc/corpus/reject/property_call.xulo", false),
+        ("xuloc/corpus/reject/builtin_missing_member.xulo", false),
+        ("xuloc/corpus/reject/builtin_property_missing.xulo", false),
+        ("xuloc/corpus/reject/builtin_method_arity.xulo", false),
+        ("xuloc/corpus/reject/builtin_unknown_member.xulo", false),
+        ("xuloc/corpus/reject/string_unknown_member.xulo", false),
     ];
     let files: Vec<PathBuf> = cases
         .iter()

@@ -1646,10 +1646,41 @@ pub fn check_method_call(ck: mut Checker, node: Node, callee: Node): string {
     if ck_types::is_map(ck, recv) or ck_types::is_set(ck, recv) or ck_types::is_list(ck, recv)
         or recv == "string"
     {
-        let builtin = collection_method(ck, node, recv, callee.value, arg_types)
+        let name = callee.value
+        let is_property = (recv == "string" and (name == "len" or name == "byte_len"))
+            or (ck_types::is_list(ck, recv) and name == "len")
+            or ((ck_types::is_map(ck, recv) or ck_types::is_set(ck, recv))
+                and name == "size")
+        if is_property {
+            ck_diag::fail(ck,
+                callee,
+                "E0402",
+                "`" + name + "` is a read-only property and is not callable",
+            )
+            return "unknown"
+        }
+        let builtin = collection_method(ck, node, recv, name, arg_types)
         if builtin != "" {
             return builtin
         }
+        if ck.has_macros {
+            // A macro may generate the method.
+            ck.complete = false
+            return "unknown"
+        }
+        if !builtin_member_known(ck, recv, name) {
+            ck_diag::fail(ck,
+                callee,
+                "E0102",
+                "no member `" + name + "` on `"
+                    + ck_types::display_type(ck, recv) + "`",
+            )
+            return "unknown"
+        }
+        // Another builtin method outside this pass: stay partial and accept,
+        // as stage 0 supports more of the collection/string surface.
+        ck.complete = false
+        return "unknown"
     }
     let index = ck_decls::find_method(ck, recv, callee.value)
     if index < 0 {
@@ -1774,6 +1805,37 @@ pub fn expect_arg(ck: mut Checker, node: Node, name: string, index: number,
     return false
 }
 
+/// Whether `name` belongs to the closed inherent member set of a builtin
+/// collection/string. Stage 1 models only part of the set; a known member that
+/// is not modeled stays partial, while an unknown one is `E0102`.
+fn builtin_member_known(ck: Checker, recv: string, name: string): bool {
+    let mut names: List<string> = []
+    if ck_types::is_list(ck, recv) {
+        names = [
+            "len", "push", "pop", "shift", "unshift", "splice", "resize",
+            "truncate", "clear", "slice", "index_of", "last_index_of",
+            "includes", "join", "reverse", "entries", "for_each", "map",
+            "filter", "find", "find_index", "some", "every", "reduce", "sort",
+        ]
+    } else if ck_types::is_map(ck, recv) {
+        names = [
+            "size", "get", "set", "has", "remove", "keys", "values", "entries",
+        ]
+    } else if ck_types::is_set(ck, recv) {
+        names = ["size", "has", "insert", "remove"]
+    } else if recv == "string" {
+        names = [
+            "len", "byte_len", "code_at", "slice", "bytes", "replace", "split",
+        ]
+    }
+    for allowed in names {
+        if allowed == name {
+            return true
+        }
+    }
+    return false
+}
+
 /// Built-in collection members (`Map`, `Set`, and `List`). Returns `""`
 /// when the name is not a builtin, so user methods still resolve.
 pub fn collection_method(ck: mut Checker, node: Node, recv: string, name: string,
@@ -1793,71 +1855,53 @@ pub fn collection_method(ck: mut Checker, node: Node, recv: string, name: string
             }
             return "unit"
         }
-        if name == "has" or name == "contains" {
+        if name == "has" {
             expect_arity(ck, node, name, args, 1)
             expect_arg(ck, node, name, 0, key, args)
             return "bool"
         }
         if name == "keys" {
+            expect_arity(ck, node, name, args, 0)
             return "List<" + key + ">"
         }
         if name == "values" {
+            expect_arity(ck, node, name, args, 0)
             return "List<" + value + ">"
         }
         if name == "entries" {
+            expect_arity(ck, node, name, args, 0)
             return "List<(" + key + "," + value + ")>"
-        }
-        if name == "len" or name == "size" {
-            return "number"
         }
         return ""
     }
     if ck_types::is_set(ck, recv) {
         let elem = ck_types::set_element(ck, recv)
-        if name == "has" or name == "contains" or name == "insert"
-            or name == "remove"
-        {
+        if name == "has" or name == "insert" or name == "remove" {
             expect_arity(ck, node, name, args, 1)
             expect_arg(ck, node, name, 0, elem, args)
             return "bool"
-        }
-        if name == "len" or name == "size" {
-            return "number"
         }
         return ""
     }
     if ck_types::is_list(ck, recv) {
         let elem = ck_types::list_element(ck, recv)
-        if name == "len" or name == "size" {
-            return "number"
-        }
-        if name == "contains" {
-            expect_arity(ck, node, name, args, 1)
-            expect_arg(ck, node, name, 0, elem, args)
-            return "bool"
-        }
-        if name == "push" or name == "append" {
+        if name == "push" {
             if expect_arity(ck, node, name, args, 1) {
                 expect_arg(ck, node, name, 0, elem, args)
             }
             return "unit"
         }
-        if name == "pop" or name == "first" or name == "last" {
+        if name == "pop" {
+            expect_arity(ck, node, name, args, 0)
             return elem + "?"
         }
         return ""
     }
     if recv == "string" {
-        if name == "len" or name == "byte_len" or name == "size" {
-            return "number"
-        }
-        if name == "contains" {
+        if name == "split" {
             if expect_arity(ck, node, name, args, 1) {
                 expect_arg(ck, node, name, 0, "string", args)
             }
-            return "bool"
-        }
-        if name == "split" {
             return "List<string>"
         }
     }
@@ -2469,7 +2513,7 @@ pub fn member_type(ck: mut Checker, node: Node, recv: string): string {
             return "number"
         }
     }
-    if node.value == "size" or node.value == "len" {
+    if node.value == "size" {
         if ck_types::is_map(ck, recv) or ck_types::is_set(ck, recv) {
             return "number"
         }
@@ -2542,7 +2586,8 @@ pub fn member_type(ck: mut Checker, node: Node, recv: string): string {
     ck_diag::fail(ck, 
         node,
         "E0102",
-        "no member `" + node.value + "` on `" + recv + "`",
+        "no member `" + node.value + "` on `"
+            + ck_types::display_type(ck, recv) + "`",
     )
     return "unknown"
 }

@@ -109,6 +109,16 @@ values, and is left to a future standard-library `std/ui` module.
   statically) before the element type.
   `reject/{array_mixed_element,array_null_element,array_spread_length}.xulo`
   pin it.
+- Stage 1's builtin collection surface now matches stage 0. `len` on a
+  `List`/string and `size` on a `Map`/`Set` are read-only properties, so
+  calling them is `E0402`. The inherent member set is closed: an unknown name
+  (`size` on `List`, `len` on `Map`, `contains`, `append`, `first`, `isEmpty`,
+  string `starts_with`, …) is `E0102 no member` (the message prints the bare
+  `Map`/`Set` head). Known but unmodeled spec members stay partial instead of
+  being rejected. `keys`/`values`/`entries`/`split`/`pop` enforce their
+  `N..=N` arity. `reject/{property_call,builtin_missing_member,
+  builtin_property_missing,builtin_method_arity,builtin_unknown_member,
+  string_unknown_member}.xulo` pin it.
 - Stage 1's checker now validates every `type` alias target in the declaration
   pass, not only when a body uses the alias: an unknown target type is
   `E0003`, a wrong generic-argument count `E0230` (e.g. an unused

@@ -1,0 +1,5 @@
+// Gate 3: a member outside the builtin collection surface is `E0102`.
+fn main() {
+    let xs: List<number> = [1]
+    print(xs.first())
+}

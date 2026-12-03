@@ -1,0 +1,5 @@
+// Gate 3: `Map` has `size`, not `len`; the message prints the bare head.
+fn main() {
+    let m: Map<string, number> = {}
+    print(m.len)
+}

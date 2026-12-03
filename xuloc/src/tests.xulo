@@ -405,6 +405,12 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/array_mixed_element.xulo",
         "xuloc/corpus/reject/array_null_element.xulo",
         "xuloc/corpus/reject/array_spread_length.xulo",
+        "xuloc/corpus/reject/property_call.xulo",
+        "xuloc/corpus/reject/builtin_missing_member.xulo",
+        "xuloc/corpus/reject/builtin_property_missing.xulo",
+        "xuloc/corpus/reject/builtin_method_arity.xulo",
+        "xuloc/corpus/reject/builtin_unknown_member.xulo",
+        "xuloc/corpus/reject/string_unknown_member.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

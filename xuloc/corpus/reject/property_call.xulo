@@ -1,0 +1,6 @@
+// Gate 3: a collection's `len` is a read-only property, not a callable method
+// (`E0402`).
+fn main() {
+    let xs: List<number> = [1]
+    print(xs.len())
+}

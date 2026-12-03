@@ -1,0 +1,5 @@
+// Gate 3: a builtin method with a fixed arity reports stage 0's `N..=N` form.
+fn main() {
+    let xs: List<number> = [1]
+    print(xs.pop(0))
+}
