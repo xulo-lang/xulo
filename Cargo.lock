@@ -245,7 +245,7 @@ dependencies = [
  "regalloc2",
  "rustc-hash",
  "smallvec",
- "target-lexicon 0.12.16",
+ "target-lexicon",
 ]
 
 [[package]]
@@ -290,7 +290,7 @@ dependencies = [
  "cranelift-codegen",
  "log",
  "smallvec",
- "target-lexicon 0.12.16",
+ "target-lexicon",
 ]
 
 [[package]]
@@ -314,7 +314,7 @@ dependencies = [
  "libc",
  "log",
  "region",
- "target-lexicon 0.12.16",
+ "target-lexicon",
  "wasmtime-jit-icache-coherence",
  "windows-sys 0.52.0",
 ]
@@ -338,7 +338,7 @@ checksum = "d77ac3dfb61ef3159998105116acdfeaec75e4296c43ee2dcc4ea39838c0080e"
 dependencies = [
  "cranelift-codegen",
  "libc",
- "target-lexicon 0.12.16",
+ "target-lexicon",
 ]
 
 [[package]]
@@ -353,7 +353,7 @@ dependencies = [
  "cranelift-module",
  "log",
  "object",
- "target-lexicon 0.12.16",
+ "target-lexicon",
 ]
 
 [[package]]
@@ -1083,12 +1083,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61c41af27dd6d1e27b1b16b489db798443478cef1f06a660c96db617ba5de3b1"
 
 [[package]]
-name = "target-lexicon"
-version = "0.13.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
-
-[[package]]
 name = "thiserror"
 version = "2.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1390,7 +1384,6 @@ dependencies = [
  "cranelift-native",
  "cranelift-object",
  "inkwell",
- "target-lexicon 0.13.5",
  "xulo-core",
  "xulo-examples",
  "xulo-parser",
