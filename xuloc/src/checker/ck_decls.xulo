@@ -2575,11 +2575,12 @@ pub fn resolve_method_signatures(ck: mut Checker) {
         let item = ck.methods[i].decl
         let type_params = ck.methods[i].type_params
         // Stage 0 does not resolve an inherent impl method's written types; an
-        // unknown name stays opaque there and is only reported when a body or
-        // call actually mismatches. Keep the same looseness so a valid program
-        // is not rejected. A trait impl keeps strict type errors, but an
-        // undeclared written type becomes the `E0803` signature mismatch
-        // stage 0 reports rather than `E0003`.
+        // unknown name stays opaque text and is only reported when a body or
+        // call actually mismatches. Keep the same looseness: `lenient_types`
+        // makes `type_of` return the written name as an opaque type, so the
+        // method body sees the same type stage 0 does. A trait impl keeps
+        // strict type errors, but an undeclared written type becomes the
+        // `E0803` signature mismatch stage 0 reports rather than `E0003`.
         let saved_lenient = ck.lenient_types
         let saved_defer = ck.defer_unknown_types
         if ck.methods[i].trait_name == "" {

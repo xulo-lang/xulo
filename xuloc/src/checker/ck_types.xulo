@@ -602,6 +602,14 @@ pub fn type_of(ck: mut Checker, node: Node): string {
     // the name (`E0003`), which `check` surfaces. An `impl Trait for Type`
     // signature defers that report to its `E0803` comparison instead.
     ck.complete = false
+    if ck.lenient_types {
+        // Stage 0 does not resolve an inherent `impl` method's written types;
+        // it keeps the written name as an opaque `Type::Named`. Return that
+        // name (type identity is the name) so the body and its callers see the
+        // same type stage 0 does. Type arguments are dropped, as `Type::name()`
+        // does.
+        return name
+    }
     if ck.defer_unknown_types {
         ck.last_unknown_type = name
         return "unknown"

@@ -2262,7 +2262,8 @@ pub fn check_return(ck: mut Checker, stmt: Node) {
         ck_diag::fail(ck, 
             stmt,
             "E0203",
-            "expected `" + ck.current_return + "`, found `" + actual + "`",
+            "return type mismatch: expected `" + ck.current_return
+                + "`, found `" + actual + "`",
         )
     }
 }

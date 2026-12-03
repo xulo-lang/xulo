@@ -46,6 +46,14 @@ values, and is left to a future standard-library `std/ui` module.
   (`Map<Nope, number>` prints `Map`), matching stage 0's `Type::name()`.
   A trait declaration's own unknown type stays `E0003`.
   `reject/{trait_impl_unknown_param,trait_impl_unknown_return}.xulo` pin it.
+- Stage 1's checker now gives an inherent `impl` method's unknown written type
+  the opaque name stage 0 sees instead of erasing it to `unknown`. The body
+  therefore rejects returning that parameter where `number`/`string` is
+  expected, and a value of another type from an opaque return (`Nope`, `Nope?`,
+  `(Nope, number)`), with `E0203` like stage 0. An explicit `return` mismatch
+  also carries stage 0's `return type mismatch:` prefix.
+  `reject/{impl_unknown_param_return,impl_unknown_return,
+  impl_unknown_optional_return,impl_unknown_tuple_return}.xulo` pin it.
 - Stage 1's checker now validates every `type` alias target in the declaration
   pass, not only when a body uses the alias: an unknown target type is
   `E0003`, a wrong generic-argument count `E0230` (e.g. an unused

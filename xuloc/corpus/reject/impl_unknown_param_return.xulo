@@ -1,0 +1,16 @@
+// Gate 3: an inherent impl's opaque written parameter type is still a real
+// type in the body. Returning it where `number` is expected is `E0203`, as
+// stage 0 reports.
+struct Holder {
+    value: number,
+}
+
+impl Holder {
+    fn passthrough(value: Nope): number {
+        return value
+    }
+}
+
+fn main() {
+    print(1)
+}

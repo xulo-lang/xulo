@@ -275,7 +275,9 @@ type through literals, annotations, positional reads/writes, and destructuring
 wrong argument count `E0230`) and expand on demand, inherent `impl Type`
 methods bind `self` and
 are callable with arity/type checks, an inherent method's written parameter or
-return type may name a type outside the model (stage 0 keeps it opaque),
+return type may name a type outside the model (stage 0 keeps it opaque; the
+checker gives it that written name as its type, so returning the parameter where
+`number` is expected is `E0203`, matching stage 0),
 default parameters relax the minimum
 arity, an `impl` header names a declared trait (prelude `Display`/`Debug`
 aside) and a struct/enum/alias receiver — an unknown trait/type or a trait

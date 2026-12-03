@@ -1,0 +1,15 @@
+// Gate 3: an inherently impl-declared opaque return type still rejects a value
+// of another type (`E0203`), as in stage 0.
+struct Holder {
+    value: number,
+}
+
+impl Holder {
+    fn opaque(): Nope {
+        return 1
+    }
+}
+
+fn main() {
+    print(1)
+}

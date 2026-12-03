@@ -515,7 +515,8 @@ pub struct Checker {
     pub external_imports: List<string>,
     /// While resolving an inherent `impl` method's written parameter/return
     /// types, stage 0 keeps an unknown type name as opaque text instead of
-    /// reporting it. Set around that resolution so `type_of` stays quiet.
+    /// reporting it. Set around that resolution so `type_of` returns the
+    /// written name and `type_fail` stays quiet.
     pub lenient_types: bool,
     /// While resolving an `impl Trait for Type` method signature, stage 0
     /// reports an undeclared written type as `E0803` (a signature mismatch)

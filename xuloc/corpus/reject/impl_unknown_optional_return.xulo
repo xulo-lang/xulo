@@ -1,0 +1,15 @@
+// Gate 3: an opaque written type nested in an optional return keeps its
+// identity: `number` does not fit `Nope?` (`E0203`), as in stage 0.
+struct Holder {
+    value: number,
+}
+
+impl Holder {
+    fn maybe(): Nope? {
+        return 1
+    }
+}
+
+fn main() {
+    print(1)
+}
