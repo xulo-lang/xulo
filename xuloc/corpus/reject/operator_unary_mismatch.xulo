@@ -1,0 +1,4 @@
+// Gate 3: unary `-` on a string is stage 0's `E0003 unary requirement`.
+fn main() {
+    print(-"a")
+}

@@ -191,6 +191,7 @@ const CHECK_FILES: &[&str] = &[
     "xuloc/corpus/check/fn_value_calls.xulo",
     "xuloc/corpus/check/fn_value_returns.xulo",
     "xuloc/corpus/check/impl_method_types.xulo",
+    "xuloc/corpus/check/optional_operators.xulo",
     "examples/types/enums_match.xulo",
     "examples/basics/templates.xulo",
     "examples/basics/bindings.xulo",
@@ -785,6 +786,12 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
             false,
         ),
         ("xuloc/corpus/reject/impl_unknown_tuple_return.xulo", false),
+        ("xuloc/corpus/reject/operator_add_mismatch.xulo", false),
+        ("xuloc/corpus/reject/operator_equality_mismatch.xulo", false),
+        ("xuloc/corpus/reject/operator_compare_mismatch.xulo", false),
+        ("xuloc/corpus/reject/operator_unary_mismatch.xulo", false),
+        ("xuloc/corpus/reject/operator_range_mismatch.xulo", false),
+        ("xuloc/corpus/reject/operator_logic_mismatch.xulo", false),
     ];
     let files: Vec<PathBuf> = cases
         .iter()

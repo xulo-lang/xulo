@@ -2274,11 +2274,12 @@ pub fn check_while(ck: mut Checker, stmt: Node) {
         return
     }
     let cond = ck_expr::check_expr(ck, stmt.children[0])
-    if ck.error == "" and cond != "bool" {
+    if ck.error == "" and !ck_types::assignable(ck, "bool", cond) {
         ck_diag::fail(ck, 
             stmt.children[0],
-            "E0201",
-            "expected `bool`, found `" + cond + "`",
+            "E0003",
+            "while condition must be a `bool`, found `"
+                + ck_types::display_type(ck, cond) + "`",
         )
         return
     }

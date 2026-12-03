@@ -196,6 +196,7 @@ fn checker_accepts_the_check_only_corpus() {
         "xuloc/corpus/check/fn_value_calls.xulo",
         "xuloc/corpus/check/fn_value_returns.xulo",
         "xuloc/corpus/check/impl_method_types.xulo",
+        "xuloc/corpus/check/optional_operators.xulo",
     ]
     for path in files {
         match std::fs::read(path) {
@@ -380,6 +381,12 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/impl_unknown_return.xulo",
         "xuloc/corpus/reject/impl_unknown_optional_return.xulo",
         "xuloc/corpus/reject/impl_unknown_tuple_return.xulo",
+        "xuloc/corpus/reject/operator_add_mismatch.xulo",
+        "xuloc/corpus/reject/operator_equality_mismatch.xulo",
+        "xuloc/corpus/reject/operator_compare_mismatch.xulo",
+        "xuloc/corpus/reject/operator_unary_mismatch.xulo",
+        "xuloc/corpus/reject/operator_range_mismatch.xulo",
+        "xuloc/corpus/reject/operator_logic_mismatch.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

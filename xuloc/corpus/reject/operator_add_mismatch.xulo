@@ -1,0 +1,4 @@
+// Gate 3: `+` on a string and a number is stage 0's `E0003 cannot apply`.
+fn main() {
+    print("a" + 1)
+}

@@ -1,0 +1,4 @@
+// Gate 3: `and` on numbers is stage 0's `E0003 cannot apply`.
+fn main() {
+    print(1 and 2)
+}

@@ -218,7 +218,10 @@ pass: function signatures are collected before bodies, local bindings are
 scoped, calls are checked for arity and argument types, `if`/`while` conditions
 must be `bool`, `for` iterables must be `List`, returns (including a body's
 tail expression) must match the declared return type, and operators check
-their operand types. The fixed corpus in
+their operand types with stage 0's codes and wording (`E0003 cannot apply`,
+`E0003`/`E0211 cannot compare`). Optional typing is loose like stage 0's: a
+`T?` operand cascades to `T`, so it reaches arithmetic, comparisons, conditions,
+arguments, fields, and inner-type annotations. The fixed corpus in
 `xuloc/corpus/` is the Gate 3 evidence; `crates/xulo-cli/tests/stage1.rs`
 requires stage 1 and stage 0 to agree on accept/reject for every file.
 

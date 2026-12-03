@@ -54,6 +54,16 @@ values, and is left to a future standard-library `std/ui` module.
   also carries stage 0's `return type mismatch:` prefix.
   `reject/{impl_unknown_param_return,impl_unknown_return,
   impl_unknown_optional_return,impl_unknown_tuple_return}.xulo` pin it.
+- Stage 1's checker now uses stage 0's operand rules for unary and binary
+  operators and conditions. An optional cascades to its inner type (`T?` fits
+  `T`), so `let y: number = x` for `x: number?`, `n - 1`, `n < 2`,
+  `b and true`, `!b`, `if b`, and `for i in n..<3` are accepted. Ordering
+  accepts any mutually assignable pair (strings, bools, lists) like stage 0.
+  Failures use stage 0's codes and wording: `E0003 cannot apply` for
+  arithmetic, logic, range, and unary operands, `E0003 cannot compare` for
+  ordering, and `E0211 cannot compare` for equality, with `Type::name()`-style
+  operands (`number | string`, `(number, string)`).
+  `check/optional_operators.xulo` and `reject/operator_*.xulo` pin it.
 - Stage 1's checker now validates every `type` alias target in the declaration
   pass, not only when a body uses the alias: an unknown target type is
   `E0003`, a wrong generic-argument count `E0230` (e.g. an unused

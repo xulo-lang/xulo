@@ -1,0 +1,4 @@
+// Gate 3: ordering unrelated types is stage 0's `E0003 cannot compare`.
+fn main() {
+    print(1 < "a")
+}

@@ -1,0 +1,6 @@
+// Gate 3: a range over bools is stage 0's `E0003 range endpoints` error.
+fn main() {
+    for value in true..<false {
+        print(value)
+    }
+}

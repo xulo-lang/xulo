@@ -1423,8 +1423,12 @@ pub fn assignable(ck: Checker, expected: string, actual: string): bool {
         // `T` fits `T?`: the optional adds null to the domain.
         return assignable(ck, optional_inner(ck, expected), actual)
     }
-    if is_optional(ck, actual) and is_optional(ck, expected) {
-        return assignable(ck, optional_inner(ck, expected), optional_inner(ck, actual))
+    if is_optional(ck, actual) {
+        // Loose optional typing (docs §10): an optional cascades to its inner
+        // type, so `T?` also fits `T`. Stage 0 has the same rule, which is why
+        // `let y: number = x` accepts `x: number?` and why optional operands
+        // reach arithmetic and comparisons.
+        return assignable(ck, expected, optional_inner(ck, actual))
     }
     if is_tuple_type(ck, expected) and is_tuple_type(ck, actual) {
         let expected_parts = tuple_types(ck, expected)

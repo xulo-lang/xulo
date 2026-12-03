@@ -541,15 +541,25 @@ pub fn check_unary(ck: mut Checker, node: Node, allow_move: bool): string {
         return ty
     }
     if node.value == "!" {
-        if ty != "bool" {
-            ck_diag::fail(ck, node, "E0201", "expected `bool`, found `" + ty + "`")
+        if !ck_types::assignable(ck, "bool", ty) {
+            ck_diag::fail(ck,
+                node,
+                "E0003",
+                "unary `!` requires a `bool` operand, found `"
+                    + ck_types::display_type(ck, ty) + "`",
+            )
             return "unknown"
         }
         return "bool"
     }
     if node.value == "-" or node.value == "~" {
-        if !ck_types::is_number(ck, ty) {
-            ck_diag::fail(ck, node, "E0201", "expected `number`, found `" + ty + "`")
+        if !ck_types::assignable(ck, "number", ty) {
+            ck_diag::fail(ck,
+                node,
+                "E0003",
+                "unary `" + node.value + "` requires a `number` operand, found `"
+                    + ck_types::display_type(ck, ty) + "`",
+            )
             return "unknown"
         }
         return "number"
@@ -587,10 +597,18 @@ pub fn check_binary(ck: mut Checker, node: Node): string {
     }
     let op = node.value
     if op == "..<" or op == "..=" {
-        if ck_types::is_number(ck, left) and ck_types::is_number(ck, right) {
+        if ck_types::assignable(ck, "number", left)
+            and ck_types::assignable(ck, "number", right)
+        {
             return "Range"
         }
-        ck_diag::fail(ck, node, "E0201", "a range needs `number` operands")
+        ck_diag::fail(ck,
+            node,
+            "E0003",
+            "range endpoints must be `number`, found `"
+                + ck_types::display_type(ck, left) + "` and `"
+                + ck_types::display_type(ck, right) + "`",
+        )
         return "unknown"
     }
     if op == "+" {
@@ -610,8 +628,9 @@ pub fn check_binary(ck: mut Checker, node: Node): string {
         }
         ck_diag::fail(ck, 
             node,
-            "E0201",
-            "operator `+` cannot combine `" + left + "` and `" + right + "`",
+            "E0003",
+            "cannot apply `+` to `" + ck_types::display_type(ck, left)
+                + "` and `" + ck_types::display_type(ck, right) + "`",
         )
         return "unknown"
     }
@@ -626,42 +645,69 @@ pub fn check_binary(ck: mut Checker, node: Node): string {
         or op == "<<"
         or op == ">>"
     {
-        if ck_types::is_number(ck, left) and ck_types::is_number(ck, right) {
+        if ck_types::assignable(ck, "number", left)
+            and ck_types::assignable(ck, "number", right)
+        {
             return "number"
         }
         ck_diag::fail(ck, 
             node,
-            "E0201",
-            "operator `" + op + "` needs `number` operands, found `" + left + "` and `" + right + "`",
+            "E0003",
+            "cannot apply `" + op + "` to `" + ck_types::display_type(ck, left)
+                + "` and `" + ck_types::display_type(ck, right) + "`",
         )
         return "unknown"
     }
     if op == "<" or op == ">" or op == "<=" or op == ">=" {
-        if ck_types::is_number(ck, left) and ck_types::is_number(ck, right) {
+        // The only operators on `Ptr` are `==` and `!=` (spec ffi.md).
+        if left == "Ptr" or right == "Ptr" {
+            ck_diag::fail(ck,
+                node,
+                "E0003",
+                "cannot order `" + ck_types::display_type(ck, left)
+                    + "` with `" + ck_types::display_type(ck, right)
+                    + "`: the only operators on `Ptr` are `==` and `!=`",
+            )
+            return "unknown"
+        }
+        // Stage 0 orders any two mutually assignable operands (numbers,
+        // strings, bools, lists, and a loosely cascaded optional).
+        if ck_types::assignable(ck, left, right)
+            and ck_types::assignable(ck, right, left)
+        {
             return "bool"
         }
-        ck_diag::fail(ck, 
+        ck_diag::fail(ck,
             node,
-            "E0201",
-            "operator `" + op + "` needs `number` operands",
+            "E0003",
+            "cannot compare `" + ck_types::display_type(ck, left)
+                + "` with `" + ck_types::display_type(ck, right) + "`",
         )
         return "unknown"
     }
     if op == "and" or op == "or" {
-        if left == "bool" and right == "bool" {
+        if ck_types::assignable(ck, "bool", left)
+            and ck_types::assignable(ck, "bool", right)
+        {
             return "bool"
         }
-        ck_diag::fail(ck, node, "E0201", "operator `" + op + "` needs `bool` operands")
+        ck_diag::fail(ck,
+            node,
+            "E0003",
+            "cannot apply `" + op + "` to `" + ck_types::display_type(ck, left)
+                + "` and `" + ck_types::display_type(ck, right) + "`",
+        )
         return "unknown"
     }
     if op == "==" or op == "!=" {
         if ck_types::assignable(ck, left, right) or ck_types::assignable(ck, right, left) {
             return "bool"
         }
-        ck_diag::fail(ck, 
+        ck_diag::fail(ck,
             node,
-            "E0201",
-            "`" + left + "` and `" + right + "` cannot be compared",
+            "E0211",
+            "cannot compare `" + ck_types::display_type(ck, left)
+                + "` with `" + ck_types::display_type(ck, right) + "`",
         )
         return "unknown"
     }
@@ -2498,11 +2544,12 @@ pub fn check_if(ck: mut Checker, node: Node): string {
         ck.complete = false
         return "unknown"
     }
-    if cond != "bool" {
-        ck_diag::fail(ck, 
+    if !ck_types::assignable(ck, "bool", cond) {
+        ck_diag::fail(ck,
             node.children[0],
             "E0201",
-            "expected `bool`, found `" + cond + "`",
+            "if condition must be a `bool`, found `"
+                + ck_types::display_type(ck, cond) + "`",
         )
         return "unknown"
     }
@@ -2595,8 +2642,13 @@ pub fn check_ternary(ck: mut Checker, node: Node): string {
     if ck.error != "" {
         return "unknown"
     }
-    if cond != "bool" {
-        ck_diag::fail(ck, node.children[0], "E0201", "a ternary condition must be `bool`")
+    if !ck_types::assignable(ck, "bool", cond) {
+        ck_diag::fail(ck,
+            node.children[0],
+            "E0003",
+            "ternary condition must be a `bool`, found `"
+                + ck_types::display_type(ck, cond) + "`",
+        )
         return "unknown"
     }
     let then_ty = check_expr(ck, node.children[1])

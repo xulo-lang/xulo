@@ -1,0 +1,39 @@
+// Gate 3 (check-only): stage 0's loose optional typing cascades `T?` to `T`,
+// so an optional value reaches operators, conditions, arguments, fields, and
+// `let` annotations that expect the inner type.
+struct Box {
+    value: number,
+}
+
+fn maybe(): number? {
+    return 1
+}
+
+fn take(value: number): number {
+    return value
+}
+
+fn main() {
+    let n: number? = 1
+    let loose: number = n
+    let from_call: number = maybe()
+    let sum = n - 1
+    let negated = -n
+    let ordered = n < 2
+    let b: bool? = true
+    let both = b and true
+    let inverted = !b
+    let selected = b ? 1 : 2
+    if b {
+        print("bool? condition")
+    }
+    while b {
+        break
+    }
+    for i in n..<3 {
+        print(i)
+    }
+    let boxed = Box(value: n)
+    print(loose, from_call, sum, negated, ordered, both, inverted, selected)
+    print(take(n), boxed.value)
+}
