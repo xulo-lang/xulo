@@ -274,11 +274,14 @@ type through literals, annotations, positional reads/writes, and destructuring
 `type` aliases are validated at declaration (an unknown target is `E0003`, a
 wrong argument count `E0230`) and expand on demand, inherent `impl Type`
 methods bind `self` and
-are callable with arity/type checks, default parameters relax the minimum
+are callable with arity/type checks, an inherent method's written parameter or
+return type may name a type outside the model (stage 0 keeps it opaque),
+default parameters relax the minimum
 arity, an `impl` header names a declared trait (prelude `Display`/`Debug`
 aside) and a struct/enum/alias receiver — an unknown trait/type or a trait
 receiver is `E0003`, resolved through `use` — a trait impl must provide every
-declared method and match its receiver, async-ness, arity, parameter types, and
+declared method and match its receiver, async-ness, arity (the receiver is
+excluded only when the trait declares one), parameter types, and
 return (`E0802`/`E0803`/`E0804`), `Display`/`Debug` are the prelude formatting
 traits (`display`/`debug(self, format: Format): string`) and `Format` is a
 built-in type (`precision: number?`, `alternate: bool`), optional struct fields may be omitted, `Result`/`Error` are prelude

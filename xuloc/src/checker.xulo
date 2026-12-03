@@ -54,11 +54,14 @@
 // type is `E0003`, a wrong argument count `E0230`, even when no body uses
 // the alias) and expand on demand, and an
 // inherent `impl Type` exposes methods with `self`, default parameters relax a
-// call's minimum arity, and an `impl` header names a declared trait (prelude
+// call's minimum arity (an inherent method's written type may name a type
+// outside the model: stage 0 keeps it opaque, so it is not `E0003`), and an
+// `impl` header names a declared trait (prelude
 // `Display`/`Debug` aside) and a struct/enum/alias receiver — an unknown
 // trait/type or a trait receiver is `E0003`, resolved through `use`. A trait
 // impl must provide every declared method and match its receiver, async-ness,
-// arity, parameters, and return type (`E0802`/`E0803`/`E0804`);
+// arity (the declared receiver is excluded only when the trait method has
+// one), parameters, and return type (`E0802`/`E0803`/`E0804`);
 // `Display`/`Debug` declare `display`/`debug(self, format: Format): string`,
 // and `Format` is a built-in type (`precision: number?`, `alternate: bool`).
 // `Result`/`Error` are prelude types with the payload
@@ -510,6 +513,10 @@ pub struct Checker {
     /// (`use std::http::{Request, Response}`). They may be types, functions,
     /// or constants, so every lookup treats them as opaque.
     pub external_imports: List<string>,
+    /// While resolving an inherent `impl` method's written parameter/return
+    /// types, stage 0 keeps an unknown type name as opaque text instead of
+    /// reporting it. Set around that resolution so `type_of` stays quiet.
+    pub lenient_types: bool,
     pub complete: bool,
     pub error: string,
     pub code: string,
@@ -552,6 +559,7 @@ pub fn check(root: Node): CheckResult {
         attr_macros: [],
         derive_macros: [],
         external_imports: [],
+        lenient_types: false,
         complete: true,
         error: "",
         code: "",

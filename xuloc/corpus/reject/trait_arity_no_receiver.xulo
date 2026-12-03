@@ -1,0 +1,17 @@
+trait T {
+    fn f(): number
+}
+
+struct S {
+    a: number,
+}
+
+impl T for S {
+    fn f(x: number): number {
+        return x
+    }
+}
+
+fn main() {
+    print(1)
+}

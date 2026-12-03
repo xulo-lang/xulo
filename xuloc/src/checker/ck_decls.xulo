@@ -2574,6 +2574,14 @@ pub fn resolve_method_signatures(ck: mut Checker) {
         }
         let item = ck.methods[i].decl
         let type_params = ck.methods[i].type_params
+        // Stage 0 does not resolve an inherent impl method's written types; an
+        // unknown name stays opaque there and is only reported when a body or
+        // call actually mismatches. Keep the same looseness so a valid program
+        // is not rejected. Trait impl signatures stay strict for `E0803`.
+        let saved_lenient = ck.lenient_types
+        if ck.methods[i].trait_name == "" {
+            ck.lenient_types = true
+        }
         let mut names: List<string> = []
         let mut params: List<string> = []
         let mut param_templates: List<string> = []
@@ -2622,6 +2630,7 @@ pub fn resolve_method_signatures(ck: mut Checker) {
             ck.methods[i].param_templates = param_templates
             ck.methods[i].ret_template = ret_template
         }
+        ck.lenient_types = saved_lenient
         let trait_name = ck.methods[i].trait_name
         let owner_name = ck.methods[i].owner
         let method_module = ck.methods[i].module_id
@@ -2652,7 +2661,11 @@ pub fn resolve_method_signatures(ck: mut Checker) {
                             + "` method `" + item.value + "` must be " + want
                             + " to match the trait")
                 }
-                let expected_count = tsig.params.len - 1
+                let mut receiver_offset = 0
+                if decl_has_receiver(tsig.decl) {
+                    receiver_offset = 1
+                }
+                let expected_count = tsig.params.len - receiver_offset
                 if ck.error == "" and (expected_count < 0 or params.len != expected_count) {
                     ck_diag::fail(ck,
                         item,
@@ -2664,13 +2677,13 @@ pub fn resolve_method_signatures(ck: mut Checker) {
                 } else if ck.error == "" {
                     let mut p = 0
                     while p < params.len and ck.error == "" {
-                        if !mutually_assignable(ck, tsig.params[p + 1], params[p]) {
+                        if !mutually_assignable(ck, tsig.params[p + receiver_offset], params[p]) {
                             ck_diag::fail(ck,
                                 item,
                                 "E0803",
                                 "`impl " + trait_name + " for " + owner_name
                                     + "` method `" + item.value + "` parameter `" + names[p]
-                                    + "` must be `" + tsig.params[p + 1] + "`, found `"
+                                    + "` must be `" + tsig.params[p + receiver_offset] + "`, found `"
                                     + params[p] + "`",
                             )
                         }

@@ -26,6 +26,13 @@ values, and is left to a future standard-library `std/ui` module.
 
 ### Changed
 
+- Stage 1's checker no longer rejects a valid `impl` signature: a trait method
+  without a receiver counts its parameters correctly (the `E0803` arity used to
+  be off by one, e.g. "trait declares -1"), and an inherent `impl` method may
+  name a type outside the model — stage 0 keeps such a name opaque, so
+  `impl S { fn f(x: Nope) }` is accepted instead of `E0003`.
+  `check/impl_method_types.xulo` and
+  `reject/trait_arity_no_receiver.xulo` pin both.
 - Stage 1's checker now validates every `type` alias target in the declaration
   pass, not only when a body uses the alias: an unknown target type is
   `E0003`, a wrong generic-argument count `E0230` (e.g. an unused

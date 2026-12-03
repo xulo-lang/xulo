@@ -1,0 +1,44 @@
+// Gate 3 (check-only): impl method signatures follow stage 0's looseness.
+trait First {
+    fn first(a: number, b: number): number
+}
+
+trait Scale {
+    fn scale(self, by: number): number
+}
+
+struct Pair {
+    left: number,
+    right: number,
+}
+
+impl First for Pair {
+    fn first(a: number, b: number): number {
+        return a
+    }
+}
+
+impl Scale for Pair {
+    fn scale(self, by: number): number {
+        return self.left + by
+    }
+}
+
+impl Pair {
+    fn opaque(value: Nope): Nope {
+        return value
+    }
+
+    fn nested(items: List<Nope>, extra: Missing?): number {
+        return 1
+    }
+
+    fn passthrough<T>(value: T, other: Missing): T {
+        return value
+    }
+}
+
+fn main() {
+    let p = Pair(left: 1, right: 2)
+    print(p.scale(3))
+}

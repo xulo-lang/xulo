@@ -195,6 +195,7 @@ fn checker_accepts_the_check_only_corpus() {
         "xuloc/corpus/check/nullish_fallback.xulo",
         "xuloc/corpus/check/fn_value_calls.xulo",
         "xuloc/corpus/check/fn_value_returns.xulo",
+        "xuloc/corpus/check/impl_method_types.xulo",
     ]
     for path in files {
         match std::fs::read(path) {
@@ -372,6 +373,7 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/unknown_type.xulo",
         "xuloc/corpus/reject/alias_unknown_type.xulo",
         "xuloc/corpus/reject/alias_arity.xulo",
+        "xuloc/corpus/reject/trait_arity_no_receiver.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

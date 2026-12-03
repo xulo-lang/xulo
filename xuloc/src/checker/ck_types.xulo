@@ -306,6 +306,18 @@ fn type_arg_count(node: Node): number {
     return count
 }
 
+/// Report a type-expression problem, unless the checker is resolving a
+/// signature that stage 0 keeps opaque (an inherent `impl` method's written
+/// parameter/return type). In that mode an unknown name or a wrong argument
+/// count only marks the analysis partial.
+fn type_fail(ck: mut Checker, node: Node, code: string, message: string) {
+    if ck.lenient_types {
+        ck.complete = false
+        return
+    }
+    ck_diag::fail(ck, node, code, message)
+}
+
 /// A type application must write exactly the declared number of generic
 /// arguments (`List<T>`, `Map<K, V>`, `Palette<T>`, and so on) — `E0230`.
 fn check_type_arity(ck: mut Checker, node: Node, name: string,
@@ -318,7 +330,7 @@ fn check_type_arity(ck: mut Checker, node: Node, name: string,
     if expected == 1 {
         plural = ""
     }
-    ck_diag::fail(ck,
+    type_fail(ck,
         node,
         "E0230",
         "`" + name + "` expects " + str(expected) + " generic argument" + plural
@@ -366,7 +378,7 @@ pub fn type_of(ck: mut Checker, node: Node): string {
     if node.kind == "OptionalType" {
         if node.children.len == 0 {
             ck.complete = false
-            ck_diag::fail(ck, node, "E0101", "an optional type needs an inner type")
+            type_fail(ck, node, "E0101", "an optional type needs an inner type")
             return "unknown"
         }
         return type_of(ck, node.children[0]) + "?"
@@ -397,7 +409,7 @@ pub fn type_of(ck: mut Checker, node: Node): string {
         return make_fn_type(ck, params, ret)
     }
     if node.kind != "TypeName" {
-        ck_diag::fail(ck, node, "E0003", "stage 1 checker does not support this type yet")
+        type_fail(ck, node, "E0003", "stage 1 checker does not support this type yet")
         return "unknown"
     }
     let name = node.value
@@ -436,7 +448,7 @@ pub fn type_of(ck: mut Checker, node: Node): string {
         // checked as far as `unknown` allows. It is a proper type, so it
         // cannot take type arguments itself.
         if type_arg_count(node) > 0 {
-            ck_diag::fail(ck,
+            type_fail(ck,
                 node,
                 "E0230",
                 "`" + name + "` is a type parameter, so it takes no type arguments",
@@ -589,7 +601,7 @@ pub fn type_of(ck: mut Checker, node: Node): string {
     // wrong, so `build` must not reject on this alone. Stage 0 still reports
     // the name (`E0003`), which `check` surfaces.
     ck.complete = false
-    ck_diag::fail(ck, node, "E0003", "unknown type `" + name + "`")
+    type_fail(ck, node, "E0003", "unknown type `" + name + "`")
     return "unknown"
 }
 
