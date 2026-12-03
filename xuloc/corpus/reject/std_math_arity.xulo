@@ -1,0 +1,4 @@
+// Gate 3: `std::math::clamp` takes three arguments.
+fn main() {
+    print(std::math::clamp(1, 2))
+}

@@ -298,6 +298,75 @@ fn std_os_source(source: string): bool {
     return source.slice(0, 9) == "std::os::"
 }
 
+/// The `std::math` function named by `member`, or `""`.
+pub fn std_math_member(member: string): string {
+    if member == "abs" or member == "min" or member == "max" or member == "sign"
+        or member == "sqrt" or member == "cbrt" or member == "pow"
+        or member == "hypot" or member == "clamp" or member == "floor"
+        or member == "ceil" or member == "round" or member == "trunc"
+        or member == "wrapping_add" or member == "wrapping_sub"
+        or member == "wrapping_mul" or member == "pop_count"
+        or member == "count_leading_zeros" or member == "count_trailing_zeros"
+        or member == "rotate_left" or member == "rotate_right"
+        or member == "to_fixed" or member == "sin" or member == "cos"
+        or member == "tan" or member == "asin" or member == "acos"
+        or member == "atan" or member == "atan2" or member == "log"
+        or member == "log2" or member == "log10" or member == "log1p"
+        or member == "exp" or member == "expm1" or member == "random"
+        or member == "random_int"
+    {
+        return "std::math::" + member
+    }
+    return ""
+}
+
+/// Resolve a direct `std::math::x`, a bare imported `x`, or an aliased `t::x`
+/// call to its canonical `std::math::x` name, or `""`.
+pub fn std_math_resolved(ck: Checker, callee: Node, name: string): string {
+    if callee.kind == "Path" {
+        let parts = ck_util::split_path(name)
+        if parts.len >= 2 {
+            let direct = std_math_member(parts[parts.len - 1])
+            if parts.len == 2 and parts[0] == "std" and parts[1] == "math" {
+                return ""
+            }
+            if name.len >= 9 {
+                if name.slice(0, 9) == "std::math" {
+                    return direct
+                }
+            }
+            let source = external_import_path(ck, parts[0])
+            if std_math_source(source) {
+                return direct
+            }
+        }
+        return ""
+    }
+    if callee.kind == "Name" {
+        let source = external_import_path(ck, name)
+        if std_math_source(source) {
+            if source == "std::math" {
+                return std_math_member(name)
+            }
+            return std_math_member(last_path_segment(source))
+        }
+        if external_glob_has(ck, "std::math") {
+            return std_math_member(name)
+        }
+    }
+    return ""
+}
+
+fn std_math_source(source: string): bool {
+    if source == "std::math" {
+        return true
+    }
+    if source.len < 11 {
+        return false
+    }
+    return source.slice(0, 11) == "std::math::"
+}
+
 /// Resolve a direct `std::time::x`, a bare imported `x`, or an aliased
 /// `t::x` call to its canonical `std::time::x` name, or `""`.
 pub fn std_time_resolved(ck: Checker, callee: Node, name: string): string {

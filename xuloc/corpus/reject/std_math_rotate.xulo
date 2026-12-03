@@ -1,0 +1,6 @@
+// Gate 3: `std::math::rotate_left`'s amount is `u64`, not a `number`
+// variable.
+fn main() {
+    let n: number = 1
+    print(std::math::rotate_left(1, n))
+}

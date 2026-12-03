@@ -1,0 +1,4 @@
+// Gate 3: `std::math::abs` takes a `number`.
+fn main() {
+    print(std::math::abs("a"))
+}

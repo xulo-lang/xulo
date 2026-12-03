@@ -1,0 +1,6 @@
+// Gate 3: an aliased `std::math` import keeps the original member signature.
+use std::math::{abs as a};
+
+fn main() {
+    print(a("x"))
+}

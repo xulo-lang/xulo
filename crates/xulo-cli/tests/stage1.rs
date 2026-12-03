@@ -842,6 +842,11 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/std_os_arity.xulo", false),
         ("xuloc/corpus/reject/std_os_import_alias.xulo", false),
         ("xuloc/corpus/reject/std_os_glob.xulo", false),
+        ("xuloc/corpus/reject/std_math_argument.xulo", false),
+        ("xuloc/corpus/reject/std_math_arity.xulo", false),
+        ("xuloc/corpus/reject/std_math_width.xulo", false),
+        ("xuloc/corpus/reject/std_math_rotate.xulo", false),
+        ("xuloc/corpus/reject/std_math_import.xulo", false),
     ];
     let files: Vec<PathBuf> = cases
         .iter()

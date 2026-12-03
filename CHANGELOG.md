@@ -141,6 +141,13 @@ values, and is left to a future standard-library `std/ui` module.
   aliased member keeps its original member name.
   `reject/{std_os_argument,std_os_arity,std_os_import_alias,std_os_glob}.xulo`
   pin it.
+- Stage 1's checker now models the `std::math` call signatures: arity and
+  `number`/`float`/`int`/`u64` parameters for the arithmetic, rounding,
+  trigonometry, logarithm, wrapping, rotation, `to_fixed`, and random members.
+  Fixed-width arguments are rejected where stage 0 expects the loose numeric
+  layer, `rotate_*` requires `u64`, and direct/imported/glob/alias calls share
+  the same resolution. `reject/{std_math_argument,std_math_arity,
+  std_math_width,std_math_rotate,std_math_import}.xulo` pin it.
 - Stage 1's checker now validates every `type` alias target in the declaration
   pass, not only when a body uses the alias: an unknown target type is
   `E0003`, a wrong generic-argument count `E0230` (e.g. an unused

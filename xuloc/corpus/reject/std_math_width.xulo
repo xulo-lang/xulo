@@ -1,0 +1,5 @@
+// Gate 3: a fixed-width value does not fit a `float` math parameter.
+fn main() {
+    let x: i8 = 1
+    print(std::math::sqrt(x))
+}

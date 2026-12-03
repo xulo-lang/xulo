@@ -1223,6 +1223,10 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         if std_os != "" {
             return check_std_os_call(ck, node, std_os, arg_types, arg_nodes)
         }
+        let std_math = ck_module::std_math_resolved(ck, callee, name)
+        if std_math != "" {
+            return check_std_math_call(ck, node, std_math, arg_types, arg_nodes)
+        }
         if std_path_hint(ck, callee, name) {
             return "unknown"
         }
@@ -1242,6 +1246,10 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         let std_os = ck_module::std_os_resolved(ck, callee, name)
         if std_os != "" {
             return check_std_os_call(ck, node, std_os, arg_types, arg_nodes)
+        }
+        let std_math = ck_module::std_math_resolved(ck, callee, name)
+        if std_math != "" {
+            return check_std_math_call(ck, node, std_math, arg_types, arg_nodes)
         }
     }
     if index == -2 {
@@ -1992,6 +2000,131 @@ fn check_std_os_call(ck: mut Checker, node: Node, name: string,
         or name == "std::os::exec_path" or name == "std::os::cpu_count"
     {
         std_arity(ck, node, 0, 0, args.len)
+        return "unknown"
+    }
+    return "unknown"
+}
+
+fn std_numeric_arg(ck: mut Checker, node: Node, name: string, index: number,
+                   expected: string, args: List<string>,
+                   arg_nodes: List<Node>): bool {
+    if index >= args.len {
+        return true
+    }
+    if args[index] == "unknown" {
+        ck.complete = false
+        return true
+    }
+    if args[index] != "number" {
+        ck_diag::fail(ck,
+            node,
+            "E0202",
+            "argument to `" + name + "` must be `" + expected + "`, found `"
+                + ck_types::display_type(ck, args[index]) + "`",
+        )
+        return false
+    }
+    let width = ck_stmt::value_width(ck, arg_nodes[index])
+    if width == "" or width == "@literal" {
+        return true
+    }
+    if width == "@float" {
+        if expected == "number" or expected == "float" {
+            return true
+        }
+    }
+    if width == "@skip" {
+        ck.complete = false
+        return true
+    }
+    ck_diag::fail(ck,
+        node,
+        "E0202",
+        "argument to `" + name + "` must be `" + expected + "`, found `"
+            + ck_stmt::width_display(width) + "`",
+    )
+    return false
+}
+
+fn check_std_math_call(ck: mut Checker, node: Node, name: string,
+                       args: List<string>, arg_nodes: List<Node>): string {
+    ck.complete = false
+    if name == "std::math::random" {
+        std_arity(ck, node, 0, 0, args.len)
+        return "unknown"
+    }
+    let member = ck_util::split_path(name)[ck_util::split_path(name).len - 1]
+    if member == "abs" or member == "sign"
+        or member == "sqrt" or member == "cbrt" or member == "floor"
+        or member == "ceil" or member == "round" or member == "trunc"
+        or member == "sin" or member == "cos" or member == "tan"
+        or member == "asin" or member == "acos" or member == "atan"
+        or member == "log" or member == "log2" or member == "log10"
+        or member == "log1p" or member == "exp" or member == "expm1"
+        or member == "pop_count" or member == "count_leading_zeros"
+        or member == "count_trailing_zeros"
+    {
+        if !std_arity(ck, node, 1, 1, args.len) {
+            return "unknown"
+        }
+        let mut expected = "number"
+        if member == "sqrt" or member == "cbrt" or member == "floor"
+            or member == "ceil" or member == "round" or member == "trunc"
+            or member == "sin" or member == "cos" or member == "tan"
+            or member == "asin" or member == "acos" or member == "atan"
+            or member == "log" or member == "log2" or member == "log10"
+            or member == "log1p" or member == "exp" or member == "expm1"
+        {
+            expected = "float"
+        } else if member == "pop_count" or member == "count_leading_zeros"
+            or member == "count_trailing_zeros"
+        {
+            expected = "int"
+        }
+        std_numeric_arg(ck, node, name, 0, expected, args, arg_nodes)
+        return "unknown"
+    }
+    if member == "min" or member == "max" or member == "pow"
+        or member == "hypot" or member == "atan2"
+        or member == "wrapping_add" or member == "wrapping_sub"
+        or member == "wrapping_mul" or member == "random_int"
+        or member == "rotate_left" or member == "rotate_right"
+        or member == "to_fixed"
+    {
+        if !std_arity(ck, node, 2, 2, args.len) {
+            return "unknown"
+        }
+        if member == "rotate_left" or member == "rotate_right" {
+            std_numeric_arg(ck, node, name, 0, "int", args, arg_nodes)
+            std_time_u64_arg(ck, node, name, 1, args, arg_nodes)
+            return "unknown"
+        }
+        if member == "to_fixed" {
+            std_numeric_arg(ck, node, name, 0, "float", args, arg_nodes)
+            std_numeric_arg(ck, node, name, 1, "int", args, arg_nodes)
+            return "unknown"
+        }
+        let mut expected = "number"
+        if member == "pow" or member == "hypot" or member == "atan2" {
+            expected = "float"
+        } else if member == "wrapping_add" or member == "wrapping_sub"
+            or member == "wrapping_mul" or member == "random_int"
+        {
+            expected = "int"
+        }
+        std_numeric_arg(ck, node, name, 0, expected, args, arg_nodes)
+        std_numeric_arg(ck, node, name, 1, expected, args, arg_nodes)
+        return "unknown"
+    }
+    if member == "clamp" {
+        if !std_arity(ck, node, 3, 3, args.len) {
+            return "unknown"
+        }
+        let mut i = 0
+        while i < args.len and ck.error == "" {
+            std_numeric_arg(ck, node, name, i, "number", args, arg_nodes)
+            i = i + 1
+        }
         return "unknown"
     }
     return "unknown"
