@@ -133,6 +133,14 @@ values, and is left to a future standard-library `std/ui` module.
   `reject/{std_time_width,std_time_argument,std_time_arity,
   std_time_from_parts_width,std_time_from_parts_return,std_time_import,
   std_time_glob,std_time_alias,std_time_import_return}.xulo` pin it.
+- Stage 1's checker now models the `std::os` call signatures: zero-argument
+  readers (`pid`, `platform`, `arch`, `cwd`, `tmp_dir`, `home_dir`,
+  `host_name`, `user_name`, `exec_path`, `cpu_count`), one-`string` calls
+  (`getenv`, `unsetenv`, `chdir`), and `setenv(name, value)`. The same
+  direct/imported/glob/alias resolution used for `std::time` applies, and an
+  aliased member keeps its original member name.
+  `reject/{std_os_argument,std_os_arity,std_os_import_alias,std_os_glob}.xulo`
+  pin it.
 - Stage 1's checker now validates every `type` alias target in the declaration
   pass, not only when a body uses the alias: an unknown target type is
   `E0003`, a wrong generic-argument count `E0230` (e.g. an unused

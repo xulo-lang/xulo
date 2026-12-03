@@ -1219,6 +1219,10 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         if std_time != "" {
             return check_std_time_call(ck, node, std_time, arg_types, arg_nodes)
         }
+        let std_os = ck_module::std_os_resolved(ck, callee, name)
+        if std_os != "" {
+            return check_std_os_call(ck, node, std_os, arg_types, arg_nodes)
+        }
         if std_path_hint(ck, callee, name) {
             return "unknown"
         }
@@ -1234,6 +1238,10 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         let std_time = ck_module::std_time_resolved(ck, callee, name)
         if std_time != "" {
             return check_std_time_call(ck, node, std_time, arg_types, arg_nodes)
+        }
+        let std_os = ck_module::std_os_resolved(ck, callee, name)
+        if std_os != "" {
+            return check_std_os_call(ck, node, std_os, arg_types, arg_nodes)
         }
     }
     if index == -2 {
@@ -1815,7 +1823,7 @@ pub fn expect_arg(ck: mut Checker, node: Node, name: string, index: number,
     return false
 }
 
-fn std_time_arity(ck: mut Checker, node: Node, min: number, max: number,
+fn std_arity(ck: mut Checker, node: Node, min: number, max: number,
                   found: number): bool {
     if found >= min and found <= max {
         return true
@@ -1893,11 +1901,11 @@ fn check_std_time_call(ck: mut Checker, node: Node, name: string,
     if name == "std::time::now" or name == "std::time::now_nanos"
         or name == "std::time::monotonic" or name == "std::time::monotonic_nanos"
     {
-        std_time_arity(ck, node, 0, 0, args.len)
+        std_arity(ck, node, 0, 0, args.len)
         return "unknown"
     }
     if name == "std::time::from_parts" {
-        if !std_time_arity(ck, node, 3, 7, args.len) {
+        if !std_arity(ck, node, 3, 7, args.len) {
             return "unknown"
         }
         let mut i = 0
@@ -1908,7 +1916,7 @@ fn check_std_time_call(ck: mut Checker, node: Node, name: string,
         return "unknown"
     }
     if name == "std::time::parse" {
-        if !std_time_arity(ck, node, 1, 1, args.len) {
+        if !std_arity(ck, node, 1, 1, args.len) {
             return "unknown"
         }
         if args.len > 0 and !ck_types::assignable(ck, "string", args[0]) {
@@ -1924,10 +1932,66 @@ fn check_std_time_call(ck: mut Checker, node: Node, name: string,
     if name == "std::time::sleep" or name == "std::time::format"
         or name == "std::time::parts" or name == "std::time::weekday"
     {
-        if !std_time_arity(ck, node, 1, 1, args.len) {
+        if !std_arity(ck, node, 1, 1, args.len) {
             return "unknown"
         }
         std_time_u64_arg(ck, node, name, 0, args, arg_nodes)
+        return "unknown"
+    }
+    return "unknown"
+}
+
+fn std_string_arg(ck: mut Checker, node: Node, name: string, index: number,
+                  args: List<string>): bool {
+    if index >= args.len {
+        return true
+    }
+    if ck_types::assignable(ck, "string", args[index]) {
+        return true
+    }
+    if args[index] == "unknown" {
+        ck.complete = false
+        return true
+    }
+    ck_diag::fail(ck,
+        node,
+        "E0202",
+        "argument to `" + name + "` must be `string`, found `"
+            + ck_types::display_type(ck, args[index]) + "`",
+    )
+    return false
+}
+
+fn check_std_os_call(ck: mut Checker, node: Node, name: string,
+                     args: List<string>, arg_nodes: List<Node>): string {
+    ck.complete = false
+    if name == "std::os::getenv" or name == "std::os::unsetenv"
+        or name == "std::os::chdir"
+    {
+        if !std_arity(ck, node, 1, 1, args.len) {
+            return "unknown"
+        }
+        std_string_arg(ck, node, name, 0, args)
+        return "unknown"
+    }
+    if name == "std::os::setenv" {
+        if !std_arity(ck, node, 2, 2, args.len) {
+            return "unknown"
+        }
+        let mut i = 0
+        while i < args.len and ck.error == "" {
+            std_string_arg(ck, node, name, i, args)
+            i = i + 1
+        }
+        return "unknown"
+    }
+    if name == "std::os::cwd" or name == "std::os::tmp_dir"
+        or name == "std::os::home_dir" or name == "std::os::pid"
+        or name == "std::os::platform" or name == "std::os::arch"
+        or name == "std::os::host_name" or name == "std::os::user_name"
+        or name == "std::os::exec_path" or name == "std::os::cpu_count"
+    {
+        std_arity(ck, node, 0, 0, args.len)
         return "unknown"
     }
     return "unknown"

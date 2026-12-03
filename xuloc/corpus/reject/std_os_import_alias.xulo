@@ -1,0 +1,7 @@
+// Gate 3: an aliased `std::os` import keeps its signature
+// (`setenv(name, value)`).
+use std::os::setenv as put;
+
+fn main() {
+    print(put("A"))
+}

@@ -208,6 +208,14 @@ pub fn external_glob_has(ck: Checker, source: string): bool {
     return false
 }
 
+fn last_path_segment(path: string): string {
+    let parts = ck_util::split_path(path)
+    if parts.len == 0 {
+        return ""
+    }
+    return parts[parts.len - 1]
+}
+
 fn std_time_source(source: string): bool {
     if source == "std::time" {
         return true
@@ -228,6 +236,66 @@ pub fn std_time_member(member: string): string {
         return "std::time::" + member
     }
     return ""
+}
+
+/// The `std::os` member named by `member`, or `""`.
+pub fn std_os_member(member: string): string {
+    if member == "getenv" or member == "setenv" or member == "unsetenv"
+        or member == "cwd" or member == "chdir" or member == "tmp_dir"
+        or member == "home_dir" or member == "pid" or member == "platform"
+        or member == "arch" or member == "host_name" or member == "user_name"
+        or member == "exec_path" or member == "cpu_count"
+    {
+        return "std::os::" + member
+    }
+    return ""
+}
+
+/// Resolve a direct `std::os::x`, a bare imported `x`, or an aliased `t::x`
+/// call to its canonical `std::os::x` name, or `""`.
+pub fn std_os_resolved(ck: Checker, callee: Node, name: string): string {
+    if callee.kind == "Path" {
+        let parts = ck_util::split_path(name)
+        if parts.len >= 2 {
+            let direct = std_os_member(parts[parts.len - 1])
+            if parts.len == 2 and parts[0] == "std" and parts[1] == "os" {
+                return ""
+            }
+            if name.len >= 7 {
+                if name.slice(0, 7) == "std::os" {
+                    return direct
+                }
+            }
+            let source = external_import_path(ck, parts[0])
+            if std_os_source(source) {
+                return direct
+            }
+        }
+        return ""
+    }
+    if callee.kind == "Name" {
+        let source = external_import_path(ck, name)
+        if std_os_source(source) {
+            if source == "std::os" {
+                return std_os_member(name)
+            }
+            return std_os_member(last_path_segment(source))
+        }
+        if external_glob_has(ck, "std::os") {
+            return std_os_member(name)
+        }
+    }
+    return ""
+}
+
+fn std_os_source(source: string): bool {
+    if source == "std::os" {
+        return true
+    }
+    if source.len < 9 {
+        return false
+    }
+    return source.slice(0, 9) == "std::os::"
 }
 
 /// Resolve a direct `std::time::x`, a bare imported `x`, or an aliased
@@ -255,7 +323,10 @@ pub fn std_time_resolved(ck: Checker, callee: Node, name: string): string {
     if callee.kind == "Name" {
         let source = external_import_path(ck, name)
         if std_time_source(source) {
-            return std_time_member(name)
+            if source == "std::time" {
+                return std_time_member(name)
+            }
+            return std_time_member(last_path_segment(source))
         }
         if name == "format" {
             // `format` also exists in `std::fmt`; only pick the time form when
@@ -345,7 +416,7 @@ pub fn resolve_use(ck: mut Checker, module_id: string, node: Node) {
                     }
                 }
                 let bound = if entry_alias == "" { entry.value } else { entry_alias }
-                note_external_import(ck, bound, source)
+                note_external_import(ck, bound, source + "::" + entry.value)
             }
             return
         }

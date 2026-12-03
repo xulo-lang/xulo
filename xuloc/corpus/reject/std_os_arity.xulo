@@ -1,0 +1,4 @@
+// Gate 3: `std::os::pid` takes no arguments.
+fn main() {
+    print(std::os::pid(1))
+}

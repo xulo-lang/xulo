@@ -1,0 +1,6 @@
+// Gate 3: an `std::os` glob keeps the zero-argument check for `pid`.
+use std::os::*;
+
+fn main() {
+    print(pid(1))
+}
