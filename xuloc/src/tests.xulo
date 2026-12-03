@@ -416,6 +416,10 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/std_time_arity.xulo",
         "xuloc/corpus/reject/std_time_from_parts_width.xulo",
         "xuloc/corpus/reject/std_time_from_parts_return.xulo",
+        "xuloc/corpus/reject/std_time_import.xulo",
+        "xuloc/corpus/reject/std_time_glob.xulo",
+        "xuloc/corpus/reject/std_time_alias.xulo",
+        "xuloc/corpus/reject/std_time_import_return.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

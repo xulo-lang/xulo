@@ -1,0 +1,7 @@
+// Gate 3: a bare `use std::time::weekday` keeps the `u64` parameter check.
+use std::time::weekday;
+
+fn main() {
+    let n: number = 0
+    print(weekday(n))
+}

@@ -1,0 +1,8 @@
+// Gate 3: `use std::time::*` resolves the bare `format` to the time form when
+// it is the only external glob.
+use std::time::*;
+
+fn main() {
+    let n: number = 0
+    print(format(n))
+}

@@ -1215,8 +1215,9 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         }
     }
     if callee.kind == "Path" {
-        if std_time_handled(name) {
-            return check_std_time_call(ck, node, name, arg_types, arg_nodes)
+        let std_time = ck_module::std_time_resolved(ck, callee, name)
+        if std_time != "" {
+            return check_std_time_call(ck, node, std_time, arg_types, arg_nodes)
         }
         if std_path_hint(ck, callee, name) {
             return "unknown"
@@ -1229,6 +1230,12 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         }
     }
     let index = ck_decls::resolve_function(ck, ck.current_module, name, 0)
+    if index < 0 {
+        let std_time = ck_module::std_time_resolved(ck, callee, name)
+        if std_time != "" {
+            return check_std_time_call(ck, node, std_time, arg_types, arg_nodes)
+        }
+    }
     if index == -2 {
         if callee.kind == "Path" {
             if reject_non_enum_path(ck, callee, name) {
@@ -1806,15 +1813,6 @@ pub fn expect_arg(ck: mut Checker, node: Node, name: string, index: number,
             + ck_types::display_type(ck, args[index]) + "`",
     )
     return false
-}
-
-/// The `std::time` functions with a modeled signature.
-fn std_time_handled(name: string): bool {
-    return name == "std::time::now" or name == "std::time::now_nanos"
-        or name == "std::time::monotonic" or name == "std::time::monotonic_nanos"
-        or name == "std::time::sleep" or name == "std::time::format"
-        or name == "std::time::parse" or name == "std::time::parts"
-        or name == "std::time::from_parts" or name == "std::time::weekday"
 }
 
 fn std_time_arity(ck: mut Checker, node: Node, min: number, max: number,

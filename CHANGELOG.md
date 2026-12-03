@@ -125,9 +125,14 @@ values, and is left to a future standard-library `std/ui` module.
   stage 0, while a literal operand still adapts. It also models the
   `std::time` call signatures: arity (`expected N argument(s), found M`),
   `u64`/`int` parameter widths (`from_parts` fields are `int`), and
-  `from_parts` returning `u64`.
+  `from_parts` returning `u64`. External `use` paths are recorded, so the
+  signatures also apply to a bare imported name (`use std::time::weekday`),
+  a glob (`use std::time::*`), and a module alias (`use std::time as t`).
+  A bare `format` is only taken as the time form when the time glob is the
+  sole external glob, since `std::fmt` also has `format`.
   `reject/{std_time_width,std_time_argument,std_time_arity,
-  std_time_from_parts_width,std_time_from_parts_return}.xulo` pin it.
+  std_time_from_parts_width,std_time_from_parts_return,std_time_import,
+  std_time_glob,std_time_alias,std_time_import_return}.xulo` pin it.
 - Stage 1's checker now validates every `type` alias target in the declaration
   pass, not only when a body uses the alias: an unknown target type is
   `E0003`, a wrong generic-argument count `E0230` (e.g. an unused

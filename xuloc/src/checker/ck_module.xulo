@@ -151,18 +151,125 @@ pub fn resolve_module(ck: Checker, from: string, head: string, segments: List<st
     return current
 }
 
-pub fn note_external_import(ck: mut Checker, name: string) {
+fn path_text(head: string, segments: List<string>): string {
+    let mut text = head
+    for segment in segments {
+        text = text + "::" + segment
+    }
+    return text
+}
+
+pub fn note_external_import(ck: mut Checker, name: string, source: string) {
     if name == "" {
         return
     }
     let mut i = 0
     while i < ck.external_imports.len {
         if ck.external_imports[i] == name {
+            ck.external_import_paths[i] = source
             return
         }
         i = i + 1
     }
     ck.external_imports.push(name)
+    ck.external_import_paths.push(source)
+}
+
+pub fn note_external_glob(ck: mut Checker, source: string) {
+    let mut i = 0
+    while i < ck.external_globs.len {
+        if ck.external_globs[i] == source {
+            return
+        }
+        i = i + 1
+    }
+    ck.external_globs.push(source)
+}
+
+pub fn external_import_path(ck: Checker, name: string): string {
+    let mut i = ck.external_imports.len
+    while i > 0 {
+        i = i - 1
+        if ck.external_imports[i] == name {
+            return ck.external_import_paths[i]
+        }
+    }
+    return ""
+}
+
+pub fn external_glob_has(ck: Checker, source: string): bool {
+    let mut i = 0
+    while i < ck.external_globs.len {
+        if ck.external_globs[i] == source {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn std_time_source(source: string): bool {
+    if source == "std::time" {
+        return true
+    }
+    if source.len < 11 {
+        return false
+    }
+    return source.slice(0, 11) == "std::time::"
+}
+
+/// The `std::time` member named by `member`, or `""`.
+pub fn std_time_member(member: string): string {
+    if member == "now" or member == "now_nanos" or member == "monotonic"
+        or member == "monotonic_nanos" or member == "sleep" or member == "format"
+        or member == "parse" or member == "parts" or member == "from_parts"
+        or member == "weekday"
+    {
+        return "std::time::" + member
+    }
+    return ""
+}
+
+/// Resolve a direct `std::time::x`, a bare imported `x`, or an aliased
+/// `t::x` call to its canonical `std::time::x` name, or `""`.
+pub fn std_time_resolved(ck: Checker, callee: Node, name: string): string {
+    if callee.kind == "Path" {
+        let parts = ck_util::split_path(name)
+        if parts.len >= 2 {
+            let direct = std_time_member(parts[parts.len - 1])
+            if parts.len == 2 and parts[0] == "std" and parts[1] == "time" {
+                return ""
+            }
+            if name.len >= 9 {
+                if name.slice(0, 9) == "std::time" {
+                    return direct
+                }
+            }
+            let source = external_import_path(ck, parts[0])
+            if std_time_source(source) {
+                return direct
+            }
+        }
+        return ""
+    }
+    if callee.kind == "Name" {
+        let source = external_import_path(ck, name)
+        if std_time_source(source) {
+            return std_time_member(name)
+        }
+        if name == "format" {
+            // `format` also exists in `std::fmt`; only pick the time form when
+            // the time glob is the sole external glob in scope.
+            if ck.external_globs.len == 1 and external_glob_has(ck, "std::time") {
+                return std_time_member(name)
+            }
+            return ""
+        }
+        if external_glob_has(ck, "std::time") {
+            return std_time_member(name)
+        }
+    }
+    return ""
 }
 
 pub fn is_external_import(ck: Checker, name: string): bool {
@@ -229,6 +336,7 @@ pub fn resolve_use(ck: mut Checker, module_id: string, node: Node) {
         if prefix == "#" {
             // `use std::http::{Request, Response}`: every entry may name a
             // type, function, or constant outside this buffer.
+            let source = path_text(head, segments)
             for entry in group.children {
                 let mut entry_alias = ""
                 for child in entry.children {
@@ -237,7 +345,7 @@ pub fn resolve_use(ck: mut Checker, module_id: string, node: Node) {
                     }
                 }
                 let bound = if entry_alias == "" { entry.value } else { entry_alias }
-                note_external_import(ck, bound)
+                note_external_import(ck, bound, source)
             }
             return
         }
@@ -289,6 +397,9 @@ pub fn resolve_use(ck: mut Checker, module_id: string, node: Node) {
         // `#` records an external glob (`use std::fmt::*`): the module is
         // outside this buffer, so a bare name may still come from it.
         add_glob(ck, module_id, target, is_pub)
+        if target == "#" {
+            note_external_glob(ck, path_text(head, segments))
+        }
         return
     }
     if head == "" {
@@ -314,7 +425,7 @@ pub fn resolve_use(ck: mut Checker, module_id: string, node: Node) {
     if target == "#" {
         // `use std::os::exec_path`: the binding exists, but its kind and
         // signature are outside this buffer.
-        note_external_import(ck, bound)
+        note_external_import(ck, bound, path_text(head, segments))
         return
     }
     if type_only {

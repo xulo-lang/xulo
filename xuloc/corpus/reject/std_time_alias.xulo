@@ -1,0 +1,6 @@
+// Gate 3: a module alias (`use std::time as t`) keeps the call signature.
+use std::time as t;
+
+fn main() {
+    print(t::weekday())
+}

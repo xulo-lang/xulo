@@ -1218,16 +1218,15 @@ pub fn value_width(ck: Checker, node: Node): string {
                 }
             }
         }
-        // The prelude clock readers return `u64` (std-spec modules/time.md).
-        if callee.kind == "Path" {
-            let name = callee.value
-            if name == "std::time::now" or name == "std::time::now_nanos"
-                or name == "std::time::monotonic"
-                or name == "std::time::monotonic_nanos"
-                or name == "std::time::from_parts"
-            {
-                return "u64"
-            }
+        // The prelude clock readers and `from_parts` return `u64`
+        // (std-spec modules/time.md), including an imported or aliased call.
+        let std_time = ck_module::std_time_resolved(ck, callee, callee.value)
+        if std_time == "std::time::now" or std_time == "std::time::now_nanos"
+            or std_time == "std::time::monotonic"
+            or std_time == "std::time::monotonic_nanos"
+            or std_time == "std::time::from_parts"
+        {
+            return "u64"
         }
         return "@skip"
     }

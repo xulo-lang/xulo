@@ -1,0 +1,8 @@
+// Gate 3: an imported `from_parts` still returns `u64` in the width model.
+use std::time::from_parts;
+
+fn main() {
+    let start: number = 0
+    let t = from_parts(2026, 1, 1) - start
+    print(t)
+}

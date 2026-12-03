@@ -517,6 +517,12 @@ pub struct Checker {
     /// (`use std::http::{Request, Response}`). They may be types, functions,
     /// or constants, so every lookup treats them as opaque.
     pub external_imports: List<string>,
+    /// The written source path of each `external_imports` entry, parallel by
+    /// index (`use std::time::weekday` records `std::time::weekday`). Used to
+    /// model a few prelude modules whose source path is known.
+    pub external_import_paths: List<string>,
+    /// Module paths imported with an external `use path::*` (`std::time`).
+    pub external_globs: List<string>,
     /// While resolving an inherent `impl` method's written parameter/return
     /// types, stage 0 keeps an unknown type name as opaque text instead of
     /// reporting it. Set around that resolution so `type_of` returns the
@@ -576,6 +582,8 @@ pub fn check(root: Node): CheckResult {
         attr_macros: [],
         derive_macros: [],
         external_imports: [],
+        external_import_paths: [],
+        external_globs: [],
         lenient_types: false,
         defer_unknown_types: false,
         last_unknown_type: "",
