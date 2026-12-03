@@ -1647,7 +1647,19 @@ pub fn check_let(ck: mut Checker, item: Node) {
                 have_len = true
             }
         }
-        if have_len {
+        let mut has_spread = false
+        for element in initializer.children {
+            if element.kind == "Spread" {
+                has_spread = true
+            }
+        }
+        if have_len and has_spread {
+            ck_diag::fail(ck,
+                initializer,
+                "E0818",
+                "an array literal with a spread cannot have its length checked statically",
+            )
+        } else if have_len {
             let expected = ck_types::index_text(ck, len_node.value)
             if len_node.kind != "LiteralType" or expected < 0 {
                 ck_diag::fail(ck,
@@ -1677,15 +1689,19 @@ pub fn check_let(ck: mut Checker, item: Node) {
             }
         }
         if ck.error == "" and elem_ty != "" and ck_types::is_list(ck, actual) {
-            let found = ck_types::list_element(ck, actual)
-            if !ck_types::assignable(ck, elem_ty, found) {
-                ck_diag::fail(ck,
-                    initializer,
-                    "E0202",
-                    "array element must be `" + ck_types::display_type(ck, elem_ty)
-                        + "`, found `" + ck_types::display_type(ck, found) + "`",
-                )
-                return
+            let mut e = 0
+            while e < ck.list_element_types.len and ck.error == "" {
+                let found = ck.list_element_types[e]
+                if !ck_types::assignable(ck, elem_ty, found) {
+                    ck_diag::fail(ck,
+                        initializer,
+                        "E0202",
+                        "array element must be `" + ck_types::display_type(ck, elem_ty)
+                            + "`, found `" + ck_types::display_type(ck, found) + "`",
+                    )
+                    return
+                }
+                e = e + 1
             }
         }
     }

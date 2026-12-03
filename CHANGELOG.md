@@ -102,6 +102,13 @@ values, and is left to a future standard-library `std/ui` module.
   semantic message, not only its code.
   `reject/{arity_defaults,assert_arity,undefined_assign,builtin_arity}.xulo`
   pin the new cases.
+- Stage 1's checker now checks each `Array<T, N>` literal element individually,
+  so a mixed list (`["a", 2]`) or `null` in a non-optional element list is
+  `E0202` like stage 0 even when the joined list type would be assignable. A
+  spread in an `Array<T, N>` literal is `E0818` (the length cannot be checked
+  statically) before the element type.
+  `reject/{array_mixed_element,array_null_element,array_spread_length}.xulo`
+  pin it.
 - Stage 1's checker now validates every `type` alias target in the declaration
   pass, not only when a body uses the alias: an unknown target type is
   `E0003`, a wrong generic-argument count `E0230` (e.g. an unused

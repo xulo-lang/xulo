@@ -530,6 +530,10 @@ pub struct Checker {
     /// The first genuinely undeclared type name seen by `type_of` while
     /// `defer_unknown_types` is set, or `""`.
     pub last_unknown_type: string,
+    /// The checked type of each element of the most recently checked list
+    /// literal, in source order. An `Array<T, N>` binding checks each element
+    /// against `T` instead of the joined list type.
+    pub list_element_types: List<string>,
     pub complete: bool,
     pub error: string,
     pub code: string,
@@ -575,6 +579,7 @@ pub fn check(root: Node): CheckResult {
         lenient_types: false,
         defer_unknown_types: false,
         last_unknown_type: "",
+        list_element_types: [],
         complete: true,
         error: "",
         code: "",

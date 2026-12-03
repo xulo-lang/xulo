@@ -820,6 +820,9 @@ fn stage1_check_agrees_with_stage0_on_the_corpus() {
         ("xuloc/corpus/reject/assert_arity.xulo", false),
         ("xuloc/corpus/reject/undefined_assign.xulo", false),
         ("xuloc/corpus/reject/builtin_arity.xulo", false),
+        ("xuloc/corpus/reject/array_mixed_element.xulo", false),
+        ("xuloc/corpus/reject/array_null_element.xulo", false),
+        ("xuloc/corpus/reject/array_spread_length.xulo", false),
     ];
     let files: Vec<PathBuf> = cases
         .iter()

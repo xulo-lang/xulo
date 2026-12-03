@@ -3068,6 +3068,7 @@ pub fn merge_element(ck: mut Checker, node: Node, current: string, next: string)
 
 pub fn check_list(ck: mut Checker, node: Node): string {
     let mut elem = ""
+    let mut element_types: List<string> = []
     for child in node.children {
         if child.kind == "Spread" {
             let inner = check_expr(ck, child)
@@ -3076,6 +3077,7 @@ pub fn check_list(ck: mut Checker, node: Node): string {
             }
             if ck_types::is_list(ck, inner) {
                 let item = ck_types::list_element(ck, inner)
+                element_types.push(item)
                 if elem == "" {
                     elem = item
                 } else {
@@ -3083,6 +3085,7 @@ pub fn check_list(ck: mut Checker, node: Node): string {
                 }
             } else if inner == "unknown" {
                 ck.complete = false
+                element_types.push("unknown")
                 if elem == "" {
                     elem = "unknown"
                 }
@@ -3099,6 +3102,7 @@ pub fn check_list(ck: mut Checker, node: Node): string {
             if ck.error != "" {
                 return "unknown"
             }
+            element_types.push(ty)
             if elem == "" {
                 elem = ty
             } else {
@@ -3106,6 +3110,7 @@ pub fn check_list(ck: mut Checker, node: Node): string {
             }
         }
     }
+    ck.list_element_types = element_types
     if elem == "" {
         elem = "unknown"
     }

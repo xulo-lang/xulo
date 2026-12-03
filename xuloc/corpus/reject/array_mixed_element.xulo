@@ -1,0 +1,6 @@
+// Gate 3: each `Array<T, N>` literal element is checked, not only the joined
+// list type; the first bad element is stage 0's `E0202`.
+fn main() {
+    let a: Array<number, 2> = ["a", 2]
+    print(a)
+}

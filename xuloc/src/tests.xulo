@@ -402,6 +402,9 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/assert_arity.xulo",
         "xuloc/corpus/reject/undefined_assign.xulo",
         "xuloc/corpus/reject/builtin_arity.xulo",
+        "xuloc/corpus/reject/array_mixed_element.xulo",
+        "xuloc/corpus/reject/array_null_element.xulo",
+        "xuloc/corpus/reject/array_spread_length.xulo",
     ]
     for path in files {
         match std::fs::read(path) {
