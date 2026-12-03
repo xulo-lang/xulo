@@ -1,0 +1,7 @@
+// Gate 3: the prelude clock readers return `u64`; mixing one with a `number`
+// operand is stage 0's `E0201`.
+fn main() {
+    let start: number = 0
+    let elapsed = std::time::monotonic_nanos() - start
+    print(elapsed)
+}

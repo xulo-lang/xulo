@@ -119,6 +119,11 @@ values, and is left to a future standard-library `std/ui` module.
   `N..=N` arity. `reject/{property_call,builtin_missing_member,
   builtin_property_missing,builtin_method_arity,builtin_unknown_member,
   string_unknown_member}.xulo` pin it.
+- Stage 1's width model now knows the prelude clock readers
+  (`std::time::{now,now_nanos,monotonic,monotonic_nanos}`) return `u64`, so
+  mixing one with a `number` in arithmetic or a comparison is `E0201` like
+  stage 0, while a literal operand still adapts. `reject/std_time_width.xulo`
+  pins it.
 - Stage 1's checker now validates every `type` alias target in the declaration
   pass, not only when a body uses the alias: an unknown target type is
   `E0003`, a wrong generic-argument count `E0230` (e.g. an unused
