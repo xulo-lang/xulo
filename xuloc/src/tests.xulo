@@ -429,6 +429,10 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/std_math_width.xulo",
         "xuloc/corpus/reject/std_math_rotate.xulo",
         "xuloc/corpus/reject/std_math_import.xulo",
+        "xuloc/corpus/reject/std_path_argument.xulo",
+        "xuloc/corpus/reject/std_path_arity.xulo",
+        "xuloc/corpus/reject/std_path_import.xulo",
+        "xuloc/corpus/reject/std_path_glob.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

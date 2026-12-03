@@ -1,0 +1,6 @@
+// Gate 3: an imported `join` keeps its two-string signature.
+use std::path::{join};
+
+fn main() {
+    print(join("a", 1))
+}

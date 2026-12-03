@@ -1,0 +1,5 @@
+// Gate 3: `std::path::dirname` takes a `string`.
+fn main() {
+    let n: number = 0
+    print(std::path::dirname(n))
+}

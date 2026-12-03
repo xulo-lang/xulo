@@ -367,6 +367,65 @@ fn std_math_source(source: string): bool {
     return source.slice(0, 11) == "std::math::"
 }
 
+/// The `std::path` function named by `member`, or `""`.
+pub fn std_path_member(member: string): string {
+    if member == "is_absolute" or member == "join" or member == "dirname"
+        or member == "basename" or member == "split" or member == "ext"
+        or member == "stem" or member == "with_ext" or member == "normalize"
+        or member == "relative"
+    {
+        return "std::path::" + member
+    }
+    return ""
+}
+
+/// Resolve a direct `std::path::x`, a bare imported `x`, or an aliased `t::x`
+/// call to its canonical `std::path::x` name, or `""`.
+pub fn std_path_resolved(ck: Checker, callee: Node, name: string): string {
+    if callee.kind == "Path" {
+        let parts = ck_util::split_path(name)
+        if parts.len >= 2 {
+            let direct = std_path_member(parts[parts.len - 1])
+            if parts.len == 2 and parts[0] == "std" and parts[1] == "path" {
+                return ""
+            }
+            if name.len >= 9 {
+                if name.slice(0, 9) == "std::path" {
+                    return direct
+                }
+            }
+            let source = external_import_path(ck, parts[0])
+            if std_path_source(source) {
+                return direct
+            }
+        }
+        return ""
+    }
+    if callee.kind == "Name" {
+        let source = external_import_path(ck, name)
+        if std_path_source(source) {
+            if source == "std::path" {
+                return std_path_member(name)
+            }
+            return std_path_member(last_path_segment(source))
+        }
+        if external_glob_has(ck, "std::path") {
+            return std_path_member(name)
+        }
+    }
+    return ""
+}
+
+fn std_path_source(source: string): bool {
+    if source == "std::path" {
+        return true
+    }
+    if source.len < 11 {
+        return false
+    }
+    return source.slice(0, 11) == "std::path::"
+}
+
 /// Resolve a direct `std::time::x`, a bare imported `x`, or an aliased
 /// `t::x` call to its canonical `std::time::x` name, or `""`.
 pub fn std_time_resolved(ck: Checker, callee: Node, name: string): string {

@@ -1227,6 +1227,10 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         if std_math != "" {
             return check_std_math_call(ck, node, std_math, arg_types, arg_nodes)
         }
+        let std_path_fn = ck_module::std_path_resolved(ck, callee, name)
+        if std_path_fn != "" {
+            return check_std_path_call(ck, node, std_path_fn, arg_types, arg_nodes)
+        }
         if std_path_hint(ck, callee, name) {
             return "unknown"
         }
@@ -1250,6 +1254,10 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         let std_math = ck_module::std_math_resolved(ck, callee, name)
         if std_math != "" {
             return check_std_math_call(ck, node, std_math, arg_types, arg_nodes)
+        }
+        let std_path_fn = ck_module::std_path_resolved(ck, callee, name)
+        if std_path_fn != "" {
+            return check_std_path_call(ck, node, std_path_fn, arg_types, arg_nodes)
         }
     }
     if index == -2 {
@@ -2125,6 +2133,31 @@ fn check_std_math_call(ck: mut Checker, node: Node, name: string,
             std_numeric_arg(ck, node, name, i, "number", args, arg_nodes)
             i = i + 1
         }
+        return "unknown"
+    }
+    return "unknown"
+}
+
+fn check_std_path_call(ck: mut Checker, node: Node, name: string,
+                       args: List<string>, arg_nodes: List<Node>): string {
+    ck.complete = false
+    let member = ck_util::split_path(name)[ck_util::split_path(name).len - 1]
+    if member == "is_absolute" or member == "dirname" or member == "basename"
+        or member == "split" or member == "ext" or member == "stem"
+        or member == "normalize"
+    {
+        if !std_arity(ck, node, 1, 1, args.len) {
+            return "unknown"
+        }
+        std_string_arg(ck, node, name, 0, args)
+        return "unknown"
+    }
+    if member == "join" or member == "with_ext" or member == "relative" {
+        if !std_arity(ck, node, 2, 2, args.len) {
+            return "unknown"
+        }
+        std_string_arg(ck, node, name, 0, args)
+        std_string_arg(ck, node, name, 1, args)
         return "unknown"
     }
     return "unknown"

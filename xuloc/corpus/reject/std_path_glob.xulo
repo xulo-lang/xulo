@@ -1,0 +1,6 @@
+// Gate 3: a `std::path` glob keeps the string parameter check.
+use std::path::*;
+
+fn main() {
+    print(dirname(1))
+}

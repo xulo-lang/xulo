@@ -1,0 +1,4 @@
+// Gate 3: `std::path::join` takes two arguments.
+fn main() {
+    print(std::path::join("a"))
+}
