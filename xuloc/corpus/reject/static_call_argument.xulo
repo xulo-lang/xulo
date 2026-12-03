@@ -1,0 +1,4 @@
+// Gate 3: `Array::filled` reports a bad element as stage 0's `E0202 argument`.
+fn main() {
+    print(Array::filled<number, 3>("a"))
+}

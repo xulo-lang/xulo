@@ -64,6 +64,16 @@ values, and is left to a future standard-library `std/ui` module.
   ordering, and `E0211 cannot compare` for equality, with `Type::name()`-style
   operands (`number | string`, `(number, string)`).
   `check/optional_operators.xulo` and `reject/operator_*.xulo` pin it.
+- Stage 1's checker now uses stage 0's wording and codes for call, field,
+  payload, and `assert` diagnostics. A free-function argument is `E0202` with
+  ``argument to `f` must be ...`` (no index), a struct field names its owner
+  (``field `value` of `S```), an enum payload is `E0003` with
+  ``argument to `E::A```, and `assert`/`Array::filled` report stage 0's
+  messages. A builtin container method keeps the indexed `E0202`
+  ``argument 1 to `push` must be ...`` form. `assert` also takes a loosely
+  optional `bool?` condition, like stage 0.
+  `reject/{arg_call_mismatch,enum_payload_mismatch,assert_condition,
+  assert_message,static_call_argument,builtin_argument_mismatch}.xulo` pin it.
 - Stage 1's checker now validates every `type` alias target in the declaration
   pass, not only when a body uses the alias: an unknown target type is
   `E0003`, a wrong generic-argument count `E0230` (e.g. an unused

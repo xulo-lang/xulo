@@ -1,0 +1,4 @@
+// Gate 3: `assert` condition uses stage 0's `E0003` wording.
+fn main() {
+    assert(1, "not a bool")
+}

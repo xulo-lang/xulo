@@ -1,0 +1,4 @@
+// Gate 3: `assert` message uses stage 0's `E0003` wording.
+fn main() {
+    assert(true, 1)
+}

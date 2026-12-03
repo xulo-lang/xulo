@@ -24,6 +24,7 @@ fn main() {
     let both = b and true
     let inverted = !b
     let selected = b ? 1 : 2
+    assert(b, "bool? assert")
     if b {
         print("bool? condition")
     }

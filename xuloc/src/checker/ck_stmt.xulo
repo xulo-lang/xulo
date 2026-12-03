@@ -1790,8 +1790,9 @@ pub fn check_struct_object(ck: mut Checker, node: Node, index: number) {
             ck_diag::fail(ck, 
                 node,
                 "E0202",
-                "field `" + sig.fields[target].name + "` expects `"
-                    + sig.fields[target].ty + "`, found `" + ty + "`",
+                "field `" + sig.fields[target].name + "` of `" + sig.name
+                    + "` expects `" + ck_types::display_type(ck, sig.fields[target].ty)
+                    + "`, found `" + ck_types::display_type(ck, ty) + "`",
             )
             return
         }

@@ -1,0 +1,7 @@
+// Gate 3: a builtin container method keeps stage 0's indexed `E0202 argument
+// N to `push`` wording.
+fn main() {
+    let xs: List<number> = [1]
+    xs.push("a")
+    print(xs)
+}

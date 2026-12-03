@@ -1091,11 +1091,21 @@ pub fn check_call(ck: mut Checker, node: Node): string {
             ck_diag::fail(ck, node, "E0207", "`assert` expects 2 arguments")
             return "unit"
         }
-        if arg_types[0] != "bool" {
-            ck_diag::fail(ck, node, "E0202", "`assert` expects a `bool` condition")
+        if !ck_types::assignable(ck, "bool", arg_types[0]) {
+            ck_diag::fail(ck,
+                node,
+                "E0003",
+                "`assert` condition must be a `bool`, found `"
+                    + ck_types::display_type(ck, arg_types[0]) + "`",
+            )
         }
-        if arg_types[1] != "string" {
-            ck_diag::fail(ck, node, "E0202", "`assert` expects a `string` message")
+        if !ck_types::assignable(ck, "string", arg_types[1]) {
+            ck_diag::fail(ck,
+                node,
+                "E0003",
+                "`assert` message must be a `string`, found `"
+                    + ck_types::display_type(ck, arg_types[1]) + "`",
+            )
         }
         return "unit"
     }
@@ -1131,8 +1141,8 @@ pub fn check_call(ck: mut Checker, node: Node): string {
             ck_diag::fail(ck, 
                 node,
                 "E0202",
-                "`Array::filled` expects a `" + elem + "` value, found `"
-                    + arg_types[0] + "`",
+                "argument to `Array::filled` must be `" + elem
+                    + "`, found `" + ck_types::display_type(ck, arg_types[0]) + "`",
             )
         }
         return "List<" + elem + ">"
@@ -1347,7 +1357,9 @@ fn check_sig_call(ck: mut Checker, node: Node, name: string, sig: FuncSig,
             ck_diag::fail(ck, 
             node,
                 "E0202",
-                "argument " + str(p + 1) + " to `" + name + "` expects `" + sig.params[p] + "`, found `" + arg_types[p] + "`",
+                "argument to `" + name + "` must be `"
+                    + ck_types::display_type(ck, sig.params[p]) + "`, found `"
+                    + ck_types::display_type(ck, arg_types[p]) + "`",
             )
             return sig.ret
         }
@@ -1638,8 +1650,9 @@ pub fn check_method_call(ck: mut Checker, node: Node, callee: Node): string {
             ck_diag::fail(ck, 
                 node,
                 "E0202",
-                "argument " + str(p + 1) + " to `" + sig.name + "` expects `"
-                    + sig.params[p] + "`, found `" + arg_types[p] + "`",
+                "argument to `" + sig.name + "` must be `"
+                    + ck_types::display_type(ck, sig.params[p]) + "`, found `"
+                    + ck_types::display_type(ck, arg_types[p]) + "`",
             )
             return sig.ret
         }
@@ -1710,8 +1723,9 @@ pub fn expect_arg(ck: mut Checker, node: Node, name: string, index: number,
     ck_diag::fail(ck, 
         node,
         "E0202",
-        "argument " + str(index + 1) + " to `" + name + "` expects `"
-            + expected + "`, found `" + args[index] + "`",
+        "argument " + str(index + 1) + " to `" + name + "` must be `"
+            + ck_types::display_type(ck, expected) + "`, found `"
+            + ck_types::display_type(ck, args[index]) + "`",
     )
     return false
 }
@@ -1905,8 +1919,9 @@ pub fn check_struct_constructor(ck: mut Checker, node: Node, index: number,
             ck_diag::fail(ck,
                 node,
                 "E0202",
-                "field `" + sig.fields[target].name + "` expects `"
-                    + expected + "`, found `" + types[a] + "`",
+                "field `" + sig.fields[target].name + "` of `" + sig.name
+                    + "` expects `" + ck_types::display_type(ck, expected)
+                    + "`, found `" + ck_types::display_type(ck, types[a]) + "`",
             )
             return ck_decls::struct_canonical(ck, index)
         }
@@ -1930,8 +1945,8 @@ pub fn check_struct_constructor(ck: mut Checker, node: Node, index: number,
                 ck_diag::fail(ck,
                     node,
                     "E0202",
-                    "field `" + sig.fields[target].name + "` expects `"
-                        + field_width + "`, found `" + found + "`",
+                    "field `" + sig.fields[target].name + "` of `" + sig.name
+                        + "` expects `" + field_width + "`, found `" + found + "`",
                 )
                 return ck_decls::struct_canonical(ck, index)
             }
@@ -2239,21 +2254,15 @@ pub fn check_variant_constructor(ck: mut Checker, node: Node, enum_index: number
             expected = fields[target].ty
         }
         if !ck_types::assignable(ck, expected, types[i]) {
-            if labels[i] != "" {
-                ck_diag::fail(ck, 
-                    node,
-                    "E0202",
-                    "payload field `" + labels[i] + "` expects `"
-                        + expected + "`, found `" + types[i] + "`",
-                )
-            } else {
-                ck_diag::fail(ck,
-                    node,
-                    "E0202",
-                    "payload " + str(i + 1) + " of `" + variant + "` expects `"
-                        + expected + "`, found `" + types[i] + "`",
-                )
-            }
+            // Stage 0 treats every payload position as a constructor argument:
+            // `E0003 argument to `E::A` must be ...`.
+            ck_diag::fail(ck,
+                node,
+                "E0003",
+                "argument to `" + path + "` must be `"
+                    + ck_types::display_type(ck, expected) + "`, found `"
+                    + ck_types::display_type(ck, types[i]) + "`",
+            )
             return ck_decls::enum_canonical(ck, enum_index)
         }
         let field_width = fields[target].written_width

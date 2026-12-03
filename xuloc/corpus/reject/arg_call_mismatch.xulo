@@ -1,0 +1,8 @@
+// Gate 3: a free function argument uses stage 0's `E0202 argument to ...`.
+fn take(value: number): number {
+    return value
+}
+
+fn main() {
+    print(take("a"))
+}

@@ -387,6 +387,12 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/operator_unary_mismatch.xulo",
         "xuloc/corpus/reject/operator_range_mismatch.xulo",
         "xuloc/corpus/reject/operator_logic_mismatch.xulo",
+        "xuloc/corpus/reject/arg_call_mismatch.xulo",
+        "xuloc/corpus/reject/enum_payload_mismatch.xulo",
+        "xuloc/corpus/reject/assert_condition.xulo",
+        "xuloc/corpus/reject/assert_message.xulo",
+        "xuloc/corpus/reject/static_call_argument.xulo",
+        "xuloc/corpus/reject/builtin_argument_mismatch.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

@@ -1,0 +1,9 @@
+// Gate 3: an enum payload type mismatch is stage 0's `E0003 argument to
+// `E::A`` (not a struct-field `E0202`).
+enum Level {
+    High(value: number),
+}
+
+fn main() {
+    print(Level::High(value: "a"))
+}
