@@ -463,19 +463,22 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 ## 13. 待办与跨仓库修改（跟踪）
 
 本节的条目是**跨仓库的后续动作**，不是本草案的已决内容。每条都有稳定 ID，
-便于在 issue 或 `spec/changes/`、`std-spec/changes/` 提案中引用。
+便于在 issue 或 `xulo-lang/spec`、`xulo-lang/std-spec` 的 `changes/` 提案中引用。
 
-- [ ] **F1（spec）**：修改 `spec/builtins/cache.md`，把“确定性纯 std 的
-      版本/实现”显式纳入宏缓存键，并澄清 Invalidation 的“嵌入模块”规则
-      是否覆盖纯 std。关联 §7.1、§7.2。建议走 `spec/changes/` 的正式提案。
+- [ ] **F1（spec 独立仓库）**：在 `xulo-lang/spec` 仓库的 `changes/` 下提案，
+      修改 `spec/builtins/cache.md`：把“确定性纯 std 的版本/实现”显式纳入
+      宏缓存键，并澄清 Invalidation 的“嵌入模块”规则是否覆盖纯 std。
+      关联 §7.1、§7.2。本仓库的 `spec/` 是 submodule 检出，不在此提交。
 - [ ] **F2（docs）**：修正 `AGENTS.md` 中 `crates/xulo-codegen` 的过时引用
       （该目录当前不存在）；明确 Phase 1 的内核收拢只针对 `xulo-compiler`
       的 Cranelift/LLVM 路径。关联 §10 Phase 1。
 - [ ] **F3（compiler）**：让 `xulo-semantic` 的 `std` 表从
       `std-spec/signature-index.md`（或机器可读清单）生成，移除硬编码。
       关联 §5.4、§10 Phase 2。
-- [ ] **F4（std-spec）**：在 `std-spec/changes/` 为“纯 std / 宿主 std”分类与
-      platform port 的能力边界建立正式草案。关联 §4.4–§4.7。
+- [ ] **F4（std-spec 独立仓库）**：在 `xulo-lang/std-spec` 仓库的 `changes/`
+      为“纯 std / 宿主 std”分类与 platform port 的能力边界建立正式草案。
+      关联 §4.4–§4.7。本仓库的 `std-spec/` 是 submodule 检出，不在此提交。
 
 > `docs/tasks.md` 只跟踪 stage1 bootstrap，故不使用；本清单随草案一起评审，
-> 草案接受后转入对应的 `spec/changes/` 或 `std-spec/changes/` 提案。
+> 草案接受后在对应的**独立仓库**（`xulo-lang/spec`、`xulo-lang/std-spec`）
+> 的 `changes/` 下转正。本仓库只保留跟踪条目，不承载规范变更。
