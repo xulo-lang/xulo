@@ -539,7 +539,7 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
       宏缓存键覆盖实现**可传递到达**的函数体（任意 module）与可达宏定义，
       不引入 std 专用组件；非字面量 `ast::call_*` 目标名的展开不缓存。
       已折叠进 `builtins/cache.md`；type/const 定义未纳入，另开变更。
-      xulo 的 `spec` submodule 已更新到 `cfe348f`。关联 §7.1、§7.2。
+      xulo 的 `spec` submodule 已更新到 `21cf03f`。关联 §7.1、§7.2。
 - [ ] **F2（docs，可选）**：`AGENTS.md` 的 `crates/xulo-codegen` 是历史上的
       “不得修改”规则，不是错误的现行路径；可改为“该 crate 已移除，勿重新
       引入”。明确 Phase 1 的内核收拢只针对 `xulo-compiler` 的
@@ -551,11 +551,12 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
       为“纯 std / 宿主 std”分类与 platform port 的能力边界建立正式提案，
       包括 `entropy` 能力（见 F6）。关联 §4.4–§4.7。本仓库的 `std-spec/` 是
       submodule 检出，不在此提交。
-- [ ] **F5（spec 独立仓库）**：提案已建在 `xulo-lang/spec` 的
-      `changes/change-sandbox-resource-boundary/`（review，本地分支，提交
-      `8dd4999`，未推送）：把 sandbox 明确为**传递资源边界**，允许不触达禁止
-      资源的确定性纯 std，并把 `print`/`println` 的输出列入禁止资源；同步
-      `builtins/errors.md` 的 `E1007` note。关联 §7.1。
+- [x] **F5（spec 独立仓库）**：已接受、合并到 `main` 并推送，归档在
+      `xulo-lang/spec` 的 `changes/archive/change-sandbox-resource-boundary/`
+      （`21cf03f`）：sandbox 明确为**传递资源边界**，允许不触达禁止资源的纯
+      std；输出列入禁止资源；未知调用目标保守处理；并同步
+      `builtins/execution.md` 与 `type-system/errors.md` 的资源列表。
+      关联 §7.1。
 - [ ] **F6（std-spec 独立仓库）**：在 `xulo-lang/std-spec` 的 `changes/`
       定义 `std::math::random`/`random_int` 的 `entropy` 来源与 hostless
       行为（缺失时不可用，或使用 port 提供的种子）。关联 §4.4、§4.7、§8.1。
