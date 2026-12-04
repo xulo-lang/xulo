@@ -1387,8 +1387,9 @@ impl BuiltinRet {
 }
 
 /// One intrinsic function's registered signature.
+#[derive(Clone)]
 struct BuiltinSig {
-    params: &'static [BuiltinTy],
+    params: Vec<BuiltinTy>,
     /// How many trailing parameters may be omitted (`std::fs::temp_file`'s
     /// prefix; the compiler pads a missing argument with null).
     optional_tail: usize,
@@ -1396,6 +1397,7 @@ struct BuiltinSig {
 }
 
 /// One member of a built-in namespace: a constant (`Math::PI`) or a function.
+#[derive(Clone)]
 enum BuiltinMember {
     Constant,
     Fn(BuiltinSig),
@@ -1573,223 +1575,226 @@ fn map_inherent_sig(key: &Type, val: &Type, member: &str) -> Option<InherentSig>
     }
 }
 
-/// The intrinsic table of `Math` and `Time` (spec
-/// `builtins/intrinsic-functions.md`), plus `Fs` and `io`, which are
-/// implementation-first (the language itself has no I/O — the host runtime
-/// supplies it, spec `memory-and-runtime.md`). `Task` calls route through
-/// [`Analyzer::check_task_utility`], which infers the task element types a
-/// static table cannot.
-fn builtin_member(ns: &str, member: &str) -> Option<BuiltinMember> {
-    use BuiltinMember as M;
-    use BuiltinRet as R;
-    use BuiltinTy as T;
-    let f = |params: &'static [T], ret: R| {
-        Some(M::Fn(BuiltinSig {
-            params,
-            optional_tail: 0,
-            ret,
-        }))
-    };
-    let f1 = |params: &'static [T], ret: R| {
-        Some(M::Fn(BuiltinSig {
-            params,
-            optional_tail: 1,
-            ret,
-        }))
-    };
-    let f2 = |params: &'static [T], ret: R| {
-        Some(M::Fn(BuiltinSig {
-            params,
-            optional_tail: 2,
-            ret,
-        }))
-    };
-    let f3 = |params: &'static [T], ret: R| {
-        Some(M::Fn(BuiltinSig {
-            params,
-            optional_tail: 3,
-            ret,
-        }))
-    };
-    let f4 = |params: &'static [T], ret: R| {
-        Some(M::Fn(BuiltinSig {
-            params,
-            optional_tail: 4,
-            ret,
-        }))
-    };
-    match ns {
-        "std::math" => match member {
-            "PI" | "E" | "TAU" | "INFINITY" | "NAN" => Some(M::Constant),
-            "abs" => f(&[T::Number], R::Number),
-            "min" | "max" => f(&[T::Number, T::Number], R::Number),
-            "sign" => f(&[T::Number], R::Number),
-            "hypot" => f(&[T::Float, T::Float], R::Float),
-            "clamp" => f(&[T::Number, T::Number, T::Number], R::Number),
-            "log1p" | "expm1" => f(&[T::Float], R::Float),
-            "random_int" => f(&[T::Int, T::Int], R::Int),
-            "sqrt" | "cbrt" => f(&[T::Float], R::Float),
-            "floor" | "ceil" | "round" | "trunc" => f(&[T::Float], R::Int),
-            "pow" => f(&[T::Float, T::Float], R::Float),
-            "to_fixed" => f(&[T::Float, T::Int], R::String),
-            "sin" | "cos" | "tan" | "asin" | "acos" | "atan" => f(&[T::Float], R::Float),
-            "atan2" => f(&[T::Float, T::Float], R::Float),
-            "log" | "log2" | "log10" | "exp" => f(&[T::Float], R::Float),
-            "random" => f(&[], R::Float),
-            "wrapping_add" | "wrapping_sub" | "wrapping_mul" => f(&[T::Int, T::Int], R::Int),
-            "pop_count" | "count_leading_zeros" | "count_trailing_zeros" => f(&[T::Int], R::Int),
-            "rotate_left" | "rotate_right" => f(&[T::Int, T::U64], R::Int),
-            _ => None,
-        },
-        "std::time" => match member {
-            "now" | "now_nanos" | "monotonic" | "monotonic_nanos" => f(&[], R::U64),
-            "sleep" => f(&[T::U64], R::TaskUnit),
-            // 日历（spec `modules/time.md`）：UTC 单域。format/parse 交换
-            // ISO 8601 文本，parts/from_parts 交换字段记录，weekday 是星期
-            // 序号；from_parts 的 hour…millisecond 四个尾参可缺席（默认 0）。
-            "format" => f(&[T::U64], R::String),
-            "parse" => f(&[T::String], R::ResultU64Err),
-            "parts" => f(&[T::U64], R::TimeParts),
-            "from_parts" => f4(
-                &[T::Int, T::Int, T::Int, T::Int, T::Int, T::Int, T::Int],
-                R::U64,
-            ),
-            "weekday" => f(&[T::U64], R::Int),
-            _ => None,
-        },
-        "std::fs" => match member {
-            "read" => f(&[T::String], R::ResultStrErr),
-            "write" => f(&[T::String, T::String], R::ResultUnitErr),
-            "append" | "create_new" => f(&[T::String, T::String], R::ResultUnitErr),
-            "exists" => f(&[T::String], R::Bool),
-            "touch" | "remove" | "mkdir" | "remove_dir" => f(&[T::String], R::ResultUnitErr),
-            "realpath" => f(&[T::String], R::ResultStrErr),
-            "set_times" => f(&[T::String, T::U64], R::ResultUnitErr),
-            "set_mode" => f(&[T::String, T::Number], R::ResultUnitErr),
-            "stat" => f(&[T::String], R::ResultStatErr),
-            "copy" | "rename" => f(&[T::String, T::String], R::ResultUnitErr),
-            "read_dir" | "walk" => f(&[T::String], R::ResultListStrErr),
-            "read_bytes" => f(&[T::String], R::ResultListU8Err),
-            "write_bytes" | "append_bytes" => f(&[T::String, T::ListU8], R::ResultUnitErr),
-            // The temp creators take an optional prefix (or, for the `…In`
-            // pair, a required directory plus an optional prefix); the
-            // compiler pads a missing trailing argument with null.
-            "temp_file" | "temp_dir" => f1(&[T::String], R::ResultStrErr),
-            "temp_file_in" | "temp_dir_in" => f1(&[T::String, T::String], R::ResultStrErr),
-            _ => None,
-        },
-        // The host streams: writes take the text to emit, `flush` pushes what
-        // is buffered, and the two reads take no operand (`read_line` yields
-        // `string?`, so `null` ends a line loop).
-        "std::io" => match member {
-            "print" | "println" | "eprint" | "eprintln" => f(&[T::String], R::ResultUnitErr),
-            "flush" => f(&[], R::ResultUnitErr),
-            "read_line" => f(&[], R::ResultOptStrErr),
-            "read" => f(&[], R::ResultStrErr),
-            "read_n" => f(&[T::Number], R::ResultOptStrErr),
-            "stdin_is_tty" | "stdout_is_tty" => f(&[], R::Bool),
-            _ => None,
-        },
-        // OS surface: the working directory, the environment, and process /
-        // host identity. `getenv` yields `string?` (null when unset), and
-        // `pid`/`platform`/`arch` are total.
-        "std::os" => match member {
-            "getenv" => f(&[T::String], R::ResultOptStrErr),
-            "setenv" => f(&[T::String, T::String], R::ResultUnitErr),
-            "unsetenv" => f(&[T::String], R::ResultUnitErr),
-            "cwd" => f(&[], R::ResultStrErr),
-            "tmp_dir" => f(&[], R::String),
-            "home_dir" | "host_name" | "user_name" | "exec_path" => f(&[], R::ResultStrErr),
-            "cpu_count" => f(&[], R::Number),
-            "chdir" => f(&[T::String], R::ResultUnitErr),
-            "pid" => f(&[], R::Number),
-            "platform" | "arch" => f(&[], R::String),
-            _ => None,
-        },
-        // Path string operations (POSIX semantics, companion to `Fs`):
-        // every member is total, so none returns a `Result`.
-        "std::path" => match member {
-            "join" => f(&[T::String, T::String], R::String),
-            "dirname" | "basename" | "ext" | "normalize" | "stem" => f(&[T::String], R::String),
-            "is_absolute" => f(&[T::String], R::Bool),
-            "split" => f(&[T::String], R::PathSplit),
-            "with_ext" => f(&[T::String, T::String], R::String),
-            "relative" => f(&[T::String, T::String], R::OptString),
-            _ => None,
-        },
-        // TCP surface (implementation-first, spec `modules/net.md`): the
-        // openers yield the opaque numeric socket handle, reads distinguish
-        // `null` (EOF) from text, and every member validates its handle. The
-        // four blocking members take an optional trailing `timeout` in
-        // milliseconds; the compiler pads a missing budget with null.
-        "std::net" => match member {
-            "tcp_listen" => f(&[T::String], R::ResultNumErr),
-            "tcp_connect" => f1(&[T::String, T::U64], R::ResultNumErr),
-            "tcp_accept" => f1(&[T::Number, T::U64], R::ResultNumErr),
-            "sock_read" => f1(&[T::Number, T::Number, T::U64], R::ResultOptStrErr),
-            "sock_write" => f1(&[T::Number, T::String, T::U64], R::ResultNumErr),
-            "sock_close" | "sock_shutdown" | "sock_shutdown_write" => {
-                f(&[T::Number], R::ResultUnitErr)
+/// The std member table, generated from `std-spec/signature-manifest.toml`.
+/// The manifest is the single source of the module faces and signatures.
+const STD_MANIFEST: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../std-spec/signature-manifest.toml"
+));
+
+/// One `[[module.member]]` entry in the manifest.
+struct ManifestMember {
+    module: String,
+    name: String,
+    kind: String,
+    params: Vec<String>,
+    ret: Option<String>,
+    optional_tail: usize,
+    generics: Vec<String>,
+    face: bool,
+}
+
+fn manifest_members() -> &'static Vec<ManifestMember> {
+    static MEMBERS: OnceLock<Vec<ManifestMember>> = OnceLock::new();
+    MEMBERS.get_or_init(|| {
+        let mut members = Vec::new();
+        let mut module = String::new();
+        let mut current: Option<ManifestMember> = None;
+        for raw in STD_MANIFEST.lines() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
             }
-            "sock_local_addr" | "sock_peer_addr" => f(&[T::Number], R::ResultStrErr),
-            _ => None,
-        },
-        // Process control and child capture: `exit` never returns, `args`
-        // reads argv, and the three captures declare their optional
-        // `input`/`timeout` pair as trailing parameters (`check_builtin_fn_call`
-        // accepts 1..=3 / 2..=4 for them and accepts an explicit `null` there;
-        // the compiler pads a missing argument with null and `-1` for the
-        // absent timeout).
-        "std::process" => match member {
-            "exit" => f(&[T::Number], R::Never),
-            "args" => f(&[], R::ListStr),
-            "run" => f2(&[T::String, T::String, T::U64], R::ResultRunOutErr),
-            "exec" => f2(
-                &[T::String, T::ListStr, T::String, T::U64],
-                R::ResultRunOutErr,
-            ),
-            "launch" => f2(&[T::String, T::String, T::U64], R::ResultChildErr),
-            _ => None,
-        },
-        // JSON 编解码（implementation-first）：`parse` 把文本解成它描述
-        // 的任意 JSON 值树，`stringify` 接收任意值——两成员都可失败
-        // （语法错误 / 不可序列化值）。
-        "std::json" => match member {
-            "parse" => f(&[T::String], R::ResultAnyErr),
-            "stringify" => f1(&[T::Any, T::Number], R::ResultStrErr),
-            "valid" => f(&[T::String], R::Bool),
-            _ => None,
-        },
-        // HTTP/1.1 客户端与服务器（spec `modules/http.md`）：`fetch` 是
-        // GET 简写，`request` 带 method/headers/body，`listen` 绑定服务
-        // 器；`request` 的 headers/body/timeout 三个尾参可缺席。
-        "std::http" => match member {
-            "fetch" => f1(&[T::String, T::U64], R::ResultResponseErr),
-            "request" => f3(
-                &[T::String, T::String, T::ListHeaders, T::String, T::U64],
-                R::ResultResponseErr,
-            ),
-            "listen" => f(&[T::String], R::ResultServerErr),
-            _ => None,
-        },
-        // 格式化文本（spec `std-spec/modules/fmt.md`）：唯一的成员，模板加
-        // 按位参数列表（1..=2 元，缺席的 args 补空表）；参数表按
-        // `List<any>` 检查（元素逐个在运行时按动词判定），无 Result——
-        // 模板或操作数不合是运行时失败。
-        "std::fmt" => match member {
-            "format" => f1(&[T::String, T::ListAny], R::String),
-            _ => None,
-        },
-        // 程序提示（spec `std-spec/modules/hint.md`）：`black_box` 是返回实参
-        // 类型的优化屏障（实际返回类型取实参类型，见
-        // `check_builtin_fn_call`），`likely`/`unlikely` 是 `bool` 恒等，
-        // `spin_loop` 无参返回 `unit`。
-        "std::hint" => match member {
-            "black_box" => f(&[T::Any], R::Any),
-            "likely" | "unlikely" => f(&[T::Bool], R::Bool),
-            "spin_loop" => f(&[], R::Unit),
-            _ => None,
-        },
+            if line == "[[module]]" {
+                if let Some(member) = current.take() {
+                    members.push(member);
+                }
+                module.clear();
+                continue;
+            }
+            if line == "[[module.member]]" {
+                if let Some(member) = current.take() {
+                    members.push(member);
+                }
+                current = Some(ManifestMember {
+                    module: module.clone(),
+                    name: String::new(),
+                    kind: String::new(),
+                    params: Vec::new(),
+                    ret: None,
+                    optional_tail: 0,
+                    generics: Vec::new(),
+                    face: true,
+                });
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let key = key.trim();
+            let value = value.trim();
+            if let Some(member) = current.as_mut() {
+                match key {
+                    "name" => member.name = manifest_string(value),
+                    "kind" => member.kind = manifest_string(value),
+                    "params" => member.params = manifest_array(value),
+                    "ret" => member.ret = Some(manifest_string(value)),
+                    "optional_tail" => member.optional_tail = value.parse().unwrap_or(0),
+                    "generics" => member.generics = manifest_array(value),
+                    "face" => member.face = value != "false",
+                    _ => {}
+                }
+            } else if key == "name" {
+                module = manifest_string(value);
+            }
+        }
+        if let Some(member) = current.take() {
+            members.push(member);
+        }
+        members
+    })
+}
+
+fn manifest_string(value: &str) -> String {
+    value.trim_matches('"').to_string()
+}
+
+fn manifest_array(value: &str) -> Vec<String> {
+    let inner = value
+        .trim()
+        .strip_prefix('[')
+        .unwrap_or(value)
+        .strip_suffix(']')
+        .unwrap_or(value);
+    if inner.trim().is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut in_string = false;
+    for ch in inner.chars() {
+        if in_string {
+            current.push(ch);
+            if ch == '"' {
+                in_string = false;
+            }
+        } else if ch == '"' {
+            in_string = true;
+            current.push(ch);
+        } else if ch == ',' {
+            out.push(manifest_string(current.trim()));
+            current.clear();
+        } else {
+            current.push(ch);
+        }
+    }
+    if !current.trim().is_empty() {
+        out.push(manifest_string(current.trim()));
+    }
+    out
+}
+
+fn builtin_member(ns: &str, member: &str) -> Option<BuiltinMember> {
+    std_builtin_table()
+        .get(&(ns.to_string(), member.to_string()))
+        .cloned()
+}
+
+fn std_builtin_table() -> &'static HashMap<(String, String), BuiltinMember> {
+    static TABLE: OnceLock<HashMap<(String, String), BuiltinMember>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut table = HashMap::new();
+        for member in manifest_members() {
+            let key = (format!("std::{}", member.module), member.name.clone());
+            let entry = if member.kind == "const" {
+                Some(BuiltinMember::Constant)
+            } else if member.kind == "fn" {
+                let params: Option<Vec<BuiltinTy>> = member
+                    .params
+                    .iter()
+                    .map(|ty| manifest_param_ty(ty, &member.generics))
+                    .collect();
+                let ret = member.ret.as_deref().and_then(manifest_ret);
+                match (params, ret) {
+                    (Some(params), Some(ret)) => Some(BuiltinMember::Fn(BuiltinSig {
+                        params,
+                        optional_tail: member.optional_tail,
+                        ret,
+                    })),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            if let Some(entry) = entry {
+                table.insert(key, entry);
+            } else if member.kind == "fn" {
+                debug_assert!(
+                    false,
+                    "unmapped std signature: {}::{}",
+                    member.module, member.name
+                );
+            }
+        }
+        table
+    })
+}
+
+fn manifest_param_ty(ty: &str, generics: &[String]) -> Option<BuiltinTy> {
+    let ty = ty.trim();
+    let ty = ty.strip_suffix('?').unwrap_or(ty);
+    match ty {
+        "number" => Some(BuiltinTy::Number),
+        "float" => Some(BuiltinTy::Float),
+        "int" => Some(BuiltinTy::Int),
+        "u64" => Some(BuiltinTy::U64),
+        "string" => Some(BuiltinTy::String),
+        "bool" => Some(BuiltinTy::Bool),
+        "any" => Some(BuiltinTy::Any),
+        "T" if generics.iter().any(|g| g == "T") => Some(BuiltinTy::Any),
+        "List<u8>" => Some(BuiltinTy::ListU8),
+        "List<string>" => Some(BuiltinTy::ListStr),
+        "List<any>" => Some(BuiltinTy::ListAny),
+        "List<{ name: string, value: string }>" => Some(BuiltinTy::ListHeaders),
+        _ => None,
+    }
+}
+
+fn manifest_ret(ret: &str) -> Option<BuiltinRet> {
+    match ret {
+        "number" => Some(BuiltinRet::Number),
+        "float" => Some(BuiltinRet::Float),
+        "int" => Some(BuiltinRet::Int),
+        "u64" => Some(BuiltinRet::U64),
+        "string" => Some(BuiltinRet::String),
+        "bool" => Some(BuiltinRet::Bool),
+        "unit" => Some(BuiltinRet::Unit),
+        "never" => Some(BuiltinRet::Never),
+        "any" | "T" => Some(BuiltinRet::Any),
+        "string?" => Some(BuiltinRet::OptString),
+        "List<string>" => Some(BuiltinRet::ListStr),
+        "Task<unit>" => Some(BuiltinRet::TaskUnit),
+        "Result<string, Error>" => Some(BuiltinRet::ResultStrErr),
+        "Result<unit, Error>" => Some(BuiltinRet::ResultUnitErr),
+        "Result<string?, Error>" => Some(BuiltinRet::ResultOptStrErr),
+        "Result<number, Error>" => Some(BuiltinRet::ResultNumErr),
+        "Result<u64, Error>" => Some(BuiltinRet::ResultU64Err),
+        "Result<any, Error>" => Some(BuiltinRet::ResultAnyErr),
+        "Result<List<u8>, Error>" => Some(BuiltinRet::ResultListU8Err),
+        "Result<List<string>, Error>" => Some(BuiltinRet::ResultListStrErr),
+        "Result<Response, Error>" => Some(BuiltinRet::ResultResponseErr),
+        "Result<Server, Error>" => Some(BuiltinRet::ResultServerErr),
+        "Result<Child, Error>" => Some(BuiltinRet::ResultChildErr),
+        "Result<{ stdout: string, stderr: string, code: number }, Error>" => {
+            Some(BuiltinRet::ResultRunOutErr)
+        }
+        "Result<{ kind: string, size: number, modified: u64, mode: number }, Error>" => {
+            Some(BuiltinRet::ResultStatErr)
+        }
+        "{ dir: string, base: string, ext: string }" => Some(BuiltinRet::PathSplit),
+        "{ year: int, month: int, day: int, hour: int, minute: int, second: int, millisecond: int }" => {
+            Some(BuiltinRet::TimeParts)
+        }
         _ => None,
     }
 }
@@ -1805,62 +1810,19 @@ pub fn std_face_members(module: &str) -> Option<Vec<(String, FaceKind)>> {
 fn std_manifest_face() -> &'static HashMap<String, Vec<(String, FaceKind)>> {
     static FACE: OnceLock<HashMap<String, Vec<(String, FaceKind)>>> = OnceLock::new();
     FACE.get_or_init(|| {
-        let text = include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../std-spec/signature-manifest.toml"
-        ));
         let mut map: HashMap<String, Vec<(String, FaceKind)>> = HashMap::new();
-        let mut module = String::new();
-        let mut current: Option<(String, Option<FaceKind>, bool)> = None;
-        for raw in text.lines() {
-            let line = raw.trim();
-            if line.is_empty() || line.starts_with('#') {
+        for member in manifest_members() {
+            if !member.face {
                 continue;
             }
-            if line == "[[module]]" {
-                if let Some((name, Some(kind), face)) = current.take()
-                    && face
-                {
-                    map.entry(module.clone()).or_default().push((name, kind));
-                }
-                module.clear();
-                continue;
-            }
-            if line == "[[module.member]]" {
-                if let Some((name, Some(kind), face)) = current.take()
-                    && face
-                {
-                    map.entry(module.clone()).or_default().push((name, kind));
-                }
-                current = Some((String::new(), None, true));
-                continue;
-            }
-            let Some((key, value)) = line.split_once('=') else {
-                continue;
+            let kind = match member.kind.as_str() {
+                "const" => FaceKind::Value,
+                "fn" => FaceKind::Fn,
+                _ => continue,
             };
-            let key = key.trim();
-            let value = value.trim();
-            if let Some((name, kind, face)) = current.as_mut() {
-                match key {
-                    "name" => *name = std_manifest_string(value),
-                    "kind" => {
-                        *kind = match std_manifest_string(value).as_str() {
-                            "const" => Some(FaceKind::Value),
-                            "fn" => Some(FaceKind::Fn),
-                            _ => None,
-                        };
-                    }
-                    "face" => *face = value != "false",
-                    _ => {}
-                }
-            } else if key == "name" {
-                module = std_manifest_string(value);
-            }
-        }
-        if let Some((name, Some(kind), face)) = current.take()
-            && face
-        {
-            map.entry(module).or_default().push((name, kind));
+            map.entry(member.module.clone())
+                .or_default()
+                .push((member.name.clone(), kind));
         }
         for (module, types) in [
             ("process", &["Command", "Child"][..]),
@@ -1875,10 +1837,6 @@ fn std_manifest_face() -> &'static HashMap<String, Vec<(String, FaceKind)>> {
         }
         map
     })
-}
-
-fn std_manifest_string(value: &str) -> String {
-    value.trim_matches('"').to_string()
 }
 
 /// A loose signature for a bare `Task::all`-style reference (the combinator
