@@ -1,7 +1,7 @@
 //! Repository-state gate (WP0, `docs/tasks.md` T7).
 //!
-//! The readiness matrix is written against `spec@21cf03f` and
-//! `std-spec@00e7cdf`. A working tree detached at another submodule commit
+//! The readiness matrix is written against `spec@c9f7ad1` and
+//! `std-spec@ebff83a`. A working tree detached at another submodule commit
 //! silently invalidates probes (the document calls this out in its repository
 //! state note), so CI must fail when the checkout drifts from the pin.
 //!
@@ -20,8 +20,8 @@ use std::process::Command;
 
 /// The submodule commits this repository's matrix is written against.
 const PINS: [(&str, &str); 2] = [
-    ("spec", "21cf03f9539e4165fbf717f84f14cce4905841b0"),
-    ("std-spec", "00e7cdfd40f40c71bee306047d07b9174f826241"),
+    ("spec", "c9f7ad1bd5191bdc65ee66c9e811c3051d81e5a2"),
+    ("std-spec", "ebff83a70f19bd0b3364c7d4ee74817ec1743b91"),
 ];
 
 fn repo_root() -> &'static Path {
