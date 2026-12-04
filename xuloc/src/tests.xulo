@@ -433,6 +433,11 @@ fn checker_rejects_the_bad_corpus() {
         "xuloc/corpus/reject/std_path_arity.xulo",
         "xuloc/corpus/reject/std_path_import.xulo",
         "xuloc/corpus/reject/std_path_glob.xulo",
+        "xuloc/corpus/reject/std_json_argument.xulo",
+        "xuloc/corpus/reject/std_json_arity.xulo",
+        "xuloc/corpus/reject/std_json_indent.xulo",
+        "xuloc/corpus/reject/std_fmt_argument.xulo",
+        "xuloc/corpus/reject/std_fmt_arity.xulo",
     ]
     for path in files {
         match std::fs::read(path) {

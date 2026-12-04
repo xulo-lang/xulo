@@ -1,0 +1,4 @@
+// Gate 3: `stringify`'s optional indent is a `number`.
+fn main() {
+    print(std::json::stringify({ a: 1 }, "x"))
+}

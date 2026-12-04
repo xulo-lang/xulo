@@ -154,6 +154,12 @@ values, and is left to a future standard-library `std/ui` module.
   the same direct/imported/glob/alias resolution.
   `reject/{std_path_argument,std_path_arity,std_path_import,std_path_glob}.xulo`
   pin it.
+- Stage 1's checker now models `std::json` and `std::fmt`: `parse`/`valid` take
+  a `string`, `stringify` takes one value plus an optional `number` indent, and
+  `fmt::format` takes a `string` plus an optional `List<any>`. Arity,
+  parameters, and imported/aliased/glob calls follow stage 0.
+  `reject/{std_json_argument,std_json_arity,std_json_indent,std_fmt_argument,
+  std_fmt_arity}.xulo` pin it.
 - Stage 1's checker now validates every `type` alias target in the declaration
   pass, not only when a body uses the alias: an unknown target type is
   `E0003`, a wrong generic-argument count `E0230` (e.g. an unused

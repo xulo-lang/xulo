@@ -1,0 +1,4 @@
+// Gate 3: `std::fmt::format` takes one or two arguments.
+fn main() {
+    print(std::fmt::format())
+}

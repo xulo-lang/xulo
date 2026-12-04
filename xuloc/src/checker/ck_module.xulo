@@ -426,6 +426,112 @@ fn std_path_source(source: string): bool {
     return source.slice(0, 11) == "std::path::"
 }
 
+/// The `std::json` function named by `member`, or `""`.
+pub fn std_json_member(member: string): string {
+    if member == "parse" or member == "stringify" or member == "valid" {
+        return "std::json::" + member
+    }
+    return ""
+}
+
+pub fn std_json_resolved(ck: Checker, callee: Node, name: string): string {
+    if callee.kind == "Path" {
+        let parts = ck_util::split_path(name)
+        if parts.len >= 2 {
+            let direct = std_json_member(parts[parts.len - 1])
+            if parts.len == 2 and parts[0] == "std" and parts[1] == "json" {
+                return ""
+            }
+            if name.len >= 9 {
+                if name.slice(0, 9) == "std::json" {
+                    return direct
+                }
+            }
+            let source = external_import_path(ck, parts[0])
+            if std_json_source(source) {
+                return direct
+            }
+        }
+        return ""
+    }
+    if callee.kind == "Name" {
+        let source = external_import_path(ck, name)
+        if std_json_source(source) {
+            if source == "std::json" {
+                return std_json_member(name)
+            }
+            return std_json_member(last_path_segment(source))
+        }
+        if external_glob_has(ck, "std::json") {
+            return std_json_member(name)
+        }
+    }
+    return ""
+}
+
+fn std_json_source(source: string): bool {
+    if source == "std::json" {
+        return true
+    }
+    if source.len < 11 {
+        return false
+    }
+    return source.slice(0, 11) == "std::json::"
+}
+
+/// The `std::fmt` function named by `member`, or `""`.
+pub fn std_fmt_member(member: string): string {
+    if member == "format" {
+        return "std::fmt::" + member
+    }
+    return ""
+}
+
+pub fn std_fmt_resolved(ck: Checker, callee: Node, name: string): string {
+    if callee.kind == "Path" {
+        let parts = ck_util::split_path(name)
+        if parts.len >= 2 {
+            let direct = std_fmt_member(parts[parts.len - 1])
+            if parts.len == 2 and parts[0] == "std" and parts[1] == "fmt" {
+                return ""
+            }
+            if name.len >= 8 {
+                if name.slice(0, 8) == "std::fmt" {
+                    return direct
+                }
+            }
+            let source = external_import_path(ck, parts[0])
+            if std_fmt_source(source) {
+                return direct
+            }
+        }
+        return ""
+    }
+    if callee.kind == "Name" {
+        let source = external_import_path(ck, name)
+        if std_fmt_source(source) {
+            if source == "std::fmt" {
+                return std_fmt_member(name)
+            }
+            return std_fmt_member(last_path_segment(source))
+        }
+        if external_glob_has(ck, "std::fmt") {
+            return std_fmt_member(name)
+        }
+    }
+    return ""
+}
+
+fn std_fmt_source(source: string): bool {
+    if source == "std::fmt" {
+        return true
+    }
+    if source.len < 10 {
+        return false
+    }
+    return source.slice(0, 10) == "std::fmt::"
+}
+
 /// Resolve a direct `std::time::x`, a bare imported `x`, or an aliased
 /// `t::x` call to its canonical `std::time::x` name, or `""`.
 pub fn std_time_resolved(ck: Checker, callee: Node, name: string): string {

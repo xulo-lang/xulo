@@ -1,0 +1,4 @@
+// Gate 3: `std::fmt::format`'s second argument is `List<any>`.
+fn main() {
+    print(std::fmt::format("{}", 1))
+}

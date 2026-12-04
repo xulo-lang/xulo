@@ -1,0 +1,4 @@
+// Gate 3: `std::json::stringify` takes one or two arguments.
+fn main() {
+    print(std::json::stringify())
+}

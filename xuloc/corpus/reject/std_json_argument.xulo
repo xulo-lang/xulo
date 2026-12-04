@@ -1,0 +1,4 @@
+// Gate 3: `std::json::parse` takes a `string`.
+fn main() {
+    print(std::json::parse(1))
+}

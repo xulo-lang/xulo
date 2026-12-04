@@ -1231,6 +1231,14 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         if std_path_fn != "" {
             return check_std_path_call(ck, node, std_path_fn, arg_types, arg_nodes)
         }
+        let std_json = ck_module::std_json_resolved(ck, callee, name)
+        if std_json != "" {
+            return check_std_json_call(ck, node, std_json, arg_types, arg_nodes)
+        }
+        let std_fmt = ck_module::std_fmt_resolved(ck, callee, name)
+        if std_fmt != "" {
+            return check_std_fmt_call(ck, node, std_fmt, arg_types)
+        }
         if std_path_hint(ck, callee, name) {
             return "unknown"
         }
@@ -1258,6 +1266,14 @@ pub fn check_call(ck: mut Checker, node: Node): string {
         let std_path_fn = ck_module::std_path_resolved(ck, callee, name)
         if std_path_fn != "" {
             return check_std_path_call(ck, node, std_path_fn, arg_types, arg_nodes)
+        }
+        let std_json = ck_module::std_json_resolved(ck, callee, name)
+        if std_json != "" {
+            return check_std_json_call(ck, node, std_json, arg_types, arg_nodes)
+        }
+        let std_fmt = ck_module::std_fmt_resolved(ck, callee, name)
+        if std_fmt != "" {
+            return check_std_fmt_call(ck, node, std_fmt, arg_types)
         }
     }
     if index == -2 {
@@ -2158,6 +2174,77 @@ fn check_std_path_call(ck: mut Checker, node: Node, name: string,
         }
         std_string_arg(ck, node, name, 0, args)
         std_string_arg(ck, node, name, 1, args)
+        return "unknown"
+    }
+    return "unknown"
+}
+
+fn std_list_arg(ck: mut Checker, node: Node, name: string, index: number,
+                args: List<string>): bool {
+    if index >= args.len {
+        return true
+    }
+    if ck_types::is_list(ck, args[index]) {
+        return true
+    }
+    if args[index] == "unknown" {
+        ck.complete = false
+        return true
+    }
+    ck_diag::fail(ck,
+        node,
+        "E0202",
+        "argument to `" + name + "` must be `List<any>`, found `"
+            + ck_types::display_type(ck, args[index]) + "`",
+    )
+    return false
+}
+
+fn std_optional_number_arg(ck: mut Checker, node: Node, name: string,
+                           index: number, args: List<string>,
+                           arg_nodes: List<Node>): bool {
+    if index >= args.len {
+        return true
+    }
+    if args[index] == "null" {
+        return true
+    }
+    return std_numeric_arg(ck, node, name, index, "number", args, arg_nodes)
+}
+
+fn check_std_json_call(ck: mut Checker, node: Node, name: string,
+                       args: List<string>, arg_nodes: List<Node>): string {
+    ck.complete = false
+    if name == "std::json::parse" or name == "std::json::valid" {
+        if !std_arity(ck, node, 1, 1, args.len) {
+            return "unknown"
+        }
+        std_string_arg(ck, node, name, 0, args)
+        return "unknown"
+    }
+    if name == "std::json::stringify" {
+        if !std_arity(ck, node, 1, 2, args.len) {
+            return "unknown"
+        }
+        if args.len > 1 {
+            std_optional_number_arg(ck, node, name, 1, args, arg_nodes)
+        }
+        return "unknown"
+    }
+    return "unknown"
+}
+
+fn check_std_fmt_call(ck: mut Checker, node: Node, name: string,
+                      args: List<string>): string {
+    ck.complete = false
+    if name == "std::fmt::format" {
+        if !std_arity(ck, node, 1, 2, args.len) {
+            return "unknown"
+        }
+        std_string_arg(ck, node, name, 0, args)
+        if args.len > 1 {
+            std_list_arg(ck, node, name, 1, args)
+        }
         return "unknown"
     }
     return "unknown"
