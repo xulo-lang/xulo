@@ -4,6 +4,7 @@
 **日期**：2026-12-04
 **基线**：`spec` 0.2.0、`std-spec` 0.1.0
 **影响范围**：语言内核、std、工具链、包管理
+**修订**：v0.2（2026-12-04）统一 kernel/std 分层并修正术语；v0.1 为原始草案
 
 ---
 
@@ -13,7 +14,7 @@
 2. **词汇类型归内核。** `string`、`List`、`Map`、`Set`、`StringBuilder`、
    `Result`、`Task`、`Error`、`Range`、`Array` 随编译器，不独立版本化。
 3. **不设独立的分配层。** 内建集合和字符串是内核类型，不是可独立升级的库。
-4. **std 分为纯 std 与宿主 std。** 纯 std 不依赖 OS；宿主 std 通过隐藏的
+4. **std 分为纯 std 与宿主 std。** 纯 std 不依赖 OS；宿主 std 通过 kernel 的
    platform port 访问宿主能力。
 5. **内核随编译器，std 独立版本。** 二者通过兼容矩阵约束；一个程序只允许
    一个 std 兼容版本。
@@ -71,7 +72,8 @@
 1. **内核稳定**：语言语义、词汇类型、GC、任务、宏执行接口不随 std 版本变化。
 2. **std 可独立演进**：修 std 的 bug、加成员、发补丁不需要新编译器。
 3. **可裁剪**：不用宿主能力的程序不链接宿主 std。
-4. **无隐藏依赖**：宏的编译期执行不依赖宿主 std；缓存键不被宿主 std 版本污染。
+4. **无隐藏依赖**：宏的编译期执行不依赖宿主 std；缓存键纳入所调用的确定性
+   纯 std 版本，且不被宿主 std 版本污染。
 5. **全局状态显式化**：不引入 `static`，共享可变状态写进绑定与 `lock`。
 6. **迁移可控**：先收拢内核，再拆 std；不先冻结 std API 再改内核。
 
@@ -93,10 +95,10 @@
 │  - 内建集合 / string / Result / Task│
 │  - 任务调度 / shared / lock / panic │
 │  - AST / 宏 sandbox / 常量求值       │
-│  - 平台原语接口                     │
+│  - 平台能力接口（声明）             │
 └───────────────────────────────────┘
       │
-  platform port（host / 未来 bare-metal）
+  platform port（host / 未来 bare-metal；提供能力实现）
 ```
 
 ### 4.2 归属矩阵
@@ -110,6 +112,10 @@
 
 > 注：当前 `string`/`List`/`Map`/`Set`/`StringBuilder` 都是内核类型，
 > 因此“纯 std”仍然可以使用堆和 GC，只是不依赖 OS。
+>
+> 表里的“需要 OS”指该层的**实现**：内核只声明平台能力接口，实现由
+> platform port 提供，因此内核本身不要求 OS。hostless 下内核堆与 GC 仍保留，
+> 缺失的只是宿主能力。
 
 ### 4.3 内核（kernel）
 
@@ -118,13 +124,15 @@
 - 值的表示、`copy`/`move`、引用语义、GC/内存回收；
 - 内建类型与 prelude：`bool`、`string`、`int`、`float`、`number`、定宽数值、
   `unit`、`null`、`unknown`、`List`、`Array`、`Map`、`Set`、`StringBuilder`、
-  `Task`、`Range`、`Result`、`Error`、`Format`；
+  `Task<T>`、`Range`、`Result`、`Error`、`Format`；
 - 内建协议：`Display`、`Debug`；
 - 内建函数/命名空间：`print`、`println`、`str`、`assert`、`panic`、
-  `Task`、`ast`；
+  `Task`（命名空间 `all`/`race`/`resolve`/`timeout`；`Task` 既是类型
+  `Task<T>` 又是命名空间，见 `spec/builtins/prelude.md`）、`ast`；
 - 并发：`spawn`、`Task`、`shared`、`lock`、任务生命周期；
 - 编译期：AST/`ast::`、宏 sandbox、常量求值；
-- 平台原语：分配、时钟、文件/IO、网络、进程的**最小能力**。
+- 平台能力**接口**：原始内存来源、时钟、文件/IO、网络、进程的最小能力
+  声明（实现见 §4.7）；GC 堆管理属于内核，不在此列。
 
 内核约束：
 
@@ -132,6 +140,7 @@
 2. 内核不包含 `std::fs`、`std::net` 这类完整 API；它只提供原语。
 3. 内核不提供 `static` 声明；全局绑定仍用 `const`/`let` + `shared`/`lock`。
 4. 内核实现可以替换（GC 算法、调度器、分配器），但对外语义必须保持。
+5. 内核只声明平台能力接口，不包含宿主实现；宿主实现属于 platform port。
 
 ### 4.4 纯 std
 
@@ -143,7 +152,7 @@
 | `std::json` | JSON 解析/序列化 |
 | `std::regex` | `RegExp`、匹配、替换、切分 |
 | `std::fmt` | 模板格式化、动词、宽度、精度 |
-| `std::path` | 可移植路径字符串操作 |
+| `std::path` | 可移植路径字符串操作（不做真实路径解析；解析走宿主 std） |
 | `std::hint` | 恒等、分支提示、自旋提示 |
 
 这些模块可以依赖内核的 `List`/`Map`/`string` 等类型，但不能直接调用宿主
@@ -163,8 +172,9 @@
 | `std::http` | HTTP/1.1 客户端与服务端 |
 | `std::process` | 退出码、argv、子进程 |
 
-宿主 std 通过**隐藏的 platform 包**访问宿主能力。该包是实现注册的，
-不是用户 FFI 的一部分；用户代码仍只能使用 `extern "C"` 的 ABI-safe 边界。
+宿主 std 通过 **platform port**（内核的移植层，见 §4.7）访问宿主能力。
+platform port 既不是 std 模块，也不是普通用户包；它由实现注册，用户代码
+接触不到。跨语言边界以 `spec/ffi.md` 为准，本提案不扩展它。
 
 ### 4.6 词汇类型
 
@@ -185,13 +195,25 @@ Result<T, E>, Task<T>, Error, Range<T>, Format
 
 ### 4.7 platform port
 
-platform port 是内核的移植层，不是 std 的一部分：
+platform port 是内核的移植层：**能力接口由内核声明，实现由 port 提供**。
+它既不是 std 模块，也不是普通用户包。
 
-- **host port**：当前 Windows/Linux/macOS 的宿主能力；
+- **host port**：当前 Windows/Linux/macOS 的宿主实现；
 - **bare-metal port**（未来）：无 OS、无宿主 std；纯 std 是否可用取决于
-  该端口是否提供必要的分配/时间原语；
-- 端口以**能力**为单位（alloc、clock、fs、io、net、process），宿主 std 模块
-  在能力缺失时不可用。
+  该端口是否提供必要的能力。
+
+能力清单（初稿；接口在 kernel，实现在 port）：
+
+| 能力 | 提供者 | hostless |
+|---|---|---|
+| `memory`（原始内存来源） | port | 由 port 定义（arena/链接器段）；内核堆与 GC 仍保留 |
+| `clock` | port | 缺失，或由 port 提供单调计数 |
+| `fs` | port | 缺失 |
+| `io` | port | 可保留标准流的一个子集 |
+| `net` | port | 缺失 |
+| `process` | port | 缺失 |
+
+宿主 std 模块在对应能力缺失时不可用，而不是在语言里写 `#![no_std]` 分支。
 
 ---
 
@@ -215,7 +237,7 @@ compiler / kernel 0.x  ──兼容──  std 0.y
 
 - 每个 `std` 版本声明自己兼容的 `kernel` 范围；
 - 每个编译器 release 固定一个默认 `std` 版本；
-- 一个程序内只允许一个 `std` 兼容版本；
+- 一个程序内只允许一条 `std` 兼容线（如 `0.1.x`），不混合不兼容线；
 - 跨不兼容区间时，包管理器报错，而不是静默混合。
 
 ### 5.3 单版本规则的精确含义
@@ -223,6 +245,7 @@ compiler / kernel 0.x  ──兼容──  std 0.y
 - **词汇类型**来自内核，天然单版本；
 - **std** 允许在兼容区间内取最高补丁版本；
 - **不允许多个不兼容 std 版本**同时链接；
+- “单一版本”是对**程序**的保证，“取最高补丁”是**解析器**的行为，二者不矛盾；
 - 由于没有独立的分配层，“分配类型单版本”不适用。
 
 ### 5.4 std 的定位
@@ -241,6 +264,8 @@ compiler / kernel 0.x  ──兼容──  std 0.y
 
 - 版本解耦只做到**兼容矩阵 + release 固定**；
 - 不承诺多 std 版本共存；
+- 没有 lockfile 时，“取最高补丁”由编译器 release 固定，不动态解析；
+  “单一兼容线”此时是文档约定而非强制；
 - 不把版本冲突塞进语言诊断码；版本错误归 `xupm`。
 
 ---
@@ -258,18 +283,18 @@ compiler / kernel 0.x  ──兼容──  std 0.y
 
 - 保留内核、prelude、纯 std；
 - 不链接宿主 std；
-- 不提供文件/网络/进程/系统时钟；
+- 不提供宿主能力；具体可用能力以 §4.7 的能力表为准
+  （例如 `clock` 可能保留单调计数、`io` 可能保留标准流子集）；
 - 入口、panic、分配策略由该 port 定义。
 
 hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在，
-只是没有宿主能力。
+只是没有完整的宿主能力。
 
 ### 6.3 初始化
 
-- 保留现行模块级 `let`/`const` 初始化顺序；
+- 初始化顺序与全局状态规则以 §8.2 为唯一权威描述；
 - 不新增 `init()`、空白导入或包级自动注册；
-- 不引入 `static`；
-- 跨任务共享使用 `shared` + `lock`，不使用隐藏全局可变别名。
+- hostless 同样不引入 `static` 或隐藏全局可变别名。
 
 > 若未来要禁止模块级初始化，属于单独的语言变更，不在本提案内。
 
@@ -284,6 +309,8 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 - 宏可以使用的：
   - 内核类型与 prelude；
   - `ast::` 命名空间；
+  - **确定性纯 std**：`std::json`、`std::regex`、`std::fmt`、`std::path`、
+    `std::hint`；`std::math` 的随机函数因需要熵源而排除；
   - 纯计算、普通函数、闭包、结构体/枚举。
 - 宏不可以访问：
   - 文件、网络、环境、进程、并发、系统时钟、随机数（现行 sandbox）；
@@ -294,7 +321,13 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 
 - 宏**不依赖宿主 std**；因此宏缓存键不需要包含宿主 std 版本。
 - 宏可以使用内核的 `List`/`Map`/`string`，不因它们在堆上而禁止。
-- 若需要更严格的静态检查，检查“宏调用图不可达宿主 std 模块”，
+- 若宏调用确定性纯 std，**纯 std 的版本/实现必须显式进入宏缓存键**。
+  依据 `spec/builtins/cache.md`：键中的 “macro implementation” 覆盖
+  “当前 module 内被调函数”，Invalidation 一节（“导入模块的变更使其实现
+  嵌入该模块的宏失效”）只覆盖被**嵌入**的模块；纯 std 在 module 外，
+  规范并未说明它是否算“嵌入”。因此需要显式加入纯 std 版本，并把这一条
+  列为对 `spec/builtins/cache.md` 的待办修改。
+- 若需要更严格的静态检查，检查“宏调用图不可达宿主 std 模块与平台 port”，
   而不是“只允许语言内建项”。
 
 ### 7.3 诊断
@@ -314,6 +347,8 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 - 本提案不引入延迟初始化类型。
 
 ### 8.2 初始化顺序
+
+（本节为初始化顺序与全局状态的唯一权威描述；§6.3 引用本节。）
 
 - 模块级 `let`/`const` 按声明顺序初始化；
 - 依赖包先于本包初始化；
@@ -354,6 +389,11 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 - std 不再直接调用运行时内部；
 - 先解决 stage0/stage1 两套运行时的问题。
 
+> 这里的 IR/AOT 指 `xulo-compiler` 的 Cranelift/LLVM 路径
+> （`crates/xulo-compiler/src/irgen/`、`.../llvm/`、`aot.rs`），不涉及任何
+> 已移除的 JS `bundle`/`build` 后端。按 `AGENTS.md` 的约定，本提案不改动
+> `crates/xulo-codegen`。
+
 **验收**：std 只依赖内核公开接口；stage0/stage1 的 drift gate 保持绿色。
 
 ### Phase 2：checker 从接口读取 std 面
@@ -367,7 +407,7 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 ### Phase 3：拆纯 std / 宿主 std
 
 - 纯 std 先用 Xulo 写；
-- 宿主 std 用 Xulo + 隐藏 platform 包；
+- 宿主 std 用 Xulo + platform port；
 - `std::math`/`json`/`regex`/`fmt`/`path`/`hint` 先行；
 - 宿主模块按能力迁移。
 
@@ -395,11 +435,11 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 
 1. **std 的实现形态**：纯 std 全部用 Xulo 写，还是先保留原生实现、逐步迁移？
 2. **checker 的单一来源**：`signature-index.md` 生成，还是新增机器可读 JSON/接口文件？
-3. **platform port 的 ABI**：隐藏包名、能力接口、错误模型、线程/时钟语义。
+3. **platform port 的 ABI**：能力接口的暴露方式、错误模型、线程/时钟语义。
 4. **std 成为包后的保留根**：如何防止用户包遮蔽 `std`；`use std` 的解析顺序。
 5. **版本政策**：std 的 minor/major 边界、弃用周期、补丁兼容承诺。
 6. **hostless profile 的入口/panic/分配语义**：是否要单独的 `main` 形式？
-7. **宏的静态可达性检查**：是否强制，还是只依赖 sandbox 动态检查？
+7. **宏的静态可达性检查**：依据 §7.1 的白名单，是否强制静态检查，还是只依赖 sandbox 动态检查？
 8. **`std::collections`**：`HashMap`/`BTreeMap` 与内建 `Map` 的关系；是否需要。
 9. **未来内存模型变更**：若内核换 GC 实现或内存模型，std 的移植边界和兼容承诺。
 10. **stage1 一致性**：每个 Phase 的改动如何在 `xuloc` 中落地或显式拒绝。
@@ -409,8 +449,9 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 ## 12. 参考
 
 - Xulo 语言规范：`spec/README.md`、`spec/memory-and-runtime.md`、
-  `spec/builtins/prelude.md`、`spec/modules/import-export.md`、
-  `spec/type-system/errors.md`
+  `spec/builtins/prelude.md`、`spec/builtins/cache.md`、
+  `spec/builtins/sandbox.md`、`spec/modules/import-export.md`、
+  `spec/type-system/errors.md`、`spec/ffi.md`
 - Xulo 标准库规范：`std-spec/README.md`、`std-spec/modules/README.md`、
   `std-spec/signature-index.md`
 - 实现：`crates/xulo-runtime`、`crates/xulo-std`、`crates/xulo-semantic`、
