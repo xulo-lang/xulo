@@ -239,8 +239,9 @@ platform port 是内核的移植层：**能力接口由内核声明，实现由 
 | `process` | port | 缺失 |
 
 std 中依赖某能力的成员在该能力缺失时不可用：宿主 std 模块通常整体不可用，
-纯 std 的个别成员（如 `std::math::random`）按能力裁剪。这些都不通过在语言里
-写 `#![no_std]` 分支实现。
+纯 std 的个别成员（如 `std::math::random`）按能力裁剪。纯 std 的不可用成员由
+工具链在构建期报告（见 §9）；这是工具链错误，不占语言诊断码。这些都不通过在
+语言里写 `#![no_std]` 分支实现。
 
 ---
 
@@ -409,6 +410,7 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 | 失败 | 归属 | 处理 |
 |---|---|---|
 | hostless profile 下使用宿主 std | 工具/构建 | 优先由 `xupm`/构建报错；若进入语言，使用新段 `E11xx`（`E0701`–`E0799` 已退役保留） |
+| 纯 std 成员依赖的能力缺失（如 `std::math::random`） | 工具/构建 | 由 `xupm`/构建报错；不占语言诊断码（见 F8） |
 | 宏可达宿主 std | 宏诊断 | `E1007`（sandbox）；不新增段 |
 | std 版本跨不兼容区间 | 包管理器 | `xupm` 错误，不占语言诊断码 |
 | std 包名遮蔽/保留根冲突 | 包管理器/语言 | `xupm` 报错；若进入语言，归 `E01xx` 名称段（见 F7） |
@@ -557,12 +559,15 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
       std；输出列入禁止资源；未知调用目标保守处理；并同步
       `builtins/execution.md` 与 `type-system/errors.md` 的资源列表。
       关联 §7.1。
-- [ ] **F6（std-spec 独立仓库）**：在 `xulo-lang/std-spec` 的 `changes/`
-      定义 `std::math::random`/`random_int` 的 `entropy` 来源与 hostless
-      行为（缺失时不可用，或使用 port 提供的种子）。关联 §4.4、§4.7、§8.1。
+- [ ] **F6（std-spec 独立仓库）**：`change-math-entropy`（review，本地分支，
+      提交 `54b0f07`，未推送）定义 `std::math::random`/`random_int` 的
+      `entropy` 来源与 hostless 行为；能力缺失时由工具链在构建期报告为
+      不可用（§9、F8）。关联 §4.4、§4.7、§8.1。
 - [ ] **F7（language/xupm）**：定义 `std` 成为包后的保留根规则（用户包不可
       遮蔽、`use std` 的解析顺序）；若需要语言规范变更，在 `xulo-lang/spec`
       提案，否则落在 `xupm`。关联 §5.4、§11.1。
+- [ ] **F8（toolchain）**：为能力缺失的 std 成员定义工具链错误名称/代码
+      （`xupm`/编译器），便于测试；不占语言诊断码。关联 §4.7、§9、F6。
 
 > **外部依赖（不重复跟踪）**：`std-spec` §1.3 列出五项语言规范依赖——
 > `Math`/`Time` 移出 prelude、`any` 类型、`string.replace`/`split`、
