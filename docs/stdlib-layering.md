@@ -464,16 +464,37 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 
 ## 11. 开放问题
 
-1. **std 的实现形态**：纯 std 全部用 Xulo 写，还是先保留原生实现、逐步迁移？
-2. **checker 的单一来源**：`signature-index.md` 生成，还是新增机器可读 JSON/接口文件？
-3. **platform port 的 ABI**：能力接口的暴露方式、错误模型、线程/时钟语义。
-4. **std 成为包后的保留根**：如何防止用户包遮蔽 `std`；`use std` 的解析顺序。
-5. **版本政策**：std 的 minor/major 边界、弃用周期、补丁兼容承诺。
-6. **hostless profile 的入口/panic/分配语义**：是否要单独的 `main` 形式？
-7. **宏的静态可达性检查**：依据 §7.1 的白名单，是否强制静态检查，还是只依赖 sandbox 动态检查？
-8. **`std::collections`**：`HashMap`/`BTreeMap` 与内建 `Map` 的关系；是否需要。
-9. **未来内存模型变更**：若内核换 GC 实现或内存模型，std 的移植边界和兼容承诺。
-10. **stage1 一致性**：每个 Phase 的改动如何在 `xuloc` 中落地或显式拒绝。
+### 11.1 已决（指向本文档的决策）
+
+1. **std 的实现形态**：目标是纯 std 用 Xulo 写；迁移期允许保留原生实现；
+   Phase 3 的验收标准是“纯 std 不依赖 OS”，不是“必须用 Xulo 写”。
+   见 §5.4、§10 Phase 3。
+2. **checker 的单一来源**：要求 checker 从机器可读签名清单读取 std 面；
+   `signature-index.md` 是人类文档/可由清单生成；具体格式留给 F3。
+3. **std 保留根**：`std` 是保留根，用户包不可遮蔽，解析优先；具体机制
+   留给 F7。
+4. **版本政策**：std 的 minor/major 边界由 `std-spec` §2 定义；本文档只补
+   兼容矩阵与单版本规则。弃用周期与补丁承诺见 11.2。
+5. **`std::collections`**：0.x 不加入；若未来加入，属普通库类型，不替代
+   内建 `Map`。候选状态见 `std-spec` §1.2。
+6. **未来内存模型**：std 只依赖 kernel 公开接口；换 GC/内存模型属于 kernel
+   内部或大版本，不额外承诺 std 的移植边界。
+7. **stage1 一致性**：每个 Phase 的改动要么在 `xuloc` 落地，要么在
+   `docs/drift-governance.md` 的 drift ledger 显式记录拒绝；drift gate
+   保持绿色。
+8. **宏的静态可达性**：sandbox 是强制边界；静态可达性只用于缓存键与可选
+   诊断，不作为访问控制的强制项。见 §7.1、F1、F5。
+
+### 11.2 延后（触发条件与归属）
+
+1. **platform port 的 ABI**：能力接口的暴露方式、错误模型、线程/时钟语义；
+   触发条件是 Phase 3 宿主模块落地前；归属 kernel RFC。
+2. **hostless profile 的入口/panic/分配语义**：是否要单独的 `main` 形式；
+   触发条件是 Phase 5；归属 hostless RFC。
+3. **版本弃用周期/补丁承诺**：std 的弃用窗口与补丁兼容承诺；归属
+   `std-spec` 的版本政策变更。
+4. **`entropy` 与 `std::math` 随机成员的 hostless 行为**：固定种子还是缺失；
+   见 F6，归属 `std-spec`。
 
 ---
 
@@ -521,6 +542,9 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 - [ ] **F6（std-spec 独立仓库）**：在 `xulo-lang/std-spec` 的 `changes/`
       定义 `std::math::random`/`random_int` 的 `entropy` 来源与 hostless
       行为（缺失时不可用，或使用 port 提供的种子）。关联 §4.4、§4.7、§8.1。
+- [ ] **F7（language/xupm）**：定义 `std` 成为包后的保留根规则（用户包不可
+      遮蔽、`use std` 的解析顺序）；若需要语言规范变更，在 `xulo-lang/spec`
+      提案，否则落在 `xupm`。关联 §5.4、§11.1。
 
 > `docs/tasks.md` 只跟踪 stage1 bootstrap，故不使用；本清单随草案一起评审，
 > 草案接受后在对应的**独立仓库**（`xulo-lang/spec`、`xulo-lang/std-spec`）
