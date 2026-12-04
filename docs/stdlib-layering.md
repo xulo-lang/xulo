@@ -117,6 +117,9 @@
 > 表里的“需要 OS”指该层的**实现**：内核只声明平台能力接口，实现由
 > platform port 提供，因此内核本身不要求 OS。hostless 下内核堆与 GC 仍保留，
 > 缺失的只是宿主能力。
+>
+> “纯 std”也不等于“零能力”：`std::math` 的 `random`/`random_int` 依赖
+> `entropy` 能力；该能力缺失时这两个成员不可用，模块的确定性成员仍可用。
 
 ### 4.3 内核（kernel）
 
@@ -149,7 +152,7 @@
 
 | 模块 | 说明 |
 |---|---|
-| `std::math` | 数学常量与函数；随机抽取如需熵源，走平台能力 |
+| `std::math` | 数学常量与函数；确定性成员纯，`random`/`random_int` 依赖 `entropy` |
 | `std::json` | JSON 解析/序列化 |
 | `std::regex` | `RegExp`、匹配、替换、切分 |
 | `std::fmt` | 模板格式化、动词、宽度、精度 |
@@ -157,7 +160,9 @@
 | `std::hint` | 恒等、分支提示、自旋提示 |
 
 这些模块可以依赖内核的 `List`/`Map`/`string` 等类型，但不能直接调用宿主
-文件/网络/进程。
+文件/网络/进程。`std::math` 的 `random`/`random_int` 在进程启动时通过
+`entropy` 能力取种子；`entropy` 缺失时这两个成员不可用，模块的其他成员
+不受影响。
 
 ### 4.5 宿主 std
 
@@ -209,12 +214,15 @@ platform port 是内核的移植层：**能力接口由内核声明，实现由 
 |---|---|---|
 | `memory`（原始内存来源） | port | 由 port 定义（arena/链接器段）；内核堆与 GC 仍保留 |
 | `clock` | port | 缺失，或由 port 提供单调计数 |
+| `entropy`（随机种子） | port | 缺失，或由 port 提供（固定种子/硬件源） |
 | `fs` | port | 缺失 |
 | `io` | port | 可保留标准流的一个子集 |
 | `net` | port | 缺失 |
 | `process` | port | 缺失 |
 
-宿主 std 模块在对应能力缺失时不可用，而不是在语言里写 `#![no_std]` 分支。
+std 中依赖某能力的成员在该能力缺失时不可用：宿主 std 模块通常整体不可用，
+纯 std 的个别成员（如 `std::math::random`）按能力裁剪。这些都不通过在语言里
+写 `#![no_std]` 分支实现。
 
 ---
 
@@ -285,7 +293,8 @@ compiler / kernel 0.x  ──兼容──  std 0.y
 - 保留内核、prelude、纯 std；
 - 不链接宿主 std；
 - 不提供宿主能力；具体可用能力以 §4.7 的能力表为准
-  （例如 `clock` 可能保留单调计数、`io` 可能保留标准流子集）；
+  （例如 `clock` 可能保留单调计数、`entropy` 可能缺失或由 port 提供、
+  `io` 可能保留标准流子集）；
 - 入口、panic、分配策略由该 port 定义。
 
 hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在，
@@ -353,6 +362,10 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 - 可变共享全局：`shared` 绑定 + `lock`；
 - 禁止“全局可变别名”语义；
 - 本提案不引入延迟初始化类型。
+
+> `std` 的内部实现可以持有不暴露的可变状态（如 `std::math` 的随机流）；
+> 它不构成语言级全局，也不违反本节规则。其线程与生命周期语义由
+> `std-spec` 定义。
 
 ### 8.2 初始化顺序
 
@@ -486,13 +499,17 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
       `std-spec/signature-index.md`（或机器可读清单）生成，移除硬编码。
       关联 §5.4、§10 Phase 2。
 - [ ] **F4（std-spec 独立仓库）**：在 `xulo-lang/std-spec` 仓库的 `changes/`
-      为“纯 std / 宿主 std”分类与 platform port 的能力边界建立正式草案。
-      关联 §4.4–§4.7。本仓库的 `std-spec/` 是 submodule 检出，不在此提交。
+      为“纯 std / 宿主 std”分类与 platform port 的能力边界建立正式草案，
+      包括 `entropy` 能力（见 F6）。关联 §4.4–§4.7。本仓库的 `std-spec/` 是
+      submodule 检出，不在此提交。
 - [ ] **F5（spec 独立仓库）**：在 `xulo-lang/spec` 提案修改
       `builtins/sandbox.md`（并同步 `builtins/errors.md` 的 `E1007` note）：
       把 sandbox 明确为**传递资源边界**（不是模块白名单），允许不触达禁止
       资源的确定性纯 std，并把 `print`/`println` 的输出列入禁止资源。
       关联 §7.1。
+- [ ] **F6（std-spec 独立仓库）**：在 `xulo-lang/std-spec` 的 `changes/`
+      定义 `std::math::random`/`random_int` 的 `entropy` 来源与 hostless
+      行为（缺失时不可用，或使用 port 提供的种子）。关联 §4.4、§4.7、§8.1。
 
 > `docs/tasks.md` 只跟踪 stage1 bootstrap，故不使用；本清单随草案一起评审，
 > 草案接受后在对应的**独立仓库**（`xulo-lang/spec`、`xulo-lang/std-spec`）
