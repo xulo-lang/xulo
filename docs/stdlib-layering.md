@@ -291,7 +291,11 @@ compiler / kernel 0.x  ──兼容──  std 0.y
   platform port），由包管理器解析和版本化。
 - **前提**：checker 不再硬编码 std 面，而是从 `std-spec/signature-index.md`
   或机器可读签名清单读取。
-- **保留根名**：`std` 成为包后，必须定义保留规则，避免用户包遮蔽标准库。
+- **保留根名**：`std` 是保留的包根名。manifest 的依赖 path name、root module
+  名称、以及 `use … as std` 别名都不得使用 `std`；工具链在解析/构建期报错。
+  `std` 始终解析到标准库包，用户包不得遮蔽。该规则先由 `xupm` 作为
+  manifest/解析错误实现；若语言规范需要承载保留包名，再在 `xulo-lang/spec`
+  提案（归 `E0104` 名称冲突或专用 manifest 错误）。
 
 ### 5.5 当前阶段的落地方式
 
@@ -572,9 +576,10 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
       （`3bdb6f9`）：`std::math::random`/`random_int` 的种子来自 `entropy`
       能力；host 用系统熵，port 可提供固定种子或硬件熵源；两者都没有时
       成员不可用，由工具链在构建期报告（§9、F8）。关联 §4.4、§4.7、§8.1。
-- [ ] **F7（language/xupm）**：定义 `std` 成为包后的保留根规则（用户包不可
-      遮蔽、`use std` 的解析顺序）；若需要语言规范变更，在 `xulo-lang/spec`
-      提案，否则落在 `xupm`。关联 §5.4、§11.1。
+- [x] **F7（language/xupm）**：已约定 `std` 保留根规则（依赖 path name、
+      root module、`use … as std` 均不可用；`std` 始终解析到标准库包；
+      先由 `xupm` 报 manifest/解析错误，语言规范承接另行提案；`xupm` 的
+      实现随解析器落地）。关联 §5.4、§9、§11.1。
 - [x] **F8（toolchain）**：已约定能力缺失的稳定工具链错误名
       `capability-unavailable`，消息形如
       `error: capability-unavailable: <member> requires the <capability> capability`，
