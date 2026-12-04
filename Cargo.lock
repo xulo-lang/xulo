@@ -1464,6 +1464,9 @@ dependencies = [
  "xulo-compiler",
  "xulo-core",
  "xulo-examples",
+ "xulo-lexer",
+ "xulo-parser",
+ "xulo-semantic",
 ]
 
 [[package]]

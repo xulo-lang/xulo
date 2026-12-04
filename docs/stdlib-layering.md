@@ -594,8 +594,11 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
       `capability-unavailable`，消息形如
       `error: capability-unavailable: <member> requires the <capability> capability`，
       并附 `= note: this target does not provide the <capability> capability`；
-      不占语言诊断码。数字代码与实现由 `xupm`/编译器的错误目录跟进。
-      关联 §4.7、§9、F4、F6。
+      不占语言诊断码。实现：`xupm build/run/check/test --profile host|hostless`
+      在编译前扫描加载后的包，按清单的模块/成员能力表报告
+      `capability-unavailable`；`host` 为默认，`hostless` 只提供纯模块。
+      residual：`use std::math::*` 后在 hostless 下直接调用 `random` 尚未在
+      检查器内按 face 排除，留待语义层承接能力集。关联 §4.7、§9、F4、F6。
 
 > **外部依赖（不重复跟踪）**：`std-spec` §1.3 列出五项语言规范依赖——
 > `Math`/`Time` 移出 prelude、`any` 类型、`string.replace`/`split`、

@@ -1372,6 +1372,7 @@ struct ManifestMember {
     ret: Option<String>,
     optional_tail: usize,
     generics: Vec<String>,
+    capability: Option<String>,
     face: bool,
 }
 
@@ -1415,6 +1416,7 @@ fn manifest_members() -> &'static Vec<ManifestMember> {
                     ret: None,
                     optional_tail: 0,
                     generics: Vec::new(),
+                    capability: None,
                     face: true,
                 });
                 continue;
@@ -1435,6 +1437,7 @@ fn manifest_members() -> &'static Vec<ManifestMember> {
                     "ret" => member.ret = Some(manifest_string(value)),
                     "optional_tail" => member.optional_tail = value.parse().unwrap_or(0),
                     "generics" => member.generics = manifest_array(value),
+                    "capability" => member.capability = Some(manifest_string(value)),
                     "face" => member.face = value != "false",
                     _ => {}
                 }
@@ -1447,6 +1450,98 @@ fn manifest_members() -> &'static Vec<ManifestMember> {
         }
         members
     })
+}
+
+/// The host-module capability gates a std module declares in the manifest.
+pub struct StdModuleCapabilities {
+    /// Every capability the module requires.
+    pub required: Vec<String>,
+    /// Capabilities a module may use but does not require (`std::http`'s clock).
+    pub optional: Vec<String>,
+}
+
+fn manifest_module_capabilities() -> &'static HashMap<String, StdModuleCapabilities> {
+    static CAPS: OnceLock<HashMap<String, StdModuleCapabilities>> = OnceLock::new();
+    CAPS.get_or_init(|| {
+        let mut caps = HashMap::new();
+        let mut current: Option<(String, StdModuleCapabilities)> = None;
+        for raw in STD_MANIFEST.lines() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if line == "[[module]]" {
+                if let Some((name, entry)) = current.take()
+                    && !name.is_empty()
+                {
+                    caps.insert(name, entry);
+                }
+                current = Some((
+                    String::new(),
+                    StdModuleCapabilities {
+                        required: Vec::new(),
+                        optional: Vec::new(),
+                    },
+                ));
+                continue;
+            }
+            if line.starts_with("[[module.member") || line.starts_with("[[module.type") {
+                if let Some((name, entry)) = current.take()
+                    && !name.is_empty()
+                {
+                    caps.insert(name, entry);
+                }
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let Some((name, entry)) = current.as_mut() else {
+                continue;
+            };
+            match key.trim() {
+                "name" => *name = manifest_string(value.trim()),
+                "capabilities" => {
+                    entry.required = manifest_array(value)
+                        .into_iter()
+                        .map(|cap| manifest_string(&cap))
+                        .collect()
+                }
+                "optional_capabilities" => {
+                    entry.optional = manifest_array(value)
+                        .into_iter()
+                        .map(|cap| manifest_string(&cap))
+                        .collect()
+                }
+                _ => {}
+            }
+        }
+        if let Some((name, entry)) = current
+            && !name.is_empty()
+        {
+            caps.insert(name, entry);
+        }
+        caps
+    })
+}
+
+/// The capabilities a std module requires and optionally uses, from the
+/// manifest (`std-spec/signature-manifest.toml`); `None` for an unknown module.
+pub fn std_module_capabilities(module: &str) -> Option<StdModuleCapabilities> {
+    manifest_module_capabilities()
+        .get(module)
+        .map(|caps| StdModuleCapabilities {
+            required: caps.required.clone(),
+            optional: caps.optional.clone(),
+        })
+}
+
+/// A member-level capability gate (`std::math::random`'s `entropy`), if any.
+pub fn std_member_capability(module: &str, member: &str) -> Option<String> {
+    manifest_members()
+        .iter()
+        .find(|entry| entry.module == module && entry.name == member)
+        .and_then(|entry| entry.capability.clone())
 }
 
 fn manifest_string(value: &str) -> String {

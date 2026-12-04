@@ -5,6 +5,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 use xulo_compiler::aot::{AotBackend, BuildProfile};
 use xulo_core::error::XuloError;
 
+use crate::capabilities;
 use crate::manifest;
 
 #[derive(Parser)]
@@ -42,6 +43,9 @@ pub enum Commands {
         /// Build with the release optimization profile
         #[arg(long = "release")]
         release: bool,
+        /// Capability profile: `host` (default) or `hostless`
+        #[arg(long, value_name = "host|hostless", default_value = "host")]
+        profile: String,
         /// Select the AOT backend; an explicit `llvm` requires the `llvm` feature
         #[arg(long = "backend", value_name = "llvm|cranelift")]
         backend: Option<String>,
@@ -52,6 +56,9 @@ pub enum Commands {
         /// Select a package by name
         #[arg(short = 'p', long = "package")]
         package: Option<String>,
+        /// Capability profile: `host` (default) or `hostless`
+        #[arg(long, value_name = "host|hostless", default_value = "host")]
+        profile: String,
     },
     /// Type-check the project
     Check {
@@ -62,6 +69,9 @@ pub enum Commands {
         /// Check every package in the workspace
         #[arg(long = "workspace")]
         workspace: bool,
+        /// Capability profile: `host` (default) or `hostless`
+        #[arg(long, value_name = "host|hostless", default_value = "host")]
+        profile: String,
     },
     /// Run the project's tests
     Test {
@@ -72,6 +82,9 @@ pub enum Commands {
         /// Test every package in the workspace
         #[arg(long = "workspace")]
         workspace: bool,
+        /// Capability profile: `host` (default) or `hostless`
+        #[arg(long, value_name = "host|hostless", default_value = "host")]
+        profile: String,
     },
     /// Update the lockfile to the newest compatible versions
     Update,
@@ -105,25 +118,33 @@ fn execute(command: Commands) -> Result<ExitCode, String> {
             package,
             workspace,
             release,
+            profile,
             backend,
         } => build(
             file.as_deref(),
             package.as_deref(),
             workspace,
             release,
+            &profile,
             backend.as_deref(),
         ),
-        Commands::Run { file, package } => run_project(file.as_deref(), package.as_deref()),
+        Commands::Run {
+            file,
+            package,
+            profile,
+        } => run_project(file.as_deref(), package.as_deref(), &profile),
         Commands::Test {
             file,
             package,
             workspace,
-        } => test_project(file.as_deref(), package.as_deref(), workspace),
+            profile,
+        } => test_project(file.as_deref(), package.as_deref(), workspace, &profile),
         Commands::Check {
             file,
             package,
             workspace,
-        } => check_project(file.as_deref(), package.as_deref(), workspace),
+            profile,
+        } => check_project(file.as_deref(), package.as_deref(), workspace, &profile),
         Commands::Init => not_implemented("init"),
         Commands::Add { .. } => not_implemented("add"),
         Commands::Remove { .. } => not_implemented("remove"),
@@ -365,17 +386,24 @@ fn build(
     package: Option<&str>,
     all: bool,
     release: bool,
+    profile_name: &str,
     requested_backend: Option<&str>,
 ) -> Result<ExitCode, String> {
     let targets = resolve_targets(file, package, Mode::All { all })?;
+    let profile = capabilities::Profile::parse(profile_name)
+        .ok_or_else(|| format!("unknown profile `{profile_name}`; use `host` or `hostless`"))?;
     let mut failed = false;
     let backend = select_backend(requested_backend)?;
-    let profile = if release {
+    let build_profile = if release {
         BuildProfile::Release
     } else {
         BuildProfile::Debug
     };
     for target in &targets {
+        if !capability_gate(&target.entry, profile) {
+            failed = true;
+            continue;
+        }
         let output = target
             .root
             .join(".xupm")
@@ -385,7 +413,7 @@ fn build(
             &target.entry,
             &output,
             backend,
-            profile,
+            build_profile,
         ) {
             Ok(build) => {
                 print_warnings(&build.warnings);
@@ -405,18 +433,38 @@ fn build(
     Ok(exit_status(failed))
 }
 
-fn run_project(file: Option<&Path>, package: Option<&str>) -> Result<ExitCode, String> {
+fn run_project(
+    file: Option<&Path>,
+    package: Option<&str>,
+    profile_name: &str,
+) -> Result<ExitCode, String> {
     let targets = resolve_targets(file, package, Mode::Run)?;
     let [target] = targets.as_slice() else {
         return Err("run requires exactly one package".to_string());
     };
+    let profile = capabilities::Profile::parse(profile_name)
+        .ok_or_else(|| format!("unknown profile `{profile_name}`; use `host` or `hostless`"))?;
+    if !capability_gate(&target.entry, profile) {
+        return Ok(ExitCode::FAILURE);
+    }
     Ok(xulo_cli::cli::run_file(&target.entry))
 }
 
-fn test_project(file: Option<&Path>, package: Option<&str>, all: bool) -> Result<ExitCode, String> {
+fn test_project(
+    file: Option<&Path>,
+    package: Option<&str>,
+    all: bool,
+    profile_name: &str,
+) -> Result<ExitCode, String> {
     let targets = resolve_targets(file, package, Mode::All { all })?;
+    let profile = capabilities::Profile::parse(profile_name)
+        .ok_or_else(|| format!("unknown profile `{profile_name}`; use `host` or `hostless`"))?;
     let mut failed = false;
     for target in &targets {
+        if !capability_gate(&target.entry, profile) {
+            failed = true;
+            continue;
+        }
         if xulo_cli::cli::test_file(&target.entry) != ExitCode::SUCCESS {
             failed = true;
         }
@@ -428,15 +476,35 @@ fn check_project(
     file: Option<&Path>,
     package: Option<&str>,
     all: bool,
+    profile_name: &str,
 ) -> Result<ExitCode, String> {
     let targets = resolve_targets(file, package, Mode::All { all })?;
+    let profile = capabilities::Profile::parse(profile_name)
+        .ok_or_else(|| format!("unknown profile `{profile_name}`; use `host` or `hostless`"))?;
     let mut failed = false;
     for target in &targets {
+        if !capability_gate(&target.entry, profile) {
+            failed = true;
+            continue;
+        }
         if xulo_cli::cli::check_file(&target.entry) != ExitCode::SUCCESS {
             failed = true;
         }
     }
     Ok(exit_status(failed))
+}
+
+/// Run the F8 gate before the compiler: an unavailable module or member is a
+/// toolchain error (`capability-unavailable`), not a language diagnostic.
+fn capability_gate(entry: &Path, profile: capabilities::Profile) -> bool {
+    match capabilities::check(entry, profile) {
+        Some(unavailable) => {
+            eprintln!("error: {}", unavailable.message());
+            eprintln!("  = note: {}", unavailable.note());
+            false
+        }
+        None => true,
+    }
 }
 
 fn exit_status(failed: bool) -> ExitCode {

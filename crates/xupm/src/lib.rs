@@ -6,5 +6,6 @@
 #[cfg(all(feature = "distribution", not(feature = "llvm")))]
 compile_error!("`distribution` builds must enable the `llvm` feature");
 
+pub mod capabilities;
 pub mod cli;
 pub mod manifest;

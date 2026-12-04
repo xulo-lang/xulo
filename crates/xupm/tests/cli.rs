@@ -180,6 +180,67 @@ fn duplicate_dependency_path_name_is_rejected() {
 }
 
 #[test]
+fn hostless_profile_rejects_a_host_module() {
+    let dir = temp_dir();
+    write_project(
+        &dir,
+        "[package]\nname = \"demo\"\nentry = \"main.xulo\"\n",
+        "use std::fs;\nfn main() { }\n",
+    );
+    let out = run(&["check", "--profile", "hostless"], &dir);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("capability-unavailable: std::fs requires the fs capability"),
+        "stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("does not provide the fs capability"),
+        "stderr: {stderr}"
+    );
+    let host = run(&["check"], &dir);
+    assert!(
+        host.status.success(),
+        "the host profile supplies fs: {}",
+        String::from_utf8_lossy(&host.stderr)
+    );
+}
+
+#[test]
+fn hostless_profile_rejects_entropy_members() {
+    let dir = temp_dir();
+    write_project(
+        &dir,
+        "[package]\nname = \"demo\"\nentry = \"main.xulo\"\n",
+        "use std::math::random;\nfn main() { }\n",
+    );
+    let out = run(&["check", "--profile", "hostless"], &dir);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr
+            .contains("capability-unavailable: std::math::random requires the entropy capability"),
+        "stderr: {stderr}"
+    );
+}
+
+#[test]
+fn hostless_profile_accepts_pure_modules() {
+    let dir = temp_dir();
+    write_project(
+        &dir,
+        "[package]\nname = \"demo\"\nentry = \"main.xulo\"\n",
+        "use std::math;\nfn main() {\n    math::floor(1.5)\n}\n",
+    );
+    let out = run(&["check", "--profile", "hostless"], &dir);
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
 fn run_uses_the_manifest_entry() {
     let dir = temp_dir();
     write_project(
