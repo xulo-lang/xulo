@@ -539,6 +539,7 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 - 实现：`crates/xulo-runtime`、`crates/xulo-std`、`crates/xulo-semantic`、
   `crates/xupm`
 - 工程约束：`docs/drift-governance.md`、`docs/stage1-readiness.md`
+- F3 设计：`docs/std-signature-manifest.md`
 
 ---
 
@@ -557,9 +558,10 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
       “不得修改”规则，不是错误的现行路径；可改为“该 crate 已移除，勿重新
       引入”。明确 Phase 1 的内核收拢只针对 `xulo-compiler` 的
       Cranelift/LLVM 路径。关联 §10 Phase 1。
-- [ ] **F3（compiler）**：让 `xulo-semantic` 的 `std` 表从
-      `std-spec/signature-index.md`（或机器可读清单）生成，移除硬编码。
-      关联 §5.4、§10 Phase 2。
+- [ ] **F3（compiler）**：设计见 `docs/std-signature-manifest.md`：在
+      `std-spec` 建机器可读签名清单，再让 `xulo-semantic` 生成 std 表并
+      移除 `std_face_members`/`builtin_member` 的硬编码。关联 §5.4、
+      §10 Phase 2。
 - [x] **F4（std-spec 独立仓库）**：已接受、合并到 `main` 并推送，归档在
       `xulo-lang/std-spec` 的 `changes/archive/change-platform-profiles/`
       （`a3ecbe6`）：纯/宿主分类、能力表（含新增 `os`）、host 模块整体
