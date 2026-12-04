@@ -1,16 +1,22 @@
-# 标准库分层与版本解耦（草案）
+# 标准库分层与版本解耦
 
-**状态**：草案 v0.2（非规范，待评审）
+**状态**：已定稿 v1.0（架构决策记录，非规范）
 **日期**：2026-12-04
+**目标**：稳定的内核契约 + 独立演进的 std + 可替换的平台端口
 **基线**：`spec` 0.2.0、`std-spec` 0.1.0（`std-spec` §2 的兼容表仍写 0.1.x，待更新，见 F4）
 **影响范围**：语言内核、std、工具链、包管理
-**修订**：v0.2（2026-12-04）统一 kernel/std 分层并修正术语；v0.1 为原始草案
+**读者**：编译器、运行时、工具链与包管理维护者
+**修订**：v1.0（2026-12-04）定稿；v0.2 统一 kernel/std 分层并修正术语；v0.1 为原始草案
+
+> 本文档是实现仓库的**架构决策记录**，不是语言规范。语言语义以 `spec` 为准，
+> std 的成员与签名以 `std-spec` 为准；本文档不承载规范变更，跨仓库提案在各自
+> 独立仓库的 `changes/` 下推进。
 
 ---
 
 ## 0. 决策摘要
 
-1. **保留当前 GC。** 本提案不改变内存模型；分配与回收由内核负责。
+1. **保留当前 GC。** 本文档不改变内存模型；分配与回收由内核负责。
 2. **词汇类型归内核。** `string`、`List`、`Map`、`Set`、`StringBuilder`、
    `Result`、`Task`、`Error`、`Range`、`Array` 随编译器，不独立版本化。
 3. **不设独立的分配层。** 内建集合和字符串是内核类型，不是可独立升级的库。
@@ -41,7 +47,7 @@
 - 宏的编译期执行会被宿主 std 版本污染；
 - 不用宿主能力的程序仍然被迫链接整个运行时。
 
-本提案要建立的是：
+本文档要建立的是：
 
 > **稳定的内核契约 + 独立演进的 std + 可替换的平台端口。**
 
@@ -49,7 +55,7 @@
 
 ## 2. 范围
 
-### 2.1 本提案定义
+### 2.1 本文档定义
 
 - 内核、纯 std、宿主 std 的职责边界与清单；
 - 词汇类型与普通库类型的划分；
@@ -192,7 +198,7 @@
 
 宿主 std 通过 **platform port**（内核的移植层，见 §4.7）访问宿主能力。
 platform port 既不是 std 模块，也不是普通用户包；它由实现注册，用户代码
-接触不到。跨语言边界以 `spec/ffi.md` 为准，本提案不扩展它。
+接触不到。跨语言边界以 `spec/ffi.md` 为准，本文档不扩展它。
 
 ### 4.6 词汇类型
 
@@ -325,7 +331,7 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 - 不新增 `init()`、空白导入或包级自动注册；
 - hostless 同样不引入 `static` 或隐藏全局可变别名。
 
-> 若未来要禁止模块级初始化，属于单独的语言变更，不在本提案内。
+> 若未来要禁止模块级初始化，属于单独的语言变更，不在本文档内。
 
 ---
 
@@ -380,7 +386,7 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 - 不可变全局：模块级 `const` 或 `let`；
 - 可变共享全局：`shared` 绑定 + `lock`；
 - 禁止“全局可变别名”语义；
-- 本提案不引入延迟初始化类型。
+- 本文档不引入延迟初始化类型。
 
 > `std` 的内部实现可以持有不暴露的可变状态（如 `std::math` 的随机流）；
 > 它不构成语言级全局，也不违反本节规则。其线程与生命周期语义由
@@ -420,7 +426,7 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 
 - 列出 kernel 公开接口、std 可依赖面、platform 能力；
 - 明确“std 不直接依赖 runtime 内部”的规则；
-- 产出本提案的配套文档。
+- 产出配套文档。
 
 **验收**：边界清单评审通过；无代码改动。
 
@@ -433,7 +439,7 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 
 > 这里的 IR/AOT 指 `xulo-compiler` 的 Cranelift/LLVM 路径
 > （`crates/xulo-compiler/src/irgen/`、`.../llvm/`、`aot.rs`），不涉及任何
-> 已移除的 JS `bundle`/`build` 后端。按 `AGENTS.md` 的约定，本提案不改动
+> 已移除的 JS `bundle`/`build` 后端。按 `AGENTS.md` 的约定，本文档不改动
 > `crates/xulo-codegen`。
 
 **验收**：std 只依赖内核公开接口；stage0/stage1 的 drift gate 保持绿色。
@@ -473,7 +479,7 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 
 ---
 
-## 11. 开放问题
+## 11. 决策与延后事项
 
 ### 11.1 已决（指向本文档的决策）
 
@@ -525,15 +531,15 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 
 ## 13. 待办与跨仓库修改（跟踪）
 
-本节的条目是**跨仓库的后续动作或已完成记录**，不是本草案的已决内容。每条都有稳定 ID，
+本节的条目是**跨仓库的后续动作或已完成记录**，不是本文档的决策本身。每条都有稳定 ID，
 便于在 issue 或 `xulo-lang/spec`、`xulo-lang/std-spec` 的 `changes/` 提案中引用。
 
-- [x] **F1（spec 独立仓库）**：已接受并归档到 `xulo-lang/spec` 的
-      `changes/archive/change-macro-cache-key/`（本地提交 `cfe348f`，未推送）：
+- [x] **F1（spec 独立仓库）**：已接受、合并到 `main` 并推送，归档在
+      `xulo-lang/spec` 的 `changes/archive/change-macro-cache-key/`（`cfe348f`）：
       宏缓存键覆盖实现**可传递到达**的函数体（任意 module）与可达宏定义，
       不引入 std 专用组件；非字面量 `ast::call_*` 目标名的展开不缓存。
       已折叠进 `builtins/cache.md`；type/const 定义未纳入，另开变更。
-      关联 §7.1、§7.2。
+      xulo 的 `spec` submodule 已更新到 `cfe348f`。关联 §7.1、§7.2。
 - [ ] **F2（docs，可选）**：`AGENTS.md` 的 `crates/xulo-codegen` 是历史上的
       “不得修改”规则，不是错误的现行路径；可改为“该 crate 已移除，勿重新
       引入”。明确 Phase 1 的内核收拢只针对 `xulo-compiler` 的
@@ -545,11 +551,11 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
       为“纯 std / 宿主 std”分类与 platform port 的能力边界建立正式草案，
       包括 `entropy` 能力（见 F6）。关联 §4.4–§4.7。本仓库的 `std-spec/` 是
       submodule 检出，不在此提交。
-- [ ] **F5（spec 独立仓库）**：在 `xulo-lang/spec` 提案修改
-      `builtins/sandbox.md`（并同步 `builtins/errors.md` 的 `E1007` note）：
-      把 sandbox 明确为**传递资源边界**（不是模块白名单），允许不触达禁止
-      资源的确定性纯 std，并把 `print`/`println` 的输出列入禁止资源。
-      关联 §7.1。
+- [ ] **F5（spec 独立仓库）**：draft 已建在 `xulo-lang/spec` 的
+      `changes/change-sandbox-resource-boundary/`（本地分支，提交 `8dd4999`，
+      未推送）：把 sandbox 明确为**传递资源边界**，允许不触达禁止资源的
+      确定性纯 std，并把 `print`/`println` 的输出列入禁止资源；同步
+      `builtins/errors.md` 的 `E1007` note。关联 §7.1。
 - [ ] **F6（std-spec 独立仓库）**：在 `xulo-lang/std-spec` 的 `changes/`
       定义 `std::math::random`/`random_int` 的 `entropy` 来源与 hostless
       行为（缺失时不可用，或使用 port 提供的种子）。关联 §4.4、§4.7、§8.1。
@@ -562,6 +568,6 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 > never-returning 调用、structural record。第 1 项已在 §4.3 注明；其余是
 > `std-spec` ↔ `spec` 的既有待办，本文档不重复提案。
 
-> `docs/tasks.md` 只跟踪 stage1 bootstrap，故不使用；本清单随草案一起评审，
-> 草案接受后在对应的**独立仓库**（`xulo-lang/spec`、`xulo-lang/std-spec`）
-> 的 `changes/` 下转正。本仓库只保留跟踪条目，不承载规范变更。
+> `docs/tasks.md` 只跟踪 stage1 bootstrap，故不使用；本清单随文档一起评审，
+> 文档定稿后在对应的**独立仓库**（`xulo-lang/spec`、`xulo-lang/std-spec`）
+> 的 `changes/` 下推进。本仓库只保留跟踪条目，不承载规范变更。
