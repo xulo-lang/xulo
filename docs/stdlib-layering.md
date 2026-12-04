@@ -554,10 +554,10 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
       不引入 std 专用组件；非字面量 `ast::call_*` 目标名的展开不缓存。
       已折叠进 `builtins/cache.md`；type/const 定义未纳入，另开变更。
       xulo 的 `spec` submodule 已更新到 `21cf03f`。关联 §7.1、§7.2。
-- [ ] **F2（docs，可选）**：`AGENTS.md` 的 `crates/xulo-codegen` 是历史上的
-      “不得修改”规则，不是错误的现行路径；可改为“该 crate 已移除，勿重新
-      引入”。明确 Phase 1 的内核收拢只针对 `xulo-compiler` 的
-      Cranelift/LLVM 路径。关联 §10 Phase 1。
+- [x] **F2（docs，可选）**：已完成。`AGENTS.md` 的标题从“不得修改
+      xulo-codegen”改为“已移除：xulo-codegen”，明确该 crate 与 JS
+      `bundle`/`build` 后端已不存在、勿重新引入；Phase 1 的内核收拢仍只
+      针对 `xulo-compiler` 的 Cranelift/LLVM 路径。关联 §10 Phase 1。
 - [x] **F3（compiler）**：已完成。`std-spec` 的 `signature-manifest.toml` +
       `tools/check-signature-manifest.py`（`00e7cdf`）覆盖 13 模块常量/函数
       并与 `signature-index.md` 校验；`xulo-semantic` 的 `std_face_members`
