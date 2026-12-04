@@ -326,7 +326,7 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
   “当前 module 内被调函数”，Invalidation 一节（“导入模块的变更使其实现
   嵌入该模块的宏失效”）只覆盖被**嵌入**的模块；纯 std 在 module 外，
   规范并未说明它是否算“嵌入”。因此需要显式加入纯 std 版本，并把这一条
-  列为对 `spec/builtins/cache.md` 的待办修改。
+  列为对 `spec/builtins/cache.md` 的待办修改（跟踪见 §13 的 F1）。
 - 若需要更严格的静态检查，检查“宏调用图不可达宿主 std 模块与平台 port”，
   而不是“只允许语言内建项”。
 
@@ -457,3 +457,25 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 - 实现：`crates/xulo-runtime`、`crates/xulo-std`、`crates/xulo-semantic`、
   `crates/xupm`
 - 工程约束：`docs/drift-governance.md`、`docs/stage1-readiness.md`
+
+---
+
+## 13. 待办与跨仓库修改（跟踪）
+
+本节的条目是**跨仓库的后续动作**，不是本草案的已决内容。每条都有稳定 ID，
+便于在 issue 或 `spec/changes/`、`std-spec/changes/` 提案中引用。
+
+- [ ] **F1（spec）**：修改 `spec/builtins/cache.md`，把“确定性纯 std 的
+      版本/实现”显式纳入宏缓存键，并澄清 Invalidation 的“嵌入模块”规则
+      是否覆盖纯 std。关联 §7.1、§7.2。建议走 `spec/changes/` 的正式提案。
+- [ ] **F2（docs）**：修正 `AGENTS.md` 中 `crates/xulo-codegen` 的过时引用
+      （该目录当前不存在）；明确 Phase 1 的内核收拢只针对 `xulo-compiler`
+      的 Cranelift/LLVM 路径。关联 §10 Phase 1。
+- [ ] **F3（compiler）**：让 `xulo-semantic` 的 `std` 表从
+      `std-spec/signature-index.md`（或机器可读清单）生成，移除硬编码。
+      关联 §5.4、§10 Phase 2。
+- [ ] **F4（std-spec）**：在 `std-spec/changes/` 为“纯 std / 宿主 std”分类与
+      platform port 的能力边界建立正式草案。关联 §4.4–§4.7。
+
+> `docs/tasks.md` 只跟踪 stage1 bootstrap，故不使用；本清单随草案一起评审，
+> 草案接受后转入对应的 `spec/changes/` 或 `std-spec/changes/` 提案。
