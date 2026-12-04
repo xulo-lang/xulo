@@ -585,8 +585,10 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
       `add-reserved-std-root`（`E0114`、manifest path-name 规则）与
       `change-reserved-std-precedence`（`use std;` 仍为 `E0607`）已合入
       `spec@d2ad42d`；`xulo-lang/std-spec` 的 `change-reserved-std-root`
-      已合入 `std-spec@ab087df`，删除 `std` 可被遮蔽的表述。`xupm`
-      manifest 检查与检查器 `E0114` 实现随后落地。关联 §5.4、§9、§11.1。
+      已合入 `std-spec@ab087df`，删除 `std` 可被遮蔽的表述。实现已落地
+      （`4caad5f`）：`xupm` 校验 `[dependencies]` 的 path name，检查器对根级
+      `mod std` 与局部名为 `std` 的 `use` 绑定报 `E0114`，`use std;` 保持
+      `E0607`，parser 接受头-only `use PathHead;`。关联 §5.4、§9、§11.1。
 - [x] **F8（toolchain）**：已约定能力缺失的稳定工具链错误名
       `capability-unavailable`，消息形如
       `error: capability-unavailable: <member> requires the <capability> capability`，
