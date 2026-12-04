@@ -2,6 +2,7 @@ pub mod symbol_table;
 
 use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::OnceLock;
 
 use symbol_table::{Symbol, SymbolKind, SymbolTable};
 use xulo_core::ast::{
@@ -1794,181 +1795,90 @@ fn builtin_member(ns: &str, member: &str) -> Option<BuiltinMember> {
 }
 
 /// The public member list of one built-in std module, as a glob or group
-/// `use` enumerates it — kept parallel to [`builtin_member`] (constants
-/// first, then functions; `regex` exports only its three types).
-fn std_face_members(module: &str) -> Option<Vec<(String, FaceKind)>> {
-    let values = |names: &[&str]| {
-        names
-            .iter()
-            .map(|n| (n.to_string(), FaceKind::Value))
-            .collect()
-    };
-    let fns = |names: &[&str]| {
-        names
-            .iter()
-            .map(|n| (n.to_string(), FaceKind::Fn))
-            .collect()
-    };
-    Some(match module {
-        "math" => [
-            values(&["PI", "E", "TAU", "INFINITY", "NAN"]),
-            fns(&[
-                "abs",
-                "min",
-                "max",
-                "sign",
-                "sqrt",
-                "cbrt",
-                "pow",
-                "hypot",
-                "clamp",
-                "floor",
-                "ceil",
-                "round",
-                "trunc",
-                "to_fixed",
-                "sin",
-                "cos",
-                "tan",
-                "asin",
-                "acos",
-                "atan",
-                "atan2",
-                "log",
-                "log2",
-                "log10",
-                "log1p",
-                "exp",
-                "expm1",
-                "random",
-                "random_int",
-                "wrapping_add",
-                "wrapping_sub",
-                "wrapping_mul",
-                "pop_count",
-                "count_leading_zeros",
-                "count_trailing_zeros",
-                "rotate_left",
-                "rotate_right",
-            ]),
-        ]
-        .concat(),
-        "time" => fns(&[
-            "now",
-            "now_nanos",
-            "monotonic",
-            "monotonic_nanos",
-            "sleep",
-            "format",
-            "parse",
-            "parts",
-            "from_parts",
-            "weekday",
-        ]),
-        "fs" => fns(&[
-            "read",
-            "read_bytes",
-            "write",
-            "write_bytes",
-            "append",
-            "append_bytes",
-            "create_new",
-            "touch",
-            "set_times",
-            "set_mode",
-            "exists",
-            "realpath",
-            "stat",
-            "copy",
-            "rename",
-            "remove",
-            "mkdir",
-            "read_dir",
-            "walk",
-            "remove_dir",
-            "temp_file",
-            "temp_dir",
-            "temp_file_in",
-            "temp_dir_in",
-        ]),
-        // `print`/`println` are exported by the module but absent from its
-        // glob face: their names belong to the prelude intrinsics, which a
-        // glob cannot rebind (`PRELUDE_INTRINSIC_VALUES`).
-        "io" => fns(&[
-            "eprint",
-            "eprintln",
-            "flush",
-            "read_line",
-            "read",
-            "read_n",
-            "stdin_is_tty",
-            "stdout_is_tty",
-        ]),
-        "os" => fns(&[
-            "getenv",
-            "setenv",
-            "unsetenv",
-            "cwd",
-            "chdir",
-            "tmp_dir",
-            "home_dir",
-            "host_name",
-            "user_name",
-            "exec_path",
-            "cpu_count",
-            "pid",
-            "platform",
-            "arch",
-        ]),
-        "path" => fns(&[
-            "is_absolute",
-            "join",
-            "dirname",
-            "basename",
-            "split",
-            "ext",
-            "stem",
-            "with_ext",
-            "normalize",
-            "relative",
-        ]),
-        "net" => fns(&[
-            "tcp_listen",
-            "tcp_accept",
-            "tcp_connect",
-            "sock_read",
-            "sock_write",
-            "sock_shutdown",
-            "sock_shutdown_write",
-            "sock_close",
-            "sock_local_addr",
-            "sock_peer_addr",
-        ]),
-        "process" => [
-            fns(&["exit", "args", "run", "exec", "launch"]),
-            ["Command", "Child"]
-                .iter()
-                .map(|n| (n.to_string(), FaceKind::Type))
-                .collect(),
-        ]
-        .concat(),
-        "json" => fns(&["parse", "stringify", "valid"]),
-        "fmt" => fns(&["format"]),
-        "hint" => fns(&["black_box", "likely", "spin_loop", "unlikely"]),
-        "http" => [
-            fns(&["fetch", "request", "listen"]),
-            ["Request", "Response", "Server"]
-                .iter()
-                .map(|n| (n.to_string(), FaceKind::Type))
-                .collect(),
-        ]
-        .concat(),
-        "regex" => ["RegExp", "RegexError", "RegexMatch"]
-            .iter()
-            .map(|n| (n.to_string(), FaceKind::Type))
-            .collect(),
-        _ => return None,
+/// `use` enumerates it — generated from `std-spec/signature-manifest.toml`.
+/// Type faces (`Command`, `RegExp`, …) are a residual: type members are not
+/// in the manifest yet.
+pub fn std_face_members(module: &str) -> Option<Vec<(String, FaceKind)>> {
+    std_manifest_face().get(module).cloned()
+}
+
+fn std_manifest_face() -> &'static HashMap<String, Vec<(String, FaceKind)>> {
+    static FACE: OnceLock<HashMap<String, Vec<(String, FaceKind)>>> = OnceLock::new();
+    FACE.get_or_init(|| {
+        let text = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../std-spec/signature-manifest.toml"
+        ));
+        let mut map: HashMap<String, Vec<(String, FaceKind)>> = HashMap::new();
+        let mut module = String::new();
+        let mut current: Option<(String, Option<FaceKind>, bool)> = None;
+        for raw in text.lines() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if line == "[[module]]" {
+                if let Some((name, Some(kind), face)) = current.take()
+                    && face
+                {
+                    map.entry(module.clone()).or_default().push((name, kind));
+                }
+                module.clear();
+                continue;
+            }
+            if line == "[[module.member]]" {
+                if let Some((name, Some(kind), face)) = current.take()
+                    && face
+                {
+                    map.entry(module.clone()).or_default().push((name, kind));
+                }
+                current = Some((String::new(), None, true));
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let key = key.trim();
+            let value = value.trim();
+            if let Some((name, kind, face)) = current.as_mut() {
+                match key {
+                    "name" => *name = std_manifest_string(value),
+                    "kind" => {
+                        *kind = match std_manifest_string(value).as_str() {
+                            "const" => Some(FaceKind::Value),
+                            "fn" => Some(FaceKind::Fn),
+                            _ => None,
+                        };
+                    }
+                    "face" => *face = value != "false",
+                    _ => {}
+                }
+            } else if key == "name" {
+                module = std_manifest_string(value);
+            }
+        }
+        if let Some((name, Some(kind), face)) = current.take()
+            && face
+        {
+            map.entry(module).or_default().push((name, kind));
+        }
+        for (module, types) in [
+            ("process", &["Command", "Child"][..]),
+            ("http", &["Request", "Response", "Server"][..]),
+            ("regex", &["RegExp", "RegexError", "RegexMatch"][..]),
+        ] {
+            for name in types {
+                map.entry(module.to_string())
+                    .or_default()
+                    .push(((*name).to_string(), FaceKind::Type));
+            }
+        }
+        map
     })
+}
+
+fn std_manifest_string(value: &str) -> String {
+    value.trim_matches('"').to_string()
 }
 
 /// A loose signature for a bare `Task::all`-style reference (the combinator
