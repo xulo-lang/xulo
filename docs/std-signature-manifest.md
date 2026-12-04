@@ -1,6 +1,6 @@
 # 标准库签名清单（F3 设计）
 
-**状态**：已完成（std-spec `f322fec`，类型 face 由清单生成）；静态调用诊断仍手写
+**状态**：已完成（std-spec `f322fec`，xulo `5ce0ed7`；类型 face 由清单生成）；静态调用诊断仍手写
 **日期**：2026-12-04
 **范围**：`std-spec` 的机器可读签名清单，以及 `xulo-semantic` 的 std 表生成
 **关联**：`docs/stdlib-layering.md` §5.4、§10 Phase 2、F3
