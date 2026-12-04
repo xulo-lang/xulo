@@ -581,13 +581,12 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
       （`3bdb6f9`）：`std::math::random`/`random_int` 的种子来自 `entropy`
       能力；host 用系统熵，port 可提供固定种子或硬件熵源；两者都没有时
       成员不可用，由工具链在构建期报告（§9、F8）。关联 §4.4、§4.7、§8.1。
-- [x] **F7（language/xupm）**：已约定 `std` 保留根规则（依赖 path name、
-      根级 `mod std`、任意模块中局部名为 `std` 的 `use` 绑定均不可用；
-      `std` 始终解析到标准库包；先由 `xupm` 报 manifest/解析错误）。语言提案已提交：
-      `xulo-lang/spec` 的 `change/reserved-std-root` 增加 `E0114` 与
-      manifest path-name 规则，`xulo-lang/std-spec` 的同名提案删除
-      `std` 可被遮蔽的表述；两者待评审，`xupm` 与检查器实现随后落地。
-      关联 §5.4、§9、§11.1。
+- [x] **F7（language/xupm）**：规则已接受。`xulo-lang/spec` 的
+      `add-reserved-std-root`（`E0114`、manifest path-name 规则）与
+      `change-reserved-std-precedence`（`use std;` 仍为 `E0607`）已合入
+      `spec@d2ad42d`；`xulo-lang/std-spec` 的 `change-reserved-std-root`
+      已合入 `std-spec@ab087df`，删除 `std` 可被遮蔽的表述。`xupm`
+      manifest 检查与检查器 `E0114` 实现随后落地。关联 §5.4、§9、§11.1。
 - [x] **F8（toolchain）**：已约定能力缺失的稳定工具链错误名
       `capability-unavailable`，消息形如
       `error: capability-unavailable: <member> requires the <capability> capability`，
