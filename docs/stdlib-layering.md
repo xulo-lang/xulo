@@ -465,10 +465,11 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 本节的条目是**跨仓库的后续动作**，不是本草案的已决内容。每条都有稳定 ID，
 便于在 issue 或 `xulo-lang/spec`、`xulo-lang/std-spec` 的 `changes/` 提案中引用。
 
-- [ ] **F1（spec 独立仓库）**：在 `xulo-lang/spec` 仓库的 `changes/` 下提案，
-      修改 `spec/builtins/cache.md`：把“确定性纯 std 的版本/实现”显式纳入
-      宏缓存键，并澄清 Invalidation 的“嵌入模块”规则是否覆盖纯 std。
-      关联 §7.1、§7.2。本仓库的 `spec/` 是 submodule 检出，不在此提交。
+- [ ] **F1（spec 独立仓库）**：draft 已提交到 `xulo-lang/spec` 的
+      `changes/change-macro-cache-key/`（本地分支 `change/macro-cache-key`，
+      未推送）：宏缓存键覆盖实现可达的所有 module（含纯 std），并新增
+      `ast::call_*` 非字面量目标名时的缓存性规则。尚待评审/接受；接受后
+      折叠进 `builtins/cache.md`。关联 §7.1、§7.2。
 - [ ] **F2（docs）**：修正 `AGENTS.md` 中 `crates/xulo-codegen` 的过时引用
       （该目录当前不存在）；明确 Phase 1 的内核收拢只针对 `xulo-compiler`
       的 Cranelift/LLVM 路径。关联 §10 Phase 1。
