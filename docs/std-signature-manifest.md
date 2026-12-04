@@ -1,6 +1,6 @@
 # 标准库签名清单（F3 设计）
 
-**状态**：已完成（std-spec `00e7cdf`，xulo `8203652`、`804fdd6`）；residual 类型 face 与静态调用保留
+**状态**：已完成（std-spec `f322fec`，类型 face 由清单生成）；静态调用诊断仍手写
 **日期**：2026-12-04
 **范围**：`std-spec` 的机器可读签名清单，以及 `xulo-semantic` 的 std 表生成
 **关联**：`docs/stdlib-layering.md` §5.4、§10 Phase 2、F3
@@ -105,10 +105,8 @@ ret = "int"
 
 以下保持手写，直到清单能表达它们：
 
-- `std::regex` 的类型 face（`RegExp`、`RegexError`、`RegexMatch`）及其
-  成员；
-- `std::process::Command::*` / `Child::*` 的静态调用；
-- `std::http::Request`/`Response`/`Server` 的静态/构造调用；
+- `std::process::Command::*` / `Child::*` 的静态调用诊断；
+- `std::http::Request`/`Response`/`Server` 的静态/构造调用诊断；
 - `std::hint::black_box` 返回实参类型；
 - `any` 参数、`Task` 返回、`Never` 返回、`Result` 的特殊 `E` 类型；
 - 可选尾参（`optional_tail`）和 `null` 填充规则。

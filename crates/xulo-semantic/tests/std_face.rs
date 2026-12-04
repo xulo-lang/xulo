@@ -1,9 +1,7 @@
 //! The std glob faces are generated from `std-spec/signature-manifest.toml`.
 //!
 //! This test parses the manifest independently and compares each module's
-//! face with [`xulo_semantic::std_face_members`]. Type faces (`Command`,
-//! `RegExp`, …) are not in the manifest yet, so the test adds the same
-//! residual list the library uses.
+//! face with [`xulo_semantic::std_face_members`].
 
 use std::collections::HashMap;
 
@@ -37,6 +35,8 @@ fn expected_faces() -> HashMap<String, Vec<(String, FaceKind)>> {
     let mut expected: HashMap<String, Vec<(String, FaceKind)>> = HashMap::new();
     let mut module = String::new();
     let mut current: Option<(String, Option<FaceKind>, bool)> = None;
+    let mut type_entry = false;
+    let mut skip = false;
 
     for raw in MANIFEST.lines() {
         let line = raw.trim();
@@ -46,11 +46,29 @@ fn expected_faces() -> HashMap<String, Vec<(String, FaceKind)>> {
         if line == "[[module]]" {
             flush(&mut expected, &module, &mut current);
             module.clear();
+            type_entry = false;
+            skip = false;
             continue;
         }
         if line == "[[module.member]]" {
             flush(&mut expected, &module, &mut current);
+            type_entry = false;
+            skip = false;
             current = Some((String::new(), None, true));
+            continue;
+        }
+        if line == "[[module.type]]" {
+            flush(&mut expected, &module, &mut current);
+            type_entry = true;
+            skip = false;
+            continue;
+        }
+        if line.starts_with("[[module.type.") {
+            type_entry = false;
+            skip = true;
+            continue;
+        }
+        if skip {
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
@@ -58,6 +76,15 @@ fn expected_faces() -> HashMap<String, Vec<(String, FaceKind)>> {
         };
         let key = key.trim();
         let value = value.trim();
+        if type_entry {
+            if key == "name" {
+                expected
+                    .entry(module.clone())
+                    .or_default()
+                    .push((unquote(value), FaceKind::Type));
+            }
+            continue;
+        }
         if let Some((name, kind, face)) = current.as_mut() {
             match key {
                 "name" => *name = unquote(value),
@@ -76,19 +103,6 @@ fn expected_faces() -> HashMap<String, Vec<(String, FaceKind)>> {
         }
     }
     flush(&mut expected, &module, &mut current);
-
-    for (module, types) in [
-        ("process", &["Command", "Child"][..]),
-        ("http", &["Request", "Response", "Server"][..]),
-        ("regex", &["RegExp", "RegexError", "RegexMatch"][..]),
-    ] {
-        for name in types {
-            expected
-                .entry(module.to_string())
-                .or_default()
-                .push(((*name).to_string(), FaceKind::Type));
-        }
-    }
     expected
 }
 

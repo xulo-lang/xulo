@@ -461,23 +461,20 @@ fn builtin_type_entries() -> HashMap<String, TypeEntry> {
             },
         );
     }
-    // The `std::regex` types answer annotations without an import
-    // (`fn probe(re: RegExp)`); a value position still requires the import,
-    // which is what `regex_names` records. `use std::regex::…` binds the same
-    // shape locally and shadows these entries.
-    builtins.insert("RegExp".to_string(), regex_regexp_type_entry());
-    builtins.insert("RegexError".to_string(), regex_error_type_entry());
-    builtins.insert("RegexMatch".to_string(), regex_match_type_entry());
+    // The `std::regex` and `std::http` types answer annotations without an
+    // import (`fn probe(re: RegExp)`, `Response(status: 200, …)`). A value
+    // position still requires the import, which `regex_names` /
+    // `http_type_names` record. The manifest is the source of the type faces.
+    for ty in manifest_types() {
+        if matches!(ty.module.as_str(), "regex" | "http")
+            && let Some(entry) = std_type_entry(&ty.name)
+        {
+            builtins.insert(ty.name.clone(), entry);
+        }
+    }
     // `StringBuilder` is a prelude builtin type (no import required): its
     // only static is `create`, and instances expose `append`/`build`.
     builtins.insert("StringBuilder".to_string(), string_builder_type_entry());
-    // The `std::http` data types answer annotations and named-field
-    // construction without an import (`Response(status: 200, …)`); the
-    // qualified annotation spelling resolves through an alias to the same
-    // shape. `Server` is opaque — `listen` is its only issuer.
-    builtins.insert("Request".to_string(), request_type_entry());
-    builtins.insert("Response".to_string(), response_type_entry());
-    builtins.insert("Server".to_string(), server_type_entry());
     for (short, long) in [
         ("Request", "std::http::Request"),
         ("Response", "std::http::Response"),
@@ -744,47 +741,13 @@ fn regex_compile_result_type() -> Type {
 /// call through the imported name answers with its declared result. The
 /// runtime object carries matching natives of the same names.
 fn regex_regexp_type_entry() -> TypeEntry {
-    let match_ty = Type::Named("RegexMatch".to_string(), Vec::new());
-    TypeEntry {
-        type_params: Vec::new(),
-        type_bounds: Vec::new(),
-        kind: TypeEntryKind::Struct(vec![
-            (
-                "test".to_string(),
-                Type::FnSig {
-                    params: vec![Type::String],
-                    ret: Some(Box::new(Type::Boolean)),
-                },
-                None,
-            ),
-            (
-                "find".to_string(),
-                Type::FnSig {
-                    params: vec![Type::String],
-                    ret: Some(Box::new(Type::Optional(Box::new(match_ty.clone())))),
-                },
-                None,
-            ),
-            (
-                "find_all".to_string(),
-                Type::FnSig {
-                    params: vec![Type::String],
-                    ret: Some(Box::new(Type::List(Box::new(match_ty)))),
-                },
-                None,
-            ),
-        ]),
-    }
+    std_type_entry("RegExp").expect("`RegExp` is in the signature manifest")
 }
 
 /// The `RegexError` type entry: `RegExp::compile`'s failure payload carries
 /// one `message` field, shaped like the base `Error` type.
 fn regex_error_type_entry() -> TypeEntry {
-    TypeEntry {
-        type_params: Vec::new(),
-        type_bounds: Vec::new(),
-        kind: TypeEntryKind::Struct(vec![("message".to_string(), Type::String, None)]),
-    }
+    std_type_entry("RegexError").expect("`RegexError` is in the signature manifest")
 }
 
 /// The `StringBuilder` type entry: `append(text)` and `clear()` mutate the
@@ -831,23 +794,7 @@ fn string_builder_type_entry() -> TypeEntry {
 /// the always-consulted `builtins` map as well, so an annotation of the name
 /// needs no import (spec `regular-expressions.mdx`).
 fn regex_match_type_entry() -> TypeEntry {
-    TypeEntry {
-        type_params: Vec::new(),
-        type_bounds: Vec::new(),
-        kind: TypeEntryKind::Struct(vec![
-            ("value".to_string(), Type::String, None),
-            ("index".to_string(), Type::Number, None),
-            ("end".to_string(), Type::Number, None),
-            (
-                "group".to_string(),
-                Type::FnSig {
-                    params: vec![Type::Union(vec![Type::Number, Type::String])],
-                    ret: Some(Box::new(Type::Optional(Box::new(Type::String)))),
-                },
-                None,
-            ),
-        ]),
-    }
+    std_type_entry("RegexMatch").expect("`RegexMatch` is in the signature manifest")
 }
 
 /// The `Command` type entry (spec `modules/process.md`): one child's
@@ -856,61 +803,7 @@ fn regex_match_type_entry() -> TypeEntry {
 /// member call through the imported (or qualified) name answers with its
 /// declared result; the runtime object carries natives of the same names.
 fn command_type_entry() -> TypeEntry {
-    let command = || Type::Named("Command".to_string(), Vec::new());
-    TypeEntry {
-        type_params: Vec::new(),
-        type_bounds: Vec::new(),
-        kind: TypeEntryKind::Struct(vec![
-            (
-                "input".to_string(),
-                Type::FnSig {
-                    params: vec![Type::String],
-                    ret: Some(Box::new(command())),
-                },
-                None,
-            ),
-            (
-                "cwd".to_string(),
-                Type::FnSig {
-                    params: vec![Type::String],
-                    ret: Some(Box::new(command())),
-                },
-                None,
-            ),
-            (
-                "env".to_string(),
-                Type::FnSig {
-                    params: vec![Type::String, Type::String],
-                    ret: Some(Box::new(command())),
-                },
-                None,
-            ),
-            (
-                "timeout".to_string(),
-                Type::FnSig {
-                    params: vec![Type::Number],
-                    ret: Some(Box::new(command())),
-                },
-                None,
-            ),
-            (
-                "run".to_string(),
-                Type::FnSig {
-                    params: vec![],
-                    ret: Some(Box::new(BuiltinRet::ResultRunOutErr.ty())),
-                },
-                None,
-            ),
-            (
-                "launch".to_string(),
-                Type::FnSig {
-                    params: vec![],
-                    ret: Some(Box::new(BuiltinRet::ResultChildErr.ty())),
-                },
-                None,
-            ),
-        ]),
-    }
+    std_type_entry("Command").expect("`Command` is in the signature manifest")
 }
 
 /// The `Child` type entry: the kept handle's three operations — `wait` and
@@ -918,36 +811,7 @@ fn command_type_entry() -> TypeEntry {
 /// it is reached through its imported or qualified name: the value itself
 /// comes from `launch`.
 fn child_type_entry() -> TypeEntry {
-    TypeEntry {
-        type_params: Vec::new(),
-        type_bounds: Vec::new(),
-        kind: TypeEntryKind::Struct(vec![
-            (
-                "wait".to_string(),
-                Type::FnSig {
-                    params: vec![],
-                    ret: Some(Box::new(BuiltinRet::ResultRunOutErr.ty())),
-                },
-                None,
-            ),
-            (
-                "kill".to_string(),
-                Type::FnSig {
-                    params: vec![],
-                    ret: Some(Box::new(BuiltinRet::ResultUnitErr.ty())),
-                },
-                None,
-            ),
-            (
-                "pid".to_string(),
-                Type::FnSig {
-                    params: vec![],
-                    ret: Some(Box::new(Type::Number)),
-                },
-                None,
-            ),
-        ]),
-    }
+    std_type_entry("Child").expect("`Child` is in the signature manifest")
 }
 
 /// The closed inherent member set of a `Command`/`Child` receiver (spec
@@ -956,25 +820,7 @@ fn child_type_entry() -> TypeEntry {
 /// handle operations carry their declared `Result`s. `Ok(None)` means the
 /// name is not a member of the handle.
 fn process_inherent_sig(recv_name: &str, member: &str) -> Option<InherentSig> {
-    let sig = |params: Vec<Type>, ret: Type| {
-        Some(InherentSig {
-            params,
-            optional_tail: 0,
-            ret,
-        })
-    };
-    let command = || Type::Named("Command".to_string(), Vec::new());
-    match (recv_name, member) {
-        ("Command", "input" | "cwd") => sig(vec![Type::String], command()),
-        ("Command", "env") => sig(vec![Type::String, Type::String], command()),
-        ("Command", "timeout") => sig(vec![Type::Number], command()),
-        ("Command", "run") => sig(vec![], BuiltinRet::ResultRunOutErr.ty()),
-        ("Command", "launch") => sig(vec![], BuiltinRet::ResultChildErr.ty()),
-        ("Child", "wait") => sig(vec![], BuiltinRet::ResultRunOutErr.ty()),
-        ("Child", "kill") => sig(vec![], BuiltinRet::ResultUnitErr.ty()),
-        ("Child", "pid") => sig(vec![], Type::Number),
-        _ => None,
-    }
+    std_inherent_sig(recv_name, member)
 }
 
 /// The `{ name, value }` record list shared by `Request`'s `query`/`form`/
@@ -990,64 +836,19 @@ fn header_list_ty() -> Type {
 /// fields, so the named-field constructor checks `E0205`/`E0206` like a
 /// struct literal. The lookup methods live on the inherent side.
 fn request_type_entry() -> TypeEntry {
-    TypeEntry {
-        type_params: Vec::new(),
-        type_bounds: Vec::new(),
-        kind: TypeEntryKind::Struct(vec![
-            ("method".to_string(), Type::String, None),
-            ("path".to_string(), Type::String, None),
-            ("query".to_string(), header_list_ty(), None),
-            ("form".to_string(), header_list_ty(), None),
-            ("headers".to_string(), header_list_ty(), None),
-            ("body".to_string(), Type::String, None),
-            ("version".to_string(), Type::String, None),
-            ("remote_addr".to_string(), Type::String, None),
-        ]),
-    }
+    std_type_entry("Request").expect("`Request` is in the signature manifest")
 }
 
 /// The `Response` type entry: the three public fields; `Response.text`/
 /// `Response.json` are static shorthands of the same shape.
 fn response_type_entry() -> TypeEntry {
-    TypeEntry {
-        type_params: Vec::new(),
-        type_bounds: Vec::new(),
-        kind: TypeEntryKind::Struct(vec![
-            ("status".to_string(), Type::Number, None),
-            ("headers".to_string(), header_list_ty(), None),
-            ("body".to_string(), Type::String, None),
-        ]),
-    }
+    std_type_entry("Response").expect("`Response` is in the signature manifest")
 }
 
 /// The `Server` type entry: opaque — only `listen` issues one — so the
 /// members are the two handle methods, typed as method signatures.
 fn server_type_entry() -> TypeEntry {
-    TypeEntry {
-        type_params: Vec::new(),
-        type_bounds: Vec::new(),
-        kind: TypeEntryKind::Struct(vec![
-            (
-                "addr".to_string(),
-                Type::FnSig {
-                    params: vec![],
-                    ret: Some(Box::new(BuiltinRet::ResultStrErr.ty())),
-                },
-                None,
-            ),
-            (
-                "serve".to_string(),
-                Type::FnSig {
-                    params: vec![Type::FnSig {
-                        params: vec![Type::Named("Request".to_string(), Vec::new())],
-                        ret: Some(Box::new(Type::Named("Response".to_string(), Vec::new()))),
-                    }],
-                    ret: Some(Box::new(BuiltinRet::ResultUnitErr.ty())),
-                },
-                None,
-            ),
-        ]),
-    }
+    std_type_entry("Server").expect("`Server` is in the signature manifest")
 }
 
 /// The closed inherent member set of an http data receiver (spec
@@ -1055,28 +856,7 @@ fn server_type_entry() -> TypeEntry {
 /// `Server` carries its two handle operations. `Ok(None)` means the name is
 /// not a member.
 fn http_inherent_sig(recv_name: &str, member: &str) -> Option<InherentSig> {
-    let sig = |params: Vec<Type>, ret: Type| {
-        Some(InherentSig {
-            params,
-            optional_tail: 0,
-            ret,
-        })
-    };
-    match (recv_name, member) {
-        ("Request", "header" | "query_value" | "form_value") => {
-            sig(vec![Type::String], Type::Optional(Box::new(Type::String)))
-        }
-        ("Response", "header") => sig(vec![Type::String], Type::Optional(Box::new(Type::String))),
-        ("Server", "addr") => sig(vec![], BuiltinRet::ResultStrErr.ty()),
-        ("Server", "serve") => sig(
-            vec![Type::FnSig {
-                params: vec![Type::Named("Request".to_string(), Vec::new())],
-                ret: Some(Box::new(Type::Named("Response".to_string(), Vec::new()))),
-            }],
-            BuiltinRet::ResultUnitErr.ty(),
-        ),
-        _ => None,
-    }
+    std_inherent_sig(recv_name, member)
 }
 
 /// A comparison of a binding against `null`: the binding's name and whether
@@ -1405,6 +1185,7 @@ enum BuiltinMember {
 
 /// The signature of one inherent member of a built-in collection or `string`
 /// (spec `types/composite-types.md`, `types/primitive-types.md`).
+#[derive(Clone)]
 struct InherentSig {
     /// The declared parameter types. `Type::Any` where the member's own
     /// generic parameter is inferred from a callback (`map`/`reduce`).
@@ -1600,6 +1381,7 @@ fn manifest_members() -> &'static Vec<ManifestMember> {
         let mut members = Vec::new();
         let mut module = String::new();
         let mut current: Option<ManifestMember> = None;
+        let mut skipping_type = false;
         for raw in STD_MANIFEST.lines() {
             let line = raw.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -1610,9 +1392,18 @@ fn manifest_members() -> &'static Vec<ManifestMember> {
                     members.push(member);
                 }
                 module.clear();
+                skipping_type = false;
+                continue;
+            }
+            if line.starts_with("[[module.type") {
+                if let Some(member) = current.take() {
+                    members.push(member);
+                }
+                skipping_type = true;
                 continue;
             }
             if line == "[[module.member]]" {
+                skipping_type = false;
                 if let Some(member) = current.take() {
                     members.push(member);
                 }
@@ -1626,6 +1417,9 @@ fn manifest_members() -> &'static Vec<ManifestMember> {
                     generics: Vec::new(),
                     face: true,
                 });
+                continue;
+            }
+            if skipping_type {
                 continue;
             }
             let Some((key, value)) = line.split_once('=') else {
@@ -1799,6 +1593,295 @@ fn manifest_ret(ret: &str) -> Option<BuiltinRet> {
     }
 }
 
+/// One `[[module.type]]` entry: a module's built-in type, with its record
+/// fields and its inherent members (methods; statics are carried for the
+/// manifest but the call checkers keep their own argument diagnostics).
+struct ManifestType {
+    module: String,
+    name: String,
+    fields: Vec<(String, Type)>,
+    members: Vec<ManifestTypeMember>,
+}
+
+struct ManifestTypeMember {
+    name: String,
+    kind: String,
+    params: Vec<Type>,
+    optional_tail: usize,
+    ret: Type,
+}
+
+fn manifest_types() -> &'static Vec<ManifestType> {
+    static TYPES: OnceLock<Vec<ManifestType>> = OnceLock::new();
+    TYPES.get_or_init(|| {
+        #[derive(Clone, Copy, PartialEq)]
+        enum Scope {
+            Module,
+            Type,
+            Field,
+            Member,
+            Other,
+        }
+        let mut out: Vec<ManifestType> = Vec::new();
+        let mut module = String::new();
+        let mut scope = Scope::Other;
+        for raw in STD_MANIFEST.lines() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if line == "[[module]]" {
+                module.clear();
+                scope = Scope::Module;
+                continue;
+            }
+            if line == "[[module.type]]" {
+                out.push(ManifestType {
+                    module: module.clone(),
+                    name: String::new(),
+                    fields: Vec::new(),
+                    members: Vec::new(),
+                });
+                scope = Scope::Type;
+                continue;
+            }
+            if line == "[[module.type.field]]" {
+                if let Some(ty) = out.last_mut() {
+                    ty.fields.push((String::new(), Type::Any));
+                }
+                scope = Scope::Field;
+                continue;
+            }
+            if line == "[[module.type.member]]" {
+                if let Some(ty) = out.last_mut() {
+                    ty.members.push(ManifestTypeMember {
+                        name: String::new(),
+                        kind: String::new(),
+                        params: Vec::new(),
+                        optional_tail: 0,
+                        ret: Type::Any,
+                    });
+                }
+                scope = Scope::Member;
+                continue;
+            }
+            if line == "[[module.member]]" {
+                scope = Scope::Other;
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let key = key.trim();
+            match scope {
+                Scope::Module if key == "name" => module = manifest_string(value.trim()),
+                Scope::Type => {
+                    if let Some(ty) = out.last_mut()
+                        && key == "name"
+                    {
+                        ty.name = manifest_string(value.trim());
+                    }
+                }
+                Scope::Field => {
+                    if let Some(ty) = out.last_mut()
+                        && let Some((name, field_ty)) = ty.fields.last_mut()
+                    {
+                        match key {
+                            "name" => *name = manifest_string(value.trim()),
+                            "type" => {
+                                *field_ty = manifest_type(&manifest_string(value.trim()))
+                                    .unwrap_or(Type::Any)
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Scope::Member => {
+                    if let Some(ty) = out.last_mut()
+                        && let Some(member) = ty.members.last_mut()
+                    {
+                        match key {
+                            "name" => member.name = manifest_string(value.trim()),
+                            "kind" => member.kind = manifest_string(value.trim()),
+                            "params" => {
+                                member.params = manifest_array(value)
+                                    .iter()
+                                    .map(|ty| manifest_type(ty).unwrap_or(Type::Any))
+                                    .collect()
+                            }
+                            "optional_tail" => {
+                                member.optional_tail = value.trim().parse().unwrap_or(0)
+                            }
+                            "ret" => {
+                                member.ret = manifest_type(&manifest_string(value.trim()))
+                                    .unwrap_or(Type::Any)
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    })
+}
+
+/// A manifest type spelling as the checker's `Type`. The manifest is the
+/// source of the std type faces; `manifest_ret` covers the shared result
+/// shapes, and the arms here add the type names and member-only forms.
+fn manifest_type(ty: &str) -> Option<Type> {
+    let ty = ty.trim();
+    if let Some(base) = ty.strip_suffix('?') {
+        return manifest_type(base).map(|t| Type::Optional(Box::new(t)));
+    }
+    match ty {
+        "number" => Some(Type::Number),
+        "float" => Some(Type::Named("float".to_string(), Vec::new())),
+        "int" => Some(Type::Named("int".to_string(), Vec::new())),
+        "u64" => Some(Type::Named("u64".to_string(), Vec::new())),
+        "string" => Some(Type::String),
+        "string?" => Some(Type::Optional(Box::new(Type::String))),
+        "number?" => Some(Type::Optional(Box::new(Type::Number))),
+        "bool" => Some(Type::Boolean),
+        "any" => Some(Type::Any),
+        "unit" => Some(unit_type()),
+        "List<string>" => Some(Type::List(Box::new(Type::String))),
+        "List<u8>" => Some(Type::List(Box::new(Type::Named(
+            "u8".to_string(),
+            Vec::new(),
+        )))),
+        "List<RegexMatch>" => Some(Type::List(Box::new(Type::Named(
+            "RegexMatch".to_string(),
+            Vec::new(),
+        )))),
+        "List<{ name: string, value: string }>" => Some(header_list_ty()),
+        "List<{ name: string, value: string }>?" => {
+            Some(Type::Optional(Box::new(header_list_ty())))
+        }
+        "number | string" => Some(Type::Union(vec![Type::Number, Type::String])),
+        "fn(Request): Response" => Some(Type::FnSig {
+            params: vec![Type::Named("Request".to_string(), Vec::new())],
+            ret: Some(Box::new(Type::Named("Response".to_string(), Vec::new()))),
+        }),
+        "Command" | "Child" | "RegExp" | "RegexError" | "RegexMatch" | "Request" | "Response"
+        | "Server" => Some(Type::Named(ty.to_string(), Vec::new())),
+        _ => {
+            if let Some(inner) = ty
+                .strip_prefix("Result<")
+                .and_then(|rest| rest.strip_suffix('>'))
+            {
+                let mut parts = Vec::new();
+                let mut depth = 0i32;
+                let mut current = String::new();
+                for ch in inner.chars() {
+                    match ch {
+                        '<' | '(' | '{' | '[' => depth += 1,
+                        '>' | ')' | '}' | ']' => depth -= 1,
+                        ',' if depth == 0 => {
+                            parts.push(current.trim().to_string());
+                            current.clear();
+                            continue;
+                        }
+                        _ => {}
+                    }
+                    current.push(ch);
+                }
+                if !current.trim().is_empty() {
+                    parts.push(current.trim().to_string());
+                }
+                if parts.len() == 2
+                    && let (Some(ok), Some(err)) =
+                        (manifest_type(&parts[0]), manifest_type(&parts[1]))
+                {
+                    return Some(Type::Named("Result".to_string(), vec![ok, err]));
+                }
+            }
+            manifest_ret(ty).map(|ret| ret.ty())
+        }
+    }
+}
+
+/// One generated std type: record fields plus its closed inherent methods.
+#[derive(Clone)]
+struct BuiltinType {
+    module: String,
+    fields: Vec<(String, Type)>,
+    methods: Vec<(String, InherentSig)>,
+}
+
+fn std_type_table() -> &'static HashMap<String, BuiltinType> {
+    static TABLE: OnceLock<HashMap<String, BuiltinType>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut table: HashMap<String, BuiltinType> = HashMap::new();
+        for ty in manifest_types() {
+            let entry = table.entry(ty.name.clone()).or_insert_with(|| BuiltinType {
+                module: ty.module.clone(),
+                fields: Vec::new(),
+                methods: Vec::new(),
+            });
+            entry.fields.extend(ty.fields.iter().cloned());
+            for member in &ty.members {
+                if member.kind == "method" {
+                    entry.methods.push((
+                        member.name.clone(),
+                        InherentSig {
+                            params: member.params.clone(),
+                            optional_tail: member.optional_tail,
+                            ret: member.ret.clone(),
+                        },
+                    ));
+                }
+            }
+        }
+        table
+    })
+}
+
+/// The `TypeEntry` a std type name resolves to: a struct with its record
+/// fields (for named-field construction) and its methods as function members.
+fn std_type_entry(name: &str) -> Option<TypeEntry> {
+    let ty = std_type_table().get(name)?;
+    let mut members: Vec<(String, Type, Option<Expression>)> = ty
+        .fields
+        .iter()
+        .map(|(field, field_ty)| (field.clone(), field_ty.clone(), None))
+        .collect();
+    members.extend(ty.methods.iter().map(|(method, sig)| {
+        (
+            method.clone(),
+            Type::FnSig {
+                params: sig.params.clone(),
+                ret: Some(Box::new(sig.ret.clone())),
+            },
+            None,
+        )
+    }));
+    // The http data records keep methods out of the member list: named-field
+    // construction must require only the data fields (`Response(status: …)`),
+    // and their calls are answered by `std_inherent_sig`. `Server` has no
+    // fields and is not constructible, so its handle methods stay here.
+    if ty.module == "http" && !ty.fields.is_empty() {
+        members.truncate(ty.fields.len());
+    }
+    Some(TypeEntry {
+        type_params: Vec::new(),
+        type_bounds: Vec::new(),
+        kind: TypeEntryKind::Struct(members),
+    })
+}
+
+/// The closed inherent member set of a generated std type (`Command`,
+/// `Request`, …); statics are reached through the type name and are not here.
+fn std_inherent_sig(recv_name: &str, member: &str) -> Option<InherentSig> {
+    std_type_table()
+        .get(recv_name)?
+        .methods
+        .iter()
+        .find(|(name, _)| name == member)
+        .map(|(_, sig)| sig.clone())
+}
+
 /// The public member list of one built-in std module, as a glob or group
 /// `use` enumerates it — generated from `std-spec/signature-manifest.toml`.
 /// Type faces (`Command`, `RegExp`, …) are a residual: type members are not
@@ -1824,16 +1907,10 @@ fn std_manifest_face() -> &'static HashMap<String, Vec<(String, FaceKind)>> {
                 .or_default()
                 .push((member.name.clone(), kind));
         }
-        for (module, types) in [
-            ("process", &["Command", "Child"][..]),
-            ("http", &["Request", "Response", "Server"][..]),
-            ("regex", &["RegExp", "RegexError", "RegexMatch"][..]),
-        ] {
-            for name in types {
-                map.entry(module.to_string())
-                    .or_default()
-                    .push(((*name).to_string(), FaceKind::Type));
-            }
+        for ty in manifest_types() {
+            map.entry(ty.module.clone())
+                .or_default()
+                .push((ty.name.clone(), FaceKind::Type));
         }
         map
     })
