@@ -421,6 +421,12 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 `E0901`–`E0999` 是 FFI 段；`E1001`–`E1099` 是宏段。新段建议从 `E11xx`
 开始。
 
+> **能力缺失的工具链错误（F8）**：能力缺失的 std 成员由工具链以稳定名称
+> `capability-unavailable` 报告，消息形如
+> `error: capability-unavailable: std::math::random requires the entropy capability`，
+> 并附 `= note: this target does not provide the entropy capability`。
+> 它不占语言诊断码；数字代码由 `xupm`/编译器的错误目录另行分配。
+
 ---
 
 ## 10. 迁移路线
@@ -569,8 +575,12 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 - [ ] **F7（language/xupm）**：定义 `std` 成为包后的保留根规则（用户包不可
       遮蔽、`use std` 的解析顺序）；若需要语言规范变更，在 `xulo-lang/spec`
       提案，否则落在 `xupm`。关联 §5.4、§11.1。
-- [ ] **F8（toolchain）**：为能力缺失的 std 成员定义工具链错误名称/代码
-      （`xupm`/编译器），便于测试；不占语言诊断码。关联 §4.7、§9、F6。
+- [x] **F8（toolchain）**：已约定能力缺失的稳定工具链错误名
+      `capability-unavailable`，消息形如
+      `error: capability-unavailable: <member> requires the <capability> capability`，
+      并附 `= note: this target does not provide the <capability> capability`；
+      不占语言诊断码。数字代码与实现由 `xupm`/编译器的错误目录跟进。
+      关联 §4.7、§9、F4、F6。
 
 > **外部依赖（不重复跟踪）**：`std-spec` §1.3 列出五项语言规范依赖——
 > `Math`/`Time` 移出 prelude、`any` 类型、`string.replace`/`split`、
