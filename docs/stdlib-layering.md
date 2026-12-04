@@ -307,16 +307,22 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 
 - 宏是普通 Xulo 函数，编译期执行；值模型是 `ast::Value`（包含
   `List`/`Map`/`string`）。
-- 宏可以使用的：
-  - 内核类型与 prelude；
+- sandbox 是**资源边界，不是模块白名单**：宏可以调用任何函数，只要该调用的
+  **传递效果**不触达禁止资源。确定性纯 std 因此可用；宿主 std 不可用。
+- 允许：
+  - 内核类型与 prelude 中不触达禁止资源的部分（`str`、`assert`；不含
+    `print`/`println`、`Time`、`Task`）；
   - `ast::` 命名空间；
   - **确定性纯 std**：`std::json`、`std::regex`、`std::fmt`、`std::path`、
-    `std::hint`；`std::math` 的随机函数因需要熵源而排除；
+    `std::hint`，以及 `std::math` 的确定性函数（不含 `random`/`random_int`）；
   - 纯计算、普通函数、闭包、结构体/枚举。
 - 宏不可以访问：
-  - 文件、网络、环境、进程、并发、系统时钟、随机数（现行 sandbox）；
+  - 输出（`print`/`println`）、文件、网络、环境、进程、并发、系统时钟、
+    随机数（现行 sandbox）；
   - 宿主 std 模块；
   - 平台 port 的私有能力。
+- 禁止资源的判定是**传递的**：宏调用的普通函数（无论在本 module 还是其他
+  module）最终触达禁止资源，该次展开仍是 `E1007`。
 
 ### 7.2 与 std 的关系
 
@@ -482,6 +488,11 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 - [ ] **F4（std-spec 独立仓库）**：在 `xulo-lang/std-spec` 仓库的 `changes/`
       为“纯 std / 宿主 std”分类与 platform port 的能力边界建立正式草案。
       关联 §4.4–§4.7。本仓库的 `std-spec/` 是 submodule 检出，不在此提交。
+- [ ] **F5（spec 独立仓库）**：在 `xulo-lang/spec` 提案修改
+      `builtins/sandbox.md`（并同步 `builtins/errors.md` 的 `E1007` note）：
+      把 sandbox 明确为**传递资源边界**（不是模块白名单），允许不触达禁止
+      资源的确定性纯 std，并把 `print`/`println` 的输出列入禁止资源。
+      关联 §7.1。
 
 > `docs/tasks.md` 只跟踪 stage1 bootstrap，故不使用；本清单随草案一起评审，
 > 草案接受后在对应的**独立仓库**（`xulo-lang/spec`、`xulo-lang/std-spec`）
