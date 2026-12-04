@@ -3,7 +3,7 @@
 - **Status**: Living document
 - **Date**: 2026-11-17
 - **Audience**: compiler/runtime maintainers, stage 1 bootstrap team
-- **Normative sources**: `spec@21cf03f` and `std-spec@a2e4cb7`, the commits pinned by this repository
+- **Normative sources**: `spec@21cf03f` and `std-spec@3bdb6f9`, the commits pinned by this repository
 - **Scope**: the capabilities stage 0 must provide for stage 1, their current status, and the gates for calling stage 0 "host-ready"
 
 This is a bootstrap-readiness document, not a language specification. The
@@ -13,7 +13,7 @@ what is still missing. The executable checklist derived from this document is
 [`tasks.md`](tasks.md); keep the two in sync.
 
 > **Repository state note.** The superproject pins `spec@21cf03f` and
-> `std-spec@a2e4cb7`, but a working tree can be checked out at a different
+> `std-spec@3bdb6f9`, but a working tree can be checked out at a different
 > submodule commit. Run `git submodule status` before using this matrix.
 > Evaluating against a stale specification checkout produces false mismatches
 > (for example `stringSize` vs. string members, or `#Test` vs. `#[test]`).
@@ -320,7 +320,7 @@ Priority is relative to Gate 1/2 unless stated otherwise.
 | T4 | Interpreter vs. AOT differential suite | **OK** | `crates/xupm/tests/aot_differential.rs` discovers every example program (including multi-file units), builds and executes it, and compares stdout/stderr against `xupm run`. Gaps carry `// @no-aot <platform>:` in the example itself and must keep failing, so a recorded gap cannot rot; `@skip-aot` remains available for an example with no native entry point (none currently needs it), and `@aot-failure-shape` compares a normalized failure shape (T13 option c). CI runs it on Linux, macOS, and Windows after the release build. | 4 |
 | T5 | Stage 1 self-parse/self-check/self-build tests | **OK** | Self-parse, self-check, and interpreter smoke tests are live (`crates/xulo-cli/tests/stage1.rs`, `xuloc/src/tests.xulo`); `crates/xupm/tests/stage1_build.rs` covers the corpus builds, the self-built stage 2, and the stage 1/stage 2 differential (T5c). | 2–5 |
 | T6 | Robustness/fuzz tests | **OK** | `crates/xulo-compiler/tests/robustness.rs`, `crates/xulo-parser/tests/parser_tests.rs` | 1 |
-| T7 | Spec and std-spec submodules aligned with the pin | **OK** | `crates/xulo-cli/tests/submodule_pins.rs` compares the `HEAD` gitlink, the index, and the checked-out submodule against `spec@21cf03f` / `std-spec@a2e4cb7`; CI job `conformance` | 1 |
+| T7 | Spec and std-spec submodules aligned with the pin | **OK** | `crates/xulo-cli/tests/submodule_pins.rs` compares the `HEAD` gitlink, the index, and the checked-out submodule against `spec@21cf03f` / `std-spec@3bdb6f9`; CI job `conformance` | 1 |
 | T8 | Examples cover the whole grammar | **OK** | `examples/coverage.tsv` maps all 194 nonterminals of `spec/grammar.md`'s production index to an example and a probe string; `crates/xulo-cli/tests/examples.rs::coverage_table_accounts_for_grammar` rejects a missing row, a stale path, an absent probe, or an exemption without a reason. Every production has an example, including `StructPattern` (see §6.12). | 1 |
 | T9 | Stage 1 is measured against the example corpus | **OK** | `xuloc/src/main.xulo` has a `scan` mode (`XULO_STAGE1_MODE=scan XULO_STAGE1_DIR=examples`) that lexes and parses every corpus file; `crates/xulo-cli/tests/stage1.rs::stage1_example_corpus_tracks_baseline` compares it with `crates/xulo-cli/tests/stage1_examples_baseline.tsv`, and a row that starts passing fails the test. The baseline is empty: all 66 examples lex and parse, including `std/net.xulo`/`std/http.xulo`, after binary expressions moved to precedence climbing and the parser gained postfix `?`, arrow closures, call-site type arguments, literal types, tuple chains, chained assignment, macro calls, `lock`, and `spawn`. | 1 |
 
@@ -471,7 +471,7 @@ every annotated `xulo` block from the pinned spec and checks or runs it; local
 path covered because the pinned spec has none;
 `crates/xulo-cli/tests/submodule_pins.rs` fails when the `HEAD` gitlink, the
 index, or the checked-out submodule drifts from `spec@21cf03f` /
-`std-spec@a2e4cb7`. Both run in the `conformance` CI job. Divergences are
+`std-spec@3bdb6f9`. Both run in the `conformance` CI job. Divergences are
 recorded in §6.10 rather than in this section.
 
 ### 6.10 Spec examples that still diverge (T3)

@@ -559,10 +559,11 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
       std；输出列入禁止资源；未知调用目标保守处理；并同步
       `builtins/execution.md` 与 `type-system/errors.md` 的资源列表。
       关联 §7.1。
-- [ ] **F6（std-spec 独立仓库）**：`change-math-entropy`（review，本地分支，
-      提交 `54b0f07`，未推送）定义 `std::math::random`/`random_int` 的
-      `entropy` 来源与 hostless 行为；能力缺失时由工具链在构建期报告为
-      不可用（§9、F8）。关联 §4.4、§4.7、§8.1。
+- [x] **F6（std-spec 独立仓库）**：已接受、合并到 `main` 并推送，归档在
+      `xulo-lang/std-spec` 的 `changes/archive/change-math-entropy/`
+      （`3bdb6f9`）：`std::math::random`/`random_int` 的种子来自 `entropy`
+      能力；host 用系统熵，port 可提供固定种子或硬件熵源；两者都没有时
+      成员不可用，由工具链在构建期报告（§9、F8）。关联 §4.4、§4.7、§8.1。
 - [ ] **F7（language/xupm）**：定义 `std` 成为包后的保留根规则（用户包不可
       遮蔽、`use std` 的解析顺序）；若需要语言规范变更，在 `xulo-lang/spec`
       提案，否则落在 `xupm`。关联 §5.4、§11.1。
