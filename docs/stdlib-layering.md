@@ -72,8 +72,9 @@
 1. **内核稳定**：语言语义、词汇类型、GC、任务、宏执行接口不随 std 版本变化。
 2. **std 可独立演进**：修 std 的 bug、加成员、发补丁不需要新编译器。
 3. **可裁剪**：不用宿主能力的程序不链接宿主 std。
-4. **无隐藏依赖**：宏的编译期执行不依赖宿主 std；缓存键纳入所调用的确定性
-   纯 std 版本，且不被宿主 std 版本污染。
+4. **无隐藏依赖**：宏的编译期执行不依赖宿主 std；宏缓存键覆盖实现**可传递
+   到达的定义**（含确定性纯 std），不引入 std 专用版本组件，且不被宿主 std
+   版本污染。
 5. **全局状态显式化**：不引入 `static`，共享可变状态写进绑定与 `lock`。
 6. **迁移可控**：先收拢内核，再拆 std；不先冻结 std API 再改内核。
 
@@ -319,14 +320,15 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 
 ### 7.2 与 std 的关系
 
-- 宏**不依赖宿主 std**；因此宏缓存键不需要包含宿主 std 版本。
+- 宏**不依赖宿主 std**（sandbox 禁止）；因此缓存键不包含宿主 std 版本组件。
+  若将来可达，通用可达哈希也会覆盖其定义。
 - 宏可以使用内核的 `List`/`Map`/`string`，不因它们在堆上而禁止。
-- 若宏调用确定性纯 std，**纯 std 的版本/实现必须显式进入宏缓存键**。
-  依据 `spec/builtins/cache.md`：键中的 “macro implementation” 覆盖
-  “当前 module 内被调函数”，Invalidation 一节（“导入模块的变更使其实现
-  嵌入该模块的宏失效”）只覆盖被**嵌入**的模块；纯 std 在 module 外，
-  规范并未说明它是否算“嵌入”。因此需要显式加入纯 std 版本，并把这一条
-  列为对 `spec/builtins/cache.md` 的待办修改（跟踪见 §13 的 F1）。
+- 若宏调用确定性纯 std，其**可达定义**已由宏缓存键的 “macro implementation”
+  组件覆盖：`spec/builtins/cache.md` 的 `change-macro-cache-key` 已接受
+  （本地分支，待合并），key 哈希实现**可传递到达**的函数体（在任意 module，
+  含纯 std），Invalidation 也改为“任何可达 module 变化都失效”。规范层
+  **不引入 std 专用的版本/实现组件**；若将来 std 版本化进入规范，由可达
+  定义哈希覆盖。见 §13 的 F1。
 - 若需要更严格的静态检查，检查“宏调用图不可达宿主 std 模块与平台 port”，
   而不是“只允许语言内建项”。
 
@@ -462,14 +464,15 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 
 ## 13. 待办与跨仓库修改（跟踪）
 
-本节的条目是**跨仓库的后续动作**，不是本草案的已决内容。每条都有稳定 ID，
+本节的条目是**跨仓库的后续动作或已完成记录**，不是本草案的已决内容。每条都有稳定 ID，
 便于在 issue 或 `xulo-lang/spec`、`xulo-lang/std-spec` 的 `changes/` 提案中引用。
 
-- [ ] **F1（spec 独立仓库）**：draft 已提交到 `xulo-lang/spec` 的
-      `changes/change-macro-cache-key/`（本地分支 `change/macro-cache-key`，
-      未推送）：宏缓存键覆盖实现可达的所有 module（含纯 std），并新增
-      `ast::call_*` 非字面量目标名时的缓存性规则。尚待评审/接受；接受后
-      折叠进 `builtins/cache.md`。关联 §7.1、§7.2。
+- [x] **F1（spec 独立仓库）**：已接受并归档到 `xulo-lang/spec` 的
+      `changes/archive/change-macro-cache-key/`（本地提交 `cfe348f`，未推送）：
+      宏缓存键覆盖实现**可传递到达**的函数体（任意 module）与可达宏定义，
+      不引入 std 专用组件；非字面量 `ast::call_*` 目标名的展开不缓存。
+      已折叠进 `builtins/cache.md`；type/const 定义未纳入，另开变更。
+      关联 §7.1、§7.2。
 - [ ] **F2（docs）**：修正 `AGENTS.md` 中 `crates/xulo-codegen` 的过时引用
       （该目录当前不存在）；明确 Phase 1 的内核收拢只针对 `xulo-compiler`
       的 Cranelift/LLVM 路径。关联 §10 Phase 1。
