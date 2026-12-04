@@ -6,7 +6,7 @@
 **基线**：`spec` 0.2.0、`std-spec` 0.1.0（`std-spec` §2 的兼容表仍写 0.1.x，待更新，见 F4）
 **影响范围**：语言内核、std、工具链、包管理
 **读者**：编译器、运行时、工具链与包管理维护者
-**修订**：v1.0（2026-12-04）定稿；v0.2 统一 kernel/std 分层并修正术语；v0.1 为原始草案
+**修订**：v1.0（2026-12-04）定稿；v0.2 统一 kernel/std 分层并修正术语；v0.1 为初版
 
 > 本文档是实现仓库的**架构决策记录**，不是语言规范。语言语义以 `spec` 为准，
 > std 的成员与签名以 `std-spec` 为准；本文档不承载规范变更，跨仓库提案在各自
@@ -548,13 +548,13 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
       `std-spec/signature-index.md`（或机器可读清单）生成，移除硬编码。
       关联 §5.4、§10 Phase 2。
 - [ ] **F4（std-spec 独立仓库）**：在 `xulo-lang/std-spec` 仓库的 `changes/`
-      为“纯 std / 宿主 std”分类与 platform port 的能力边界建立正式草案，
+      为“纯 std / 宿主 std”分类与 platform port 的能力边界建立正式提案，
       包括 `entropy` 能力（见 F6）。关联 §4.4–§4.7。本仓库的 `std-spec/` 是
       submodule 检出，不在此提交。
-- [ ] **F5（spec 独立仓库）**：draft 已建在 `xulo-lang/spec` 的
-      `changes/change-sandbox-resource-boundary/`（本地分支，提交 `8dd4999`，
-      未推送）：把 sandbox 明确为**传递资源边界**，允许不触达禁止资源的
-      确定性纯 std，并把 `print`/`println` 的输出列入禁止资源；同步
+- [ ] **F5（spec 独立仓库）**：提案已建在 `xulo-lang/spec` 的
+      `changes/change-sandbox-resource-boundary/`（review，本地分支，提交
+      `8dd4999`，未推送）：把 sandbox 明确为**传递资源边界**，允许不触达禁止
+      资源的确定性纯 std，并把 `print`/`println` 的输出列入禁止资源；同步
       `builtins/errors.md` 的 `E1007` note。关联 §7.1。
 - [ ] **F6（std-spec 独立仓库）**：在 `xulo-lang/std-spec` 的 `changes/`
       定义 `std::math::random`/`random_int` 的 `entropy` 来源与 hostless
