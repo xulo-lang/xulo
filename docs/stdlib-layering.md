@@ -550,11 +550,11 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
 - [ ] **F3（compiler）**：让 `xulo-semantic` 的 `std` 表从
       `std-spec/signature-index.md`（或机器可读清单）生成，移除硬编码。
       关联 §5.4、§10 Phase 2。
-- [ ] **F4（std-spec 独立仓库）**：`change-platform-profiles`（review，本地
-      分支，提交 `c529b0a`，未推送）为“纯 std / 宿主 std”分类与 platform
-      port 的能力边界建立正式提案，包括 `entropy`（见 F6）与 `os`（环境/
-      工作目录/身份）能力。关联 §4.4–§4.7。本仓库的 `std-spec/` 是 submodule
-      检出，不在此提交。
+- [x] **F4（std-spec 独立仓库）**：已接受、合并到 `main` 并推送，归档在
+      `xulo-lang/std-spec` 的 `changes/archive/change-platform-profiles/`
+      （`a3ecbe6`）：纯/宿主分类、能力表（含新增 `os`）、host 模块整体
+      门控、`std::http` 可选 `clock`、§5.5 区分可移植性与可用性；
+      `os.md`/`time.md` 的 total 声明按能力可用性限定。关联 §4.4–§4.7。
 - [x] **F5（spec 独立仓库）**：已接受、合并到 `main` 并推送，归档在
       `xulo-lang/spec` 的 `changes/archive/change-sandbox-resource-boundary/`
       （`21cf03f`）：sandbox 明确为**传递资源边界**，允许不触达禁止资源的纯
