@@ -583,8 +583,11 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
       成员不可用，由工具链在构建期报告（§9、F8）。关联 §4.4、§4.7、§8.1。
 - [x] **F7（language/xupm）**：已约定 `std` 保留根规则（依赖 path name、
       root module、`use … as std` 均不可用；`std` 始终解析到标准库包；
-      先由 `xupm` 报 manifest/解析错误，语言规范承接另行提案；`xupm` 的
-      实现随解析器落地）。关联 §5.4、§9、§11.1。
+      先由 `xupm` 报 manifest/解析错误）。语言提案已提交：
+      `xulo-lang/spec` 的 `change/reserved-std-root` 增加 `E0114` 与
+      manifest path-name 规则，`xulo-lang/std-spec` 的同名提案删除
+      `std` 可被遮蔽的表述；两者待评审，`xupm` 与检查器实现随后落地。
+      关联 §5.4、§9、§11.1。
 - [x] **F8（toolchain）**：已约定能力缺失的稳定工具链错误名
       `capability-unavailable`，消息形如
       `error: capability-unavailable: <member> requires the <capability> capability`，
