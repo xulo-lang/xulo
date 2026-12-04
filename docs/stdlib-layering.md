@@ -2,7 +2,7 @@
 
 **状态**：草案 v0.2（非规范，待评审）
 **日期**：2026-12-04
-**基线**：`spec` 0.2.0、`std-spec` 0.1.0
+**基线**：`spec` 0.2.0、`std-spec` 0.1.0（`std-spec` §2 的兼容表仍写 0.1.x，待更新，见 F4）
 **影响范围**：语言内核、std、工具链、包管理
 **修订**：v0.2（2026-12-04）统一 kernel/std 分层并修正术语；v0.1 为原始草案
 
@@ -129,14 +129,18 @@
 - 内建类型与 prelude：`bool`、`string`、`int`、`float`、`number`、定宽数值、
   `unit`、`null`、`unknown`、`List`、`Array`、`Map`、`Set`、`StringBuilder`、
   `Task<T>`、`Range`、`Result`、`Error`、`Format`；
-- 内建协议：`Display`、`Debug`；
-- 内建函数/命名空间：`print`、`println`、`str`、`assert`、`panic`、
+- 内建协议：`Display`、`Debug`、`ToString`（`to_string` 是派生动作）；
+- 内建函数/命名空间：`print`、`println`、`str`、`assert`、
   `Task`（命名空间 `all`/`race`/`resolve`/`timeout`；`Task` 既是类型
   `Task<T>` 又是命名空间，见 `spec/builtins/prelude.md`）、`ast`；
+  `panic` 是内核的失败构造，不属于 prelude 函数表；
 - 并发：`spawn`、`Task`、`shared`、`lock`、任务生命周期；
 - 编译期：AST/`ast::`、宏 sandbox、常量求值；
-- 平台能力**接口**：原始内存来源、时钟、文件/IO、网络、进程的最小能力
+- 平台能力**接口**：原始内存来源、时钟、熵源、文件/IO、网络、进程的最小能力
   声明（实现见 §4.7）；GC 堆管理属于内核，不在此列。
+
+> `Math`/`Time` 按 `std-spec` §1.3 第 1 项正从 prelude 移入 `std`；本文档按
+> 移出后的内核清单书写。在语言规范落地前，二者仍是 prelude 命名空间。
 
 内核约束：
 
@@ -156,7 +160,7 @@
 | `std::json` | JSON 解析/序列化 |
 | `std::regex` | `RegExp`、匹配、替换、切分 |
 | `std::fmt` | 模板格式化、动词、宽度、精度 |
-| `std::path` | 可移植路径字符串操作（不做真实路径解析；解析走宿主 std） |
+| `std::path` | 可移植路径字符串操作；不读文件系统、不解析/规范化；真实解析/规范化在 `std::fs` |
 | `std::hint` | 恒等、分支提示、自旋提示 |
 
 这些模块可以依赖内核的 `List`/`Map`/`string` 等类型，但不能直接调用宿主
@@ -259,8 +263,14 @@ compiler / kernel 0.x  ──兼容──  std 0.y
 
 ### 5.4 std 的定位
 
-- **今天**：`std` 是编译器内置命名空间，没有文件、没有 manifest、没有包初始化；
+- **今天**：`std` 是编译器内置命名空间，没有 Xulo 源文件、manifest 或包初始化；
   checker 以合成模块 id 解析它。
+- **解析来源**：`std` 的命名空间与成员解析由 `std-spec/modules/README.md`
+  定义；语言规范的 `spec/modules/import-export.md` 只定义普通包/模块路径，
+  不定义 `std`。
+- **实现现状**：语言层没有 Xulo 源文件；当前实现是 `crates/xulo-std`（Rust
+  原生实现，拥有 `Math`/`Time`/`Fs` 等命名空间的运行时语义）；`stdlib/` 是
+  未来 Xulo 源码的占位，尚未接入编译器。
 - **目标**：`std` 成为真正的 Xulo 包（纯 std 用 Xulo 写，宿主 std 用 Xulo +
   platform port），由包管理器解析和版本化。
 - **前提**：checker 不再硬编码 std 面，而是从 `std-spec/signature-index.md`
@@ -492,9 +502,10 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
       不引入 std 专用组件；非字面量 `ast::call_*` 目标名的展开不缓存。
       已折叠进 `builtins/cache.md`；type/const 定义未纳入，另开变更。
       关联 §7.1、§7.2。
-- [ ] **F2（docs）**：修正 `AGENTS.md` 中 `crates/xulo-codegen` 的过时引用
-      （该目录当前不存在）；明确 Phase 1 的内核收拢只针对 `xulo-compiler`
-      的 Cranelift/LLVM 路径。关联 §10 Phase 1。
+- [ ] **F2（docs，可选）**：`AGENTS.md` 的 `crates/xulo-codegen` 是历史上的
+      “不得修改”规则，不是错误的现行路径；可改为“该 crate 已移除，勿重新
+      引入”。明确 Phase 1 的内核收拢只针对 `xulo-compiler` 的
+      Cranelift/LLVM 路径。关联 §10 Phase 1。
 - [ ] **F3（compiler）**：让 `xulo-semantic` 的 `std` 表从
       `std-spec/signature-index.md`（或机器可读清单）生成，移除硬编码。
       关联 §5.4、§10 Phase 2。
