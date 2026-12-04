@@ -1808,6 +1808,7 @@ struct BuiltinType {
     module: String,
     fields: Vec<(String, Type)>,
     methods: Vec<(String, InherentSig)>,
+    statics: Vec<(String, InherentSig)>,
 }
 
 fn std_type_table() -> &'static HashMap<String, BuiltinType> {
@@ -1819,18 +1820,19 @@ fn std_type_table() -> &'static HashMap<String, BuiltinType> {
                 module: ty.module.clone(),
                 fields: Vec::new(),
                 methods: Vec::new(),
+                statics: Vec::new(),
             });
             entry.fields.extend(ty.fields.iter().cloned());
             for member in &ty.members {
-                if member.kind == "method" {
-                    entry.methods.push((
-                        member.name.clone(),
-                        InherentSig {
-                            params: member.params.clone(),
-                            optional_tail: member.optional_tail,
-                            ret: member.ret.clone(),
-                        },
-                    ));
+                let sig = InherentSig {
+                    params: member.params.clone(),
+                    optional_tail: member.optional_tail,
+                    ret: member.ret.clone(),
+                };
+                match member.kind.as_str() {
+                    "method" => entry.methods.push((member.name.clone(), sig)),
+                    "static" => entry.statics.push((member.name.clone(), sig)),
+                    _ => {}
                 }
             }
         }
@@ -1877,6 +1879,17 @@ fn std_inherent_sig(recv_name: &str, member: &str) -> Option<InherentSig> {
     std_type_table()
         .get(recv_name)?
         .methods
+        .iter()
+        .find(|(name, _)| name == member)
+        .map(|(_, sig)| sig.clone())
+}
+
+/// The signature of one generated std static (`RegExp::compile`,
+/// `Response.text`); `None` when the name is not a static of that type.
+fn std_static_sig(type_name: &str, member: &str) -> Option<InherentSig> {
+    std_type_table()
+        .get(type_name)?
+        .statics
         .iter()
         .find(|(name, _)| name == member)
         .map(|(_, sig)| sig.clone())
@@ -10800,41 +10813,47 @@ impl Analyzer {
     /// a `Result<RegExp, RegexError>` back. Arity is `E0207`, an
     /// inadmissible argument `E0202` (spec `expressions/calls.md`).
     fn check_regex_static_call(&mut self, call: &Call, head: &str, variant: &str) -> SResult<Type> {
-        if (head, variant) != ("RegExp", "compile") {
+        let Some(sig) = std_static_sig(head, variant) else {
             return Err(self
                 .err(format!("`{head}` has no member `{variant}`"))
                 .at(call.span.clone()));
-        }
+        };
         if call.arguments.iter().any(|a| a.name.is_some()) {
             return Err(self
-                .err("`RegExp::compile` takes positional arguments")
+                .err(format!("`{head}::{variant}` takes positional arguments"))
                 .at(call.span.clone()));
         }
-        if !(1..=2).contains(&call.arguments.len()) {
+        let max = sig.params.len();
+        let min = max - sig.optional_tail;
+        if call.arguments.len() < min || call.arguments.len() > max {
+            let expected = if max == min + 1 {
+                format!("expected {min} or {max} arguments")
+            } else {
+                format!("expected {min} to {max} arguments")
+            };
             return Err(self
                 .err_code(
                     "E0207",
-                    format!("expected 1 or 2 arguments, found {}", call.arguments.len()),
+                    format!("{expected}, found {}", call.arguments.len()),
                 )
                 .at(call.span.clone()));
         }
-        for arg in &call.arguments {
+        for (arg, want) in call.arguments.iter().zip(sig.params.iter()) {
             let found = self.check_arg_value(&arg.value)?;
-            if !self.assignable(&found, &Type::String)
-                && !self.literal_matches(&arg.value, &Type::String)
-            {
+            if !self.assignable(&found, want) && !self.literal_matches(&arg.value, want) {
                 return Err(self
                     .err_code(
                         "E0202",
                         format!(
-                            "argument to `RegExp::compile` must be `string`, found `{}`",
+                            "argument to `{head}::{variant}` must be `{}`, found `{}`",
+                            want.name(),
                             found.name()
                         ),
                     )
                     .at(arg.value.span().clone()));
             }
         }
-        Ok(regex_compile_result_type())
+        Ok(sig.ret)
     }
 
     /// The type of one `Command`/`Child` static member as a function value
@@ -10844,27 +10863,24 @@ impl Analyzer {
     /// serves the bare-reference form (`let f = Command::shell`) and the
     /// call form's argument check.
     fn process_static_member_sig(&self, name: &str, variant: &str) -> SResult<Type> {
-        let command = || Type::Named("Command".to_string(), Vec::new());
-        let fn_sig = |params: Vec<Type>, ret: Type| Type::FnSig {
-            params,
-            ret: Some(Box::new(ret)),
-        };
-        match (name, variant) {
-            ("Command", "shell") => Ok(fn_sig(vec![Type::String], command())),
-            ("Command", "direct") => Ok(fn_sig(
-                vec![Type::String, Type::List(Box::new(Type::String))],
-                command(),
-            )),
-            ("Command", member @ ("input" | "cwd" | "env" | "timeout" | "run" | "launch")) => {
-                Err(self.err(format!(
-                    "`Command::{member}` is a method: run it on a `Command` value"
-                )))
-            }
-            ("Child", member @ ("wait" | "kill" | "pid")) => Err(self.err(format!(
-                "`Child::{member}` runs on a handle: collect the child from `launch` first"
-            ))),
-            (other, member) => Err(self.err(format!("`{other}` has no member `{member}`"))),
+        if let Some(sig) = std_static_sig(name, variant) {
+            return Ok(Type::FnSig {
+                params: sig.params,
+                ret: Some(Box::new(sig.ret)),
+            });
         }
+        if std_inherent_sig(name, variant).is_some() {
+            return Err(match name {
+                "Command" => self.err(format!(
+                    "`Command::{variant}` is a method: run it on a `Command` value"
+                )),
+                "Child" => self.err(format!(
+                    "`Child::{variant}` runs on a handle: collect the child from `launch` first"
+                )),
+                other => self.err(format!("`{other}::{variant}` is a method")),
+            });
+        }
+        Err(self.err(format!("`{name}` has no member `{variant}`")))
     }
 
     /// `Command::shell(cmd)` / `Command::direct(program, args)` — the two
@@ -10932,64 +10948,48 @@ impl Analyzer {
                 .err(format!("`{name}.{variant}` takes positional arguments"))
                 .at(call.span.clone()));
         }
-        match (name, variant) {
-            ("Response", "text") => {
-                // `text(body[, status])` — status defaults to 200 at run
-                // time; the shorthand is total.
-                if !(1..=2).contains(&call.arguments.len()) {
-                    return Err(self
-                        .err_code(
-                            "E0207",
-                            format!("expected 1 to 2 arguments, found {}", call.arguments.len()),
-                        )
-                        .at(call.span.clone()));
-                }
-                for (i, (arg, want)) in call
-                    .arguments
-                    .iter()
-                    .zip([Type::String, Type::Number].iter())
-                    .enumerate()
-                {
-                    let found = self.check_arg_value(&arg.value)?;
-                    if !self.assignable(&found, want) && !self.literal_matches(&arg.value, want) {
-                        return Err(self
-                            .err_code(
-                                "E0202",
-                                format!(
-                                    "argument {} to `{name}.{variant}` must be `{}`, found `{}`",
-                                    i + 1,
-                                    want.name(),
-                                    found.name()
-                                ),
-                            )
-                            .at(arg.value.span().clone()));
-                    }
-                }
-                Ok(Type::Named("Response".to_string(), Vec::new()))
+        let Some(sig) = std_static_sig(name, variant) else {
+            if std_inherent_sig(name, variant).is_some() {
+                return Err(self
+                    .err(format!(
+                        "`{name}.{variant}` is a method: run it on a `{name}` value"
+                    ))
+                    .at(call.span.clone()));
             }
-            ("Response", "json") => {
-                if call.arguments.len() != 1 {
-                    return Err(self
-                        .err_code(
-                            "E0207",
-                            format!("expected 1 argument, found {}", call.arguments.len()),
-                        )
-                        .at(call.span.clone()));
-                }
-                self.check_arg_value(&call.arguments[0].value)?;
-                Ok(BuiltinRet::ResultResponseErr.ty())
-            }
-            ("Response", "header")
-            | ("Request", "header" | "query_value" | "form_value")
-            | ("Server", "addr" | "serve") => Err(self
-                .err(format!(
-                    "`{name}.{variant}` is a method: run it on a `{name}` value"
-                ))
-                .at(call.span.clone())),
-            (other, member) => Err(self
-                .err(format!("`{other}` has no member `{member}`"))
-                .at(call.span.clone())),
+            return Err(self
+                .err(format!("`{name}` has no member `{variant}`"))
+                .at(call.span.clone()));
+        };
+        let max = sig.params.len();
+        let min = max - sig.optional_tail;
+        if call.arguments.len() < min || call.arguments.len() > max {
+            return Err(self
+                .err_code(
+                    "E0207",
+                    format!(
+                        "expected {min} to {max} arguments, found {}",
+                        call.arguments.len()
+                    ),
+                )
+                .at(call.span.clone()));
         }
+        for (i, (arg, want)) in call.arguments.iter().zip(sig.params.iter()).enumerate() {
+            let found = self.check_arg_value(&arg.value)?;
+            if !self.assignable(&found, want) && !self.literal_matches(&arg.value, want) {
+                return Err(self
+                    .err_code(
+                        "E0202",
+                        format!(
+                            "argument {} to `{name}.{variant}` must be `{}`, found `{}`",
+                            i + 1,
+                            want.name(),
+                            found.name()
+                        ),
+                    )
+                    .at(arg.value.span().clone()));
+            }
+        }
+        Ok(sig.ret)
     }
 
     /// The object expression of a static call on a built-in `http` data type

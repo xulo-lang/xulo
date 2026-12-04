@@ -105,8 +105,8 @@ ret = "int"
 
 以下保持手写，直到清单能表达它们：
 
-- `std::process::Command::*` / `Child::*` 的静态调用诊断；
-- `std::http::Request`/`Response`/`Server` 的静态/构造调用诊断；
+- `std::process::Command::*` / `Child::*`、`std::http::Response::*`、
+  `std::regex::RegExp::compile` 的分模块消息措辞（签名与可选尾参已由清单提供）；
 - `std::hint::black_box` 返回实参类型；
 - `any` 参数、`Task` 返回、`Never` 返回、`Result` 的特殊 `E` 类型；
 - 可选尾参（`optional_tail`）和 `null` 填充规则。

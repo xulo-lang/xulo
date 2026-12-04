@@ -563,8 +563,8 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
       并与 `signature-index.md` 校验；`xulo-semantic` 的 `std_face_members`
       与 `builtin_member` 均从清单生成（`8203652`、`804fdd6`），硬编码大表
       已删除；类型成员清单随后加入（std-spec `f322fec`），
-      `std_type_entry` 与 `std_inherent_sig` 也由清单生成。residual：
-      process/http/regex 静态调用的参数诊断仍在手写代码中。设计见
+      `std_type_entry` 与 `std_inherent_sig` 也由清单生成，静态调用的签名同样
+      取自清单。residual：静态调用的分模块消息措辞仍手写。设计见
       `docs/std-signature-manifest.md`。关联 §5.4、§10 Phase 2。
 - [x] **F4（std-spec 独立仓库）**：已接受、合并到 `main` 并推送，归档在
       `xulo-lang/std-spec` 的 `changes/archive/change-platform-profiles/`
