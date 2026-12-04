@@ -6,8 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Aligned with `spec@815edad` (specification 0.2.0), which removes the component
-layer from the language.
+Aligned with `spec@cfe348f` (specification 0.2.0), which removes the component
+layer from the language and clarifies the macro expansion cache key.
 
 ### Removed
 
