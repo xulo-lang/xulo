@@ -1,6 +1,6 @@
 # 标准库签名清单（F3 设计）
 
-**状态**：Phase 1 已接受（std-spec `00e7cdf`）；Phase 2–4 待做
+**状态**：Phase 1–2 完成（std-spec `00e7cdf`，xulo `8203652`）；Phase 3–4 待做
 **日期**：2026-12-04
 **范围**：`std-spec` 的机器可读签名清单，以及 `xulo-semantic` 的 std 表生成
 **关联**：`docs/stdlib-layering.md` §5.4、§10 Phase 2、F3
