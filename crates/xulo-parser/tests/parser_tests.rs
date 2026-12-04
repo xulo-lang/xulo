@@ -1077,13 +1077,22 @@ fn deep_else_chain_does_not_backtrack_exponentially() {
 /// spec `modules/import-export.md`: a path that stops at its head binds the
 /// namespace only under `as` — `use lib;` without one is a syntax error.
 #[test]
-fn head_only_use_requires_as_alias() {
-    let err = parse_err("use lib;\nfn main() {}");
-    assert!(
-        err.message.contains("expected `as`"),
-        "message: {}",
-        err.message
-    );
+fn head_only_use_binds_namespace() {
+    let program = parse_ok("use lib;\nfn main() {}");
+    let Statement::Use(u) = &program.statements[0] else {
+        panic!("expected a use declaration");
+    };
+    let UseTarget::Path {
+        head,
+        segments,
+        alias,
+    } = &u.target
+    else {
+        panic!("expected a path target");
+    };
+    assert!(matches!(head, PathHead::Name(name) if name == "lib"));
+    assert!(segments.is_empty());
+    assert!(alias.is_none());
 }
 
 // ---------------------------------------------------------------

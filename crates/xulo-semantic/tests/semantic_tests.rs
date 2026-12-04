@@ -6178,6 +6178,96 @@ fn std_root_use_is_e0607() {
 }
 
 #[test]
+fn bare_std_root_use_is_e0607_not_e0114() {
+    let src = r#"
+        use std;
+        fn main() {
+            print("hi")
+        }
+    "#;
+    let err = analyze_src(src).unwrap_err();
+    assert_eq!(err.code(), "E0607");
+}
+
+#[test]
+fn root_mod_std_is_e0114() {
+    let src = r#"
+        mod std { }
+        fn main() {
+            print("hi")
+        }
+    "#;
+    let err = analyze_src(src).unwrap_err();
+    assert_eq!(err.code(), "E0114");
+    assert!(
+        err.message.contains("`std` is reserved"),
+        "unexpected message: {}",
+        err.message
+    );
+}
+
+#[test]
+fn nested_mod_std_is_not_e0114() {
+    let src = r#"
+        mod outer {
+            mod std { }
+        }
+        fn main() {
+            print("hi")
+        }
+    "#;
+    analyze_src(src).expect("a submodule may be named `std`");
+}
+
+#[test]
+fn use_alias_std_is_e0114() {
+    let src = r#"
+        use std::math as std;
+        fn main() {
+            print("hi")
+        }
+    "#;
+    let err = analyze_src(src).unwrap_err();
+    assert_eq!(err.code(), "E0114");
+}
+
+#[test]
+fn use_member_alias_std_is_e0114() {
+    let src = r#"
+        use std::math::floor as std;
+        fn main() {
+            print("hi")
+        }
+    "#;
+    let err = analyze_src(src).unwrap_err();
+    assert_eq!(err.code(), "E0114");
+}
+
+#[test]
+fn use_group_alias_std_is_e0114() {
+    let src = r#"
+        use std::math::{floor as std};
+        fn main() {
+            print("hi")
+        }
+    "#;
+    let err = analyze_src(src).unwrap_err();
+    assert_eq!(err.code(), "E0114");
+}
+
+#[test]
+fn use_last_segment_std_is_e0114() {
+    let src = r#"
+        use std::math::std;
+        fn main() {
+            print("hi")
+        }
+    "#;
+    let err = analyze_src(src).unwrap_err();
+    assert_eq!(err.code(), "E0114");
+}
+
+#[test]
 fn std_unknown_module_is_e0607() {
     let src = r#"
         use std::nope::*;

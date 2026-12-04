@@ -5672,6 +5672,15 @@ impl Analyzer {
     /// binding in this file (the loader claims files and analyzes child
     /// bodies as their own modules; spec `modules/source-files.md`).
     fn check_mod(&mut self, m: &xulo_core::ast::ModDecl) -> SResult<()> {
+        if self.module_id.is_empty() && m.name == "std" {
+            return Err(self
+                .err_code(
+                    "E0114",
+                    "the name `std` is reserved for the standard library",
+                )
+                .at(m.span.clone())
+                .with_note("name the module or binding something else"));
+        }
         let child_id = if self.module_id.is_empty() {
             m.name.clone()
         } else {
@@ -5700,6 +5709,23 @@ impl Analyzer {
         self.namespaces.insert(m.name.clone(), child_id);
         if m.is_pub {
             self.own_interface.insert(m.name.clone());
+        }
+        Ok(())
+    }
+
+    /// `std` is reserved at the header (spec `modules/import-export.md`,
+    /// `E0114`): a `use`/`pub use` binding may not take it as its local name.
+    /// The bare root imports (`use std;`, `use std as x;`) are rejected as
+    /// `E0607` before this check runs.
+    fn reject_reserved_std_local(&self, local: &str, span: &std::ops::Range<usize>) -> SResult<()> {
+        if local == "std" {
+            return Err(self
+                .err_code(
+                    "E0114",
+                    "the name `std` is reserved for the standard library",
+                )
+                .at(span.clone())
+                .with_note("name the module or binding something else"));
         }
         Ok(())
     }
@@ -5738,6 +5764,7 @@ impl Analyzer {
                         xulo_core::ast::PathHead::SelfModule => "self".to_string(),
                         xulo_core::ast::PathHead::Super => "super".to_string(),
                     });
+                    self.reject_reserved_std_local(&local, &u.span)?;
                     return self.bind_namespace(&local, &id, u);
                 }
                 let local = alias
@@ -5811,6 +5838,7 @@ impl Analyzer {
                     .collect();
                 let mut contributed = std::collections::HashSet::new();
                 for (name, kind, _) in members {
+                    self.reject_reserved_std_local(&name, &u.span)?;
                     self.bind_glob_member(&id, &name, kind, u, &mut contributed)?;
                 }
                 if u.is_pub {
@@ -5999,6 +6027,7 @@ impl Analyzer {
         local: &str,
         u: &xulo_core::ast::UseDecl,
     ) -> SResult<()> {
+        self.reject_reserved_std_local(local, &u.span)?;
         let start = self.resolve_path_head(head, &u.span)?;
         // The built-in `std` tree has no module graph behind it: its
         // namespaces and members bind straight from the builtin tables

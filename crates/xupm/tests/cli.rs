@@ -122,6 +122,64 @@ fn build_failure_returns_nonzero() {
 }
 
 #[test]
+fn dependency_path_name_std_is_rejected() {
+    let dir = temp_dir();
+    write_project(
+        &dir,
+        "[package]\nname = \"demo\"\nentry = \"main.xulo\"\n\n\
+         [dependencies]\nstd = \"0.3\"\n",
+        "fn main() {}\n",
+    );
+    let out = run(&["check"], &dir);
+    assert!(
+        !out.status.success(),
+        "stdout: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("reserved for the standard library"),
+        "stderr: {stderr}"
+    );
+}
+
+#[test]
+fn std_dependency_with_alias_is_accepted() {
+    let dir = temp_dir();
+    write_project(
+        &dir,
+        "[package]\nname = \"demo\"\nentry = \"main.xulo\"\n\n\
+         [dependencies]\nstd = { version = \"0.3\", alias = \"stdlib\" }\n",
+        "fn main() {}\n",
+    );
+    let out = run(&["check"], &dir);
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn duplicate_dependency_path_name_is_rejected() {
+    let dir = temp_dir();
+    write_project(
+        &dir,
+        "[package]\nname = \"demo\"\nentry = \"main.xulo\"\n\n\
+         [dependencies]\nfirst = { version = \"1\", alias = \"shared\" }\n\
+         second = { version = \"1\", alias = \"shared\" }\n",
+        "fn main() {}\n",
+    );
+    let out = run(&["check"], &dir);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("both use the path name"),
+        "stderr: {stderr}"
+    );
+}
+
+#[test]
 fn run_uses_the_manifest_entry() {
     let dir = temp_dir();
     write_project(

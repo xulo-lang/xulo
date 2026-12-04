@@ -1,6 +1,6 @@
 //! Reading a project's `xupm.toml` and locating package/workspace roots.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 
@@ -101,6 +101,7 @@ fn read_manifest(path: &Path, root: &Path) -> Result<Manifest, String> {
     let table: toml::Table = text
         .parse()
         .map_err(|e| format!("cannot parse {}: {e}", path.display()))?;
+    validate_dependency_path_names(&table, path)?;
     let package = table.get("package").and_then(toml::Value::as_table);
     let workspace = table.get("workspace").and_then(toml::Value::as_table);
     if package.is_none() && workspace.is_none() {
@@ -140,6 +141,39 @@ fn read_manifest(path: &Path, root: &Path) -> Result<Manifest, String> {
         workspace_members,
         has_package: package.is_some(),
     })
+}
+
+/// The dependency path names a manifest maps (spec `modules/import-export.md`,
+/// “Package names and the manifest”): the key, or `alias` when present. `std`
+/// is reserved for the standard library and two dependencies may not derive
+/// one path name.
+fn validate_dependency_path_names(table: &toml::Table, path: &Path) -> Result<(), String> {
+    let Some(dependencies) = table.get("dependencies").and_then(toml::Value::as_table) else {
+        return Ok(());
+    };
+    let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
+    for (key, value) in dependencies {
+        let alias = value
+            .as_table()
+            .and_then(|dependency| dependency.get("alias"))
+            .and_then(toml::Value::as_str);
+        let path_name = alias.unwrap_or(key);
+        if path_name == "std" {
+            return Err(format!(
+                "{}: dependency `{key}` uses the path name `std`, which is reserved for \
+                 the standard library; give it an `alias` in the manifest",
+                path.display()
+            ));
+        }
+        if let Some(previous) = seen.insert(path_name, key) {
+            return Err(format!(
+                "{}: dependencies `{previous}` and `{key}` both use the path name \
+                 `{path_name}`; give one an `alias` in the manifest",
+                path.display()
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Expand one `[workspace].members` entry. A `*` stands for one path segment;

@@ -157,10 +157,11 @@ module_body = { "{" ~ (header_item | declaration)* ~ "}" }
 use_decl = { kw_use ~ kw_type? ~ use_target ~ ";" }
 pub_use = { kw_pub ~ kw_use ~ (use_target | pub_use_local) ~ ";" }
 use_target = { use_glob | use_group | use_path }
-// `use PathHead as Alias` binds the namespace itself; every other path form
-// carries at least one segment after its head.
+// `use PathHead` binds the namespace itself; a path may also carry segments
+// and an alias.
 use_path = { path_head ~ ("::" ~ identifier)+ ~ (kw_as ~ identifier)?
-    | path_head ~ kw_as ~ identifier }
+    | path_head ~ kw_as ~ identifier
+    | path_head }
 use_group = { path_head ~ ("::" ~ identifier)* ~ "::" ~ "{" ~ (use_entry ~ ("," ~ use_entry)* ~ ","?)? ~ "}" }
 use_entry = { relative_path ~ (kw_as ~ identifier)? }
 use_glob = { path_head ~ ("::" ~ identifier)* ~ "::" ~ "*" }
