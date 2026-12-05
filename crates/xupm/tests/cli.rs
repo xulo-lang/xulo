@@ -557,3 +557,13 @@ fn runs_stage1_test_file() {
         "stage 1 tests should run through xupm test:\n{stdout}"
     );
 }
+
+#[test]
+fn version_reports_the_default_std_line() {
+    let dir = temp_dir();
+    let out = run(&["--version"], &dir);
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("xupm 0.1.0"), "stdout: {stdout}");
+    assert!(stdout.contains("std 0.1"), "stdout: {stdout}");
+}

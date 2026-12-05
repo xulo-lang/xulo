@@ -1495,6 +1495,7 @@ dependencies = [
  "xulo-core",
  "xulo-examples",
  "xulo-semantic",
+ "xulo-std-face",
 ]
 
 [[package]]

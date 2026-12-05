@@ -436,6 +436,10 @@ D5 的测试全部通过；`examples/macros/macros.xulo` 无输出变化。
 **阻塞项**：`std-spec` 清单加入 `kernel` 兼容范围（跨仓库 `changes/` 提案）。
 未落地前不排期。
 
+**进度（2026-12-05）**：6a 已完成——`xulo-std-face::{STD_LINE, STD_VERSION}` 固定本 release 的
+默认 std 线，`xupm --version` 输出 `xupm <版本>` 与 `std 0.1`，`crates/xupm/tests/cli.rs`
+有集成测试。6b（读取清单的 kernel 范围并在范围外报错）仍等跨仓库字段。
+
 1. 编译器 release 固定默认 std 版本（构建时常量）。
 2. `xupm` 读取 kernel 版本与清单范围；范围不含当前编译器时报 `xupm` 错误
    （不占语言诊断码，§5.5、§9）。

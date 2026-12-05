@@ -1,7 +1,15 @@
 //! The shared manifest facts (`xulo-std-face`): modules, profiles, and the
 //! capability that gates each host member.
 
-use xulo_std_face::{Profile, member_capability, module_info, resource_for_member};
+use xulo_std_face::{
+    Profile, STD_LINE, STD_VERSION, member_capability, module_info, resource_for_member,
+};
+
+#[test]
+fn the_release_fixes_one_std_line() {
+    assert!(STD_VERSION.starts_with(STD_LINE), "{STD_VERSION} not in {STD_LINE}");
+    assert_eq!(STD_LINE.split('.').count(), 2);
+}
 
 #[test]
 fn host_modules_are_gated_as_a_whole() {

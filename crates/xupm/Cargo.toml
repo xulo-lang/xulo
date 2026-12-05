@@ -27,6 +27,7 @@ xulo-cli = { workspace = true }
 xulo-compiler = { workspace = true }
 xulo-core = { workspace = true }
 xulo-semantic = { workspace = true }
+xulo-std-face = { workspace = true }
 
 [dev-dependencies]
 xulo-examples = { path = "../xulo-examples" }

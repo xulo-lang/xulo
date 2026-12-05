@@ -12,10 +12,12 @@ use crate::manifest;
 #[derive(Parser)]
 #[command(
     name = "xupm",
-    version,
     about = "Xulo package manager: resolve, fetch, and build projects"
 )]
 pub struct Cli {
+    /// Print the toolchain version and the default std line
+    #[arg(long = "version", short = 'V', global = true)]
+    pub version: bool,
     #[command(subcommand)]
     pub command: Option<Commands>,
 }
@@ -97,6 +99,11 @@ pub enum Commands {
 
 pub fn run() -> ExitCode {
     let cli = Cli::parse();
+    if cli.version {
+        println!("xupm {}", env!("CARGO_PKG_VERSION"));
+        println!("std {}", xulo_std_face::STD_LINE);
+        return ExitCode::SUCCESS;
+    }
     let Some(command) = cli.command else {
         Cli::command().print_help().ok();
         println!();

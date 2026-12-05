@@ -10,6 +10,14 @@
 
 use std::sync::OnceLock;
 
+/// The std compatibility line this compiler release fixes (ADR §5.5).
+/// A patch release inside the line is resolved by the toolchain, not
+/// negotiated per program.
+pub const STD_LINE: &str = "0.1";
+
+/// The default std version shipped with this compiler release.
+pub const STD_VERSION: &str = "0.1.0";
+
 /// The std manifest, compiled into the binary. Builds already require the
 /// `std-spec` submodule (`xulo-semantic` includes the same file).
 const MANIFEST: &str = include_str!(concat!(
