@@ -212,12 +212,9 @@ xupm xulo remove <ver>          # 清理
 # xupm 自身
 xupm upgrade
 
-# 新建、edition 与临时版本
+# 新建与临时版本
 xupm new <path>                 # 写入当前最新 edition
 xupm build --xulo-version <ver> # 临时指定实现版本，不写 lock
-xupm edition                    # 显示 current / available，及缺省解析结果
-xupm edition diff <a> <b>       # 列出破坏性变更
-xupm edition set <year>         # 显式迁移
 ```
 
 规则：
@@ -235,6 +232,10 @@ xupm edition set <year>         # 显式迁移
   与项目 lock 互相矛盾。
 - `xupm xulo use` 校验目标版本支持项目的所有 edition；不支持时报
   `edition-unsupported`，不写 lock。
+- **edition 没有子命令**：修改 edition 就是编辑 `xupm.toml`，然后 `xupm check`
+  按新规则检查；差异清单与迁移说明由 `spec` 的 edition 文档发布，实现支持的
+  窗口用 `xulo --version` 查看。将来若提供自动改写，命令应叫 `xupm edition
+  migrate`，并真正修改代码。
 
 ---
 
