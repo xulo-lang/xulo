@@ -780,3 +780,43 @@ fn main() {
     );
     assert_eq!(out[0], "true");
 }
+
+#[test]
+fn ast_call_function_with_a_plain_function_is_e1005() {
+    assert_eq!(
+        err_code(
+            r#"
+fn helper(): int { 1 }
+#[macro]
+fn use_it(input: ast::FunctionInput): Result<ast::FunctionOutput, ast::MacroFailure> {
+  let out = ast::call_function("helper", input)?
+  return out
+}
+fn main() { let _ = use_it!() }
+"#
+        ),
+        "E1005"
+    );
+}
+
+#[test]
+fn ast_call_function_with_a_derive_macro_is_e1006() {
+    assert_eq!(
+        err_code(
+            r#"
+trait Model { fn model(self): int }
+#[macro_derive(Model)]
+fn derive_model(input: ast::DeriveInput): Result<ast::DeriveOutput, ast::MacroFailure> {
+  return Result::Ok(ast::DeriveOutput(items: ast::quote! { fn extra(): int { 1 } }))
+}
+#[macro]
+fn use_it(input: ast::FunctionInput): Result<ast::FunctionOutput, ast::MacroFailure> {
+  let out = ast::call_function("Model", input)?
+  return out
+}
+fn main() { let _ = use_it!() }
+"#
+        ),
+        "E1006"
+    );
+}
