@@ -319,11 +319,15 @@ pub trait Process {
   端口句柄本身是零大小包装，不持有状态。
 - id 由 `AtomicI64` / `AtomicU64` 单调分配，**永不复用**；关闭后的旧 id 不会
   命中新连接/新子进程。
-- 释放是显式的：`sock_close`；`Child::wait`（或 `kill` + `wait`）。
-- **没有“port 被丢弃时自动释放”**：注册表不随 `Rc` 析构清空；进程退出时由 OS 回收。
-  解释器/测试若需要批量清理，应显式关闭。
-- `wait` 后 port 仍保留该子进程的状态（用于 `kill` 的 spent 判定和 pid 事实），
-  但不再接受第二次 `wait`。
+- `net` 的释放是 `sock_close`；子进程的释放是 `wait`（reap、排空管道、标记 spent）。
+  `kill` 只发信号，不 reap、不释放；`kill` 之后仍需 `wait` 才能收尸并进入 spent 状态。
+- `wait` 后 port 保留该子进程的状态（`spent` 标记、已结束状态、display/timeout），
+  但不再接受第二次 `wait`；**pid 不在 port 里**，它由
+  `xulo-std::process::ChildHandle { id, pid }` 持有，launch 后一直可答。
+- **没有“port 被丢弃时自动释放”**：注册表不随 `Rc` 析构清空，也不在 `wait` 后删除
+  （保留 spent 诊断，并保证 id 不复用）；进程退出时由 OS 回收。
+  因此“释放”指子进程被 reap / socket 被关闭，不表示注册表条目消失。
+- 解释器/测试若需要批量清理，应显式 `sock_close`；进程句柄没有批量清理 API。
 
 ---
 
@@ -363,5 +367,5 @@ pub trait Process {
    入口/panic 语义，另行提案。
 2. **路径沙箱**：`fs` 的根目录限制、`process` 的命令白名单；当前明确为非目标。
 3. **异步 I/O**：阻塞模型下的 `timeout` 轮询是否有更高效实现。
-4. **句柄表增长**：`process` 保留 spent 状态（pid 事实）会让表随 launch 次数增长；
-   若将来需要，可加“已收集句柄”的压缩策略，但不得复用 id。
+4. **句柄表增长**：`process` 保留 spent 状态（用于 spent 诊断与 id 不复用）会让表随
+   launch 次数增长；若将来需要，可加“已收集句柄”的压缩策略，但不得复用 id。
