@@ -1,4 +1,4 @@
-# 宏展开缓存：实现提案（v2）
+# 宏展开缓存：实现提案（v3）
 
 **状态**：提案（实现前评审）
 **日期**：2026-12-05
@@ -7,11 +7,11 @@
 **范围**：`xulo-runtime` 的宏展开器（`crates/xulo-runtime/src/macro_system.rs`）及其
 在 `xulo-compiler` 的调用方
 
-> **v2 修订**：实现哈希改为覆盖**整个已装载包树**（跨 module 的超集），并新增
-> `MacroWorld` 提供跨 module 程序；实现键加入定义属性/宏名/quota 键；输入改为
-> “128 位哈希 + 完整规范字节比较”；统一使用自实现的稳定 128 位哈希；quota 比较
-> 覆盖 step/memory/depth；观察比较定义为结构相等；补充 API 签名、相位 C 的构建标识
-> 与跨 module 测试。
+> **v3 修订**：明确 `MacroWorld` 的完整性来自 `xulo-compiler::module::load` 在
+> `expand_macros` 之前完成整棵模块树的解析（`module.rs:171-172`）；说明哈希基于
+> **已解析**而非已检查的 AST，未解析的可达调用目标使宏不可缓存；实现哈希按模块
+> 计算一次、按 world 快照合并；把实现哈希碰撞的“无声错误复用”写进风险；明确
+> 身份型结果的动态不可缓存标记；用 `ExpansionContext` 收拢参数。
 
 > **前置结论**：`spec/builtins/cache.md` 明确“编译器 MAY 禁用缓存而不改变语言”。
 > 当前仓库没有任何缓存实现，因此现状是合规的；本提案是一个**可选优化**，不是
@@ -30,6 +30,9 @@
 - `MacroDef`（`:48`）有 `exec_base: Option<Rc<Program>>`，**只指向定义模块**；
   跨 module 的 helper 程序目前拿不到——这是本提案要补的前置能力。
 - `QuotaState`（`:422`）记录 step/memory/depth 用量；`compile_date()` 在 `:2369`。
+- **装载顺序**：`load_with_capabilities` 先 `walk` 完整个模块树（`module.rs:125-162`），
+  再调用 `expand_macros`（`:172`）。因此展开开始时 `MacroWorld` 可以包含**全部**
+  模块；此时模块是**已解析、未做类型检查**的 AST（检查在 `analyze` 里，晚于展开）。
 - 规范要求缓存对语言透明；一个包树的一次编译内可以复用，跨编译不要求持久化。
 
 ## 2. 目标与非目标
@@ -93,35 +96,36 @@ pub struct MacroCache {
 }
 ```
 
-新入口（旧签名保留为“空 world + 一次性 cache”的包装，避免破坏调用方）：
+新入口收拢参数，避免 8 个位置参数：
 
 ```rust
-pub fn expand_program_with_cache(
-    program: &mut Program,
-    source: &str,
-    file: &str,
-    world: &MacroWorld,
-    cache: &Rc<RefCell<MacroCache>>,
-) -> Result<(), XuloError>;
+pub struct ExpansionContext<'a> {
+    pub imports: &'a [(String, MacroDef)],
+    pub qualified: &'a [(String, MacroDef)],
+    pub private_qualified: &'a HashSet<String>,
+    pub world: &'a MacroWorld,
+    pub cache: &'a Rc<RefCell<MacroCache>>,
+}
 
-pub fn expand_program_with_imports_and_cache(
+pub fn expand_program_in(
     program: &mut Program,
     source: &str,
     file: &str,
-    imports: &[(String, MacroDef)],
-    qualified: &[(String, MacroDef)],
-    private_qualified: &HashSet<String>,
-    world: &MacroWorld,
-    cache: &Rc<RefCell<MacroCache>>,
+    ctx: &ExpansionContext<'_>,
 ) -> Result<(), XuloError>;
 ```
 
-`expand_program`/`expand_program_with_imports` 保留原签名，内部构造
-`MacroWorld { modules: vec![本模块] }` 和一个不共享的 `MacroCache`，因此不改变现有
-调用方的行为。
+`expand_program`/`expand_program_with_imports` 保留原签名：
 
-`MacroDef` 增加 `module: String`（定义 module 的限定路径）；限定宏名由
-`module + "::" + name` 组成。
+- `expand_program`：单文件入口，构造 `MacroWorld { modules: vec![本模块] }` 和一次性
+  `MacroCache`（不共享，等价于“不缓存”）；
+- `expand_program_with_imports`：构造同样的空 world/cache，内部调用
+  `expand_program_in`，行为与现状一致。
+
+`MacroWorld` 由 `xulo-compiler::module::expand_macros` 创建一次：遍历
+`loader.modules` 的**当前**程序（全部模块在 `walk` 后已存在），构造
+`ModuleProgram { path, program: Rc<Program> }`；`MacroDef` 增加 `module: String`
+（定义 module 的限定路径），限定宏名由 `module + "::" + name` 组成。
 
 ### 4.2 键的计算
 
@@ -137,13 +141,22 @@ pub fn expand_program_with_imports_and_cache(
    - **比较规则**：结果按 `ast::Value` 的**结构相等**比较（节点 kind/字段/span、
      列表/映射/集合按内容），不使用 `Rc::ptr_eq`；若某个结果含无法结构比较的
      身份型值（函数、宿主句柄、`Ptr`），该宏标记为不可缓存。
-4. **实现哈希**：相位 A 对 `MacroWorld` 中**全部已装载模块**做规范化编码并哈希——
-   这是“传递可达 module”的**超集**，因此跨 module 的 helper 改动一定失效；代价是
-   命中率降低，相位 B 再按静态调用图/import 闭包收紧。编码包含：
-   - 所有模块的已检查声明与函数体（含 span 与字符串）；
-   - 宏定义属性名、宏名/`Target`、`option` 的 quota 键（`max_steps`/`max_memory`/
-     `max_depth`）；
-   - `ast::call_*` 字面量目标（已在函数体中，重复包含无害）。
+4. **实现哈希**：在 `expand_macros` 开始时对 `MacroWorld` 的**全部模块**做一次规范化
+   编码并哈希——这是“传递可达 module”的超集，因此跨 module 的 helper 改动一定失效。
+   - **完整性前提**：`load` 在展开前已 `walk` 完整个模块树（`module.rs:125-172`），
+     所以 `MacroWorld` 是可达 module 的超集；模块此时是**已解析** AST（类型检查在
+     展开之后），实现哈希基于语法树而不是 checked body。规范说的 “checked
+     definition” 在此架构下用解析 AST 近似：任何改变函数体的编辑都会改变解析 AST
+     （只改空白/注释才可能共享，与规范的输入规则一致）。
+   - **不可解析的可达目标**：宏实现的可达调用若无法在 world 中解析（例如依赖另一个
+     宏生成的函数名、或动态目标），该宏标记为不可缓存。这条覆盖“展开生成代码”的
+     边角，避免哈希漏掉实际执行的 body。
+   - **成本**：每个模块的规范编码/哈希在 `ModuleProgram` 中用 `OnceLock` 缓存一次；
+     `MacroWorld` 在 `expand_macros` 开始时把各模块哈希合并成 world 指纹。每次
+     `invoke_macro` 只读指纹，不重新编码整个 world。
+   - 编码内容：所有模块的声明与函数体（含 span 与字符串）；宏定义属性名、宏名/
+     `Target`、quota 键（`max_steps`/`max_memory`/`max_depth`）；字面量
+     `ast::call_*` 目标（已在函数体中，重复包含无害）。
 5. **编译器版本**：`env!("CARGO_PKG_VERSION")`。
 6. **编译日期**：`compile_date()` 的字符串（UTC 日期）。
 
@@ -175,6 +188,9 @@ Entry {
 - 每个 `ast::call_function/call_derive/call_attribute` 的第一个实参必须是字符串
   字面量；否则该实现标记为“不可缓存”，既不查缓存也不写缓存。
 - 计算名仍合法，只是放弃复用。
+- **结果不能结构比较**（miss 时遇到函数、宿主句柄、`Ptr` 等身份型值）：本次不写入，
+  并把该宏加入本次编译的 `uncacheable` 集合；之后同一次编译内该宏不再查/写缓存。
+  采用“按宏”而不是“按输入”的保守标记，避免同一宏的不同输入产生不一致的缓存状态。
 
 ### 4.5 Quota
 
@@ -221,7 +237,9 @@ Entry {
 
 **相位 A：键 + 观察记录 + 进程内缓存（本次提案的实现范围）**
 
-- `MacroWorld`、`MacroDef.module`、`MacroCache`、稳定 128 位哈希；
+- `MacroWorld`、`MacroDef.module`、`MacroCache`、`ExpansionContext`、稳定 128 位
+  哈希；
+- 按模块 `OnceLock` 缓存编码，world 指纹在 `expand_macros` 开始时合并一次；
 - 输入规范编码 + 逐字节比较；
 - 实现哈希取“全部已装载模块”的超集；
 - 观察记录/重放/结构比较、可缓存性、quota（三维）；
@@ -273,7 +291,12 @@ Entry {
 
 - **正确性**：键漏项会导致错误复用；因此相位 A 的实现哈希取“全部模块”的超集，
   观察结果必须重放并结构比较。评审时应逐项对照 `cache.md` §Key/§Invalidation。
-- **性能**：哈希整棵包树可能比执行更贵；相位 A 先测量命中率/耗时，再决定默认开关。
+- **实现哈希碰撞**：128 位碰撞会产生**无声的错误复用**（不是像输入那样退化成
+  miss）。接受该残余风险（~2^-128）；若相位 B/C 需要更强保证，可保存实现编码的
+  完整字节做命中比较，或升到 256 位。
+- **性能**：哈希整棵包树可能比执行更贵；但每模块只哈希一次、world 指纹在展开期
+  只合并一次，单次 `invoke_macro` 不重算。相位 A 仍先测量命中率/耗时，再决定默认
+  开关。
 - **内存**：条目保存 AST 与输入字节；相位 B 加上限。
 - **并发**：`Rc<RefCell<MacroCache>>` 只适用于单线程解释器；若将来并行编译，
   需改成 `Arc` + 锁或线程本地缓存。
@@ -288,7 +311,13 @@ Entry {
    `DefaultHasher`。
 2. **跨 module 程序来源**：`MacroWorld` 由编译器在包树装载时提供；`MacroDef` 增加
    `module` 字段。`exec_base` 只能覆盖定义模块，不足以解决跨 module 可达。
-3. **碰撞**：输入保存完整规范字节并逐字节比较；实现哈希接受 128 位残余风险。
+3. **完整性**：`load` 在 `expand_macros` 之前已解析整棵模块树，所以 world 是可达
+   module 的超集；实现哈希基于解析 AST（展开早于类型检查），无法解析的可达调用目标
+   使宏不可缓存。
+4. **碰撞**：输入保存完整规范字节并逐字节比较；实现哈希接受 128 位残余风险
+   （会表现为无声的错误复用，见 §8）。
+5. **参数收拢**：`ExpansionContext` 持有 imports/qualified/private/world/cache；旧
+   `expand_program*` 保留为空 world + 一次性 cache 的包装。
 
 **开放问题**
 
@@ -303,7 +332,8 @@ Entry {
 
 ## 10. 验收
 
-- 相位 A 的测试全绿，包含**跨 module helper 改动**的失效用例；
+- 相位 A 的测试全绿，包含**跨 module helper 改动**的失效用例（证明 world 在展开前
+  已覆盖全部模块）；
 - 命中与未命中的 AST/诊断一致；输入碰撞不会误命中（逐字节比较）；
 - 缓存禁用时行为与现状一致；
 - 不改变宏沙箱、quota、诊断码或 std 分层；
