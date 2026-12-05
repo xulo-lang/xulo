@@ -34,6 +34,11 @@ fn pure_modules_do_not_reach_the_host() {
             "std::time::Instant",
             "std::process::",
             "std::env::",
+            "std::thread",
+            "std::net::",
+            "std::io::",
+            "std::os::",
+            "std::sync::",
             "xulo_port_host",
         ] {
             assert!(
