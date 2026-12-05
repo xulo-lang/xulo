@@ -241,6 +241,35 @@ fn hostless_profile_accepts_pure_modules() {
 }
 
 #[test]
+fn hostless_profile_filters_the_math_glob_face() {
+    let dir = temp_dir();
+    write_project(
+        &dir,
+        "[package]\nname = \"demo\"\nentry = \"main.xulo\"\n",
+        "use std::math::*;\nfn main() {\n    random()\n}\n",
+    );
+    let out = run(&["check", "--profile", "hostless"], &dir);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("random"),
+        "the unavailable member must not bind: {stderr}"
+    );
+
+    write_project(
+        &dir,
+        "[package]\nname = \"demo\"\nentry = \"main.xulo\"\n",
+        "use std::math::*;\nfn main() {\n    floor(1.5)\n}\n",
+    );
+    let pure = run(&["check", "--profile", "hostless"], &dir);
+    assert!(
+        pure.status.success(),
+        "the pure face members still bind: {}",
+        String::from_utf8_lossy(&pure.stderr)
+    );
+}
+
+#[test]
 fn run_uses_the_manifest_entry() {
     let dir = temp_dir();
     write_project(

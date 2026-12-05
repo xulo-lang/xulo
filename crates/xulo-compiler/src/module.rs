@@ -18,8 +18,8 @@ use xulo_core::ast::{ExportItem, PathHead, Program, Statement, UseDecl, UseTarge
 use xulo_core::error::{ErrorKind, XuloError};
 use xulo_runtime::macro_system::{MacroDef, collect_macros, expand_program_with_imports};
 use xulo_semantic::{
-    AnalysisResult, FaceKind, FaceName, ModuleFace, ModuleWorld, UseBinding, analyze_module_with,
-    child_module_id, module_face,
+    AnalysisResult, Capabilities, FaceKind, FaceName, ModuleFace, ModuleWorld, UseBinding,
+    analyze_module_with, child_module_id, module_face,
 };
 
 /// One loaded module, in structural initialization order (post-order of the
@@ -77,11 +77,31 @@ pub fn compile_file(entry: &Path) -> Result<Vec<XuloError>, XuloError> {
     Ok(warnings)
 }
 
+/// Load and check a package for a target with `capabilities`, without
+/// emitting code. Used by the toolchain's `--profile` gate; a missing
+/// capability surfaces as a code-less toolchain error.
+pub fn check_with_capabilities(
+    entry: &Path,
+    capabilities: Capabilities,
+) -> Result<Vec<XuloError>, XuloError> {
+    let mut loaded = load_with_capabilities(entry, capabilities)?;
+    analyze(&mut loaded, true)
+}
+
 /// Load the entry package's module tree: declared manifest dependencies
 /// first (each its own package, post-order), then the package grown from
 /// `entry` itself. Faces are extracted and the `pub use` fixpoint completes
 /// re-exports; phase-2 analysis runs in [`analyze`].
 pub fn load(entry: &Path) -> Result<LoadedModules, XuloError> {
+    load_with_capabilities(entry, Capabilities::host())
+}
+
+/// Load the module tree for a target with the given capability set. The
+/// capabilities gate std host modules and member-level gates during analysis.
+pub fn load_with_capabilities(
+    entry: &Path,
+    capabilities: Capabilities,
+) -> Result<LoadedModules, XuloError> {
     let entry = entry.canonicalize().map_err(|e| {
         XuloError::new(
             ErrorKind::Io,
@@ -150,7 +170,8 @@ pub fn load(entry: &Path) -> Result<LoadedModules, XuloError> {
     // part of every module's interface.
     let raw_world = build_world(&loader)?;
     expand_macros(&mut loader, &raw_world)?;
-    let world = build_world(&loader)?;
+    let mut world = build_world(&loader)?;
+    world.capabilities = capabilities.clone();
     Ok(LoadedModules {
         modules: loader.modules,
         entry: entry_idx,

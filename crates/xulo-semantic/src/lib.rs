@@ -2118,6 +2118,7 @@ pub(crate) struct ImplRecord {
 
 pub struct Analyzer {
     table: SymbolTable,
+    capabilities: Capabilities,
     current_return: Option<Type>,
     /// Whether the current function declared a return type (docs §21.2: only
     /// then does a trailing expression count as its implicit return).
@@ -2943,6 +2944,48 @@ fn face_export(face: &mut ModuleFace, item: &ExportItem) {
 /// (the root module's id is [`ModuleWorld::root`]), the manifest's
 /// dependency path names, and the structural initialization order
 /// (spec `modules/import-export.md`, `modules/visibility.md`).
+/// The capabilities a target supplies. `host()` is the default for single-file
+/// analysis and the normal build; `empty()` is a hostless target.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Capabilities {
+    supplied: std::collections::HashSet<String>,
+}
+
+impl Default for Capabilities {
+    fn default() -> Self {
+        Self::host()
+    }
+}
+
+impl Capabilities {
+    pub fn host() -> Self {
+        const HOST: [&str; 7] = ["clock", "entropy", "fs", "io", "net", "os", "process"];
+        Self {
+            supplied: HOST.into_iter().map(str::to_string).collect(),
+        }
+    }
+
+    pub fn empty() -> Self {
+        Self {
+            supplied: std::collections::HashSet::new(),
+        }
+    }
+
+    pub fn with<I, S>(capabilities: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        Self {
+            supplied: capabilities.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    pub fn supplies(&self, capability: &str) -> bool {
+        self.supplied.contains(capability)
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ModuleWorld {
     pub modules: HashMap<String, ModuleFace>,
@@ -2957,6 +3000,8 @@ pub struct ModuleWorld {
     /// Whether to enforce the entry-point rules on the root module
     /// (`E0608`/`E0609`; the run command, not the checker on libraries).
     pub check_entry: bool,
+    /// The target's capability set; host by default.
+    pub capabilities: Capabilities,
 }
 
 impl ModuleWorld {
@@ -3058,6 +3103,9 @@ fn run_analysis(
         lenient,
         first_error: None,
         table: SymbolTable::new(),
+        capabilities: world
+            .map(|w| w.capabilities.clone())
+            .unwrap_or_else(Capabilities::host),
         current_return: None,
         declared_return: false,
         regex_names: std::collections::HashSet::new(),
@@ -5898,6 +5946,46 @@ impl Analyzer {
         Ok(())
     }
 
+    /// The F8 capability gate: a host module whose required capability the
+    /// target does not supply is a toolchain error, not a language diagnostic.
+    fn std_module_gate(&self, module: &str) -> SResult<()> {
+        let Some(caps) = std_module_capabilities(module) else {
+            return Ok(());
+        };
+        if let Some(capability) = caps
+            .required
+            .iter()
+            .find(|capability| !self.capabilities.supplies(capability))
+        {
+            return Err(XuloError::toolchain(format!(
+                "capability-unavailable: std::{module} requires the {capability} capability"
+            ))
+            .with_note(format!(
+                "this target does not provide the {capability} capability"
+            )));
+        }
+        Ok(())
+    }
+
+    fn std_member_gate(&self, module: &str, member: &str) -> SResult<()> {
+        if let Some(capability) = std_member_capability(module, member)
+            && !self.capabilities.supplies(&capability)
+        {
+            return Err(XuloError::toolchain(format!(
+                "capability-unavailable: std::{module}::{member} requires the {capability} capability"
+            ))
+            .with_note(format!(
+                "this target does not provide the {capability} capability"
+            )));
+        }
+        Ok(())
+    }
+
+    fn std_member_available(&self, module: &str, member: &str) -> bool {
+        std_member_capability(module, member)
+            .is_none_or(|capability| self.capabilities.supplies(&capability))
+    }
+
     /// `std` is reserved at the header (spec `modules/import-export.md`,
     /// `E0114`): a `use`/`pub use` binding may not take it as its local name.
     /// The bare root imports (`use std;`, `use std as x;`) are rejected as
@@ -6333,6 +6421,7 @@ impl Analyzer {
         local: &str,
         u: &xulo_core::ast::UseDecl,
     ) -> SResult<()> {
+        self.std_module_gate("regex")?;
         if segments.len() != 1 {
             return Err(self
                 .err_code(
@@ -6402,6 +6491,7 @@ impl Analyzer {
         local: &str,
         u: &xulo_core::ast::UseDecl,
     ) -> SResult<()> {
+        self.std_module_gate("process")?;
         if segments.len() != 1 {
             return Err(self
                 .err_code(
@@ -6444,6 +6534,7 @@ impl Analyzer {
         local: &str,
         u: &xulo_core::ast::UseDecl,
     ) -> SResult<()> {
+        self.std_module_gate("http")?;
         if segments.len() != 1 {
             return Err(self
                 .err_code(
@@ -6494,6 +6585,7 @@ impl Analyzer {
                 )
                 .at(u.span.clone()));
         };
+        self.std_module_gate(&module)?;
         // From the `std` root the module is the first segment and the member
         // follows it; from an already-resolved std id every segment is a member.
         let rest: &[String] = if start == BUILTIN_STD {
@@ -6527,6 +6619,7 @@ impl Analyzer {
                 .err_code("E0607", format!("cannot resolve `{}`", rest.join("::")))
                 .at(u.span.clone()));
         }
+        self.std_member_gate(&module, member)?;
         if module == "regex" {
             return self.bind_regex_member(std::slice::from_ref(member), local, u);
         }
@@ -6543,11 +6636,16 @@ impl Analyzer {
     /// Bind every public member of one built-in std module
     /// (`use std::math::*`, `use m::*` on a std alias).
     fn bind_std_glob(&mut self, module: &str, u: &xulo_core::ast::UseDecl) -> SResult<()> {
+        self.std_module_gate(module)?;
         let Some(members) = std_face_members(module) else {
             return Err(self
                 .err_code("E0607", format!("cannot resolve `std::{module}`"))
                 .at(u.span.clone()));
         };
+        let members: Vec<_> = members
+            .into_iter()
+            .filter(|(name, _)| self.std_member_available(module, name))
+            .collect();
         let mut contributed = std::collections::HashSet::new();
         for (name, kind) in members {
             if kind == FaceKind::Type {
@@ -11124,6 +11222,10 @@ impl Analyzer {
     /// `builtins/intrinsic-functions.md`). Arity is `E0207` and an
     /// inadmissible argument `E0202` (spec `expressions/calls.md`).
     fn check_builtin_fn_call(&mut self, ns: &str, member: &str, call: &Call) -> SResult<Type> {
+        if let Some(module) = ns.strip_prefix("std::") {
+            self.std_module_gate(module)?;
+            self.std_member_gate(module, member)?;
+        }
         // Namespace members of the intrinsic tables declare no type
         // parameters; the `Head::member` dispatch already guards this, kept
         // here so any future entry point is covered too.
@@ -11254,6 +11356,8 @@ impl Analyzer {
                 )
                 .at(call.span.clone()));
         };
+        self.std_module_gate(module)?;
+        self.std_member_gate(module, member.split("::").next().unwrap_or(member))?;
         // `std::process::Command::shell(…)` / `Child::wait(…)`: the built-in
         // process types' static form (the module path needs no import), the
         // same dispatch the imported-name form takes.

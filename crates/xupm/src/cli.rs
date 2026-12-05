@@ -497,9 +497,11 @@ fn check_project(
 /// Run the F8 gate before the compiler: an unavailable module or member is a
 /// toolchain error (`capability-unavailable`), not a language diagnostic.
 fn capability_gate(entry: &Path, profile: capabilities::Profile) -> bool {
+    if profile == capabilities::Profile::Host {
+        return true;
+    }
     match capabilities::check(entry, profile) {
-        Some(unavailable) => {
-            let err = XuloError::toolchain(unavailable.message()).with_note(unavailable.note());
+        Some(err) => {
             eprintln!("{}", xulo_core::diagnostics::render(&err, None));
             false
         }
