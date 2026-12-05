@@ -1162,11 +1162,24 @@ pub(super) fn native_io_read(_interp: &Interpreter, args: &[Value]) -> Result<Va
     ))
 }
 
+/// The `std::os` namespace of process / host identity, the working
+/// directory, and the environment: the `os` capability (ADR §4.7).
+fn os_capability<'a>(
+    interp: &'a Interpreter,
+    member: &'static str,
+) -> Result<&'a dyn xulo_port_api::Os, RunError> {
+    interp
+        .capabilities()
+        .os()
+        .ok_or_else(|| capability_unavailable(member, "os"))
+}
+
 /// `std::os::getenv(name)`: the variable's value, or `Result::Ok(null)` when
 /// unset — the optional-string shape a program matches like `read_line`.
-pub(super) fn native_os_getenv(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_os_getenv(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let name = builtin_str_arg(args, 0, "std::os::getenv")?;
-    Ok(std_result(xulo_std::os::getenv(&name).map(
+    let os = os_capability(interp, "std::os::getenv")?;
+    Ok(std_result(xulo_std::os::getenv(os, &name).map(
         |opt| match opt {
             Some(value) => Value::String(value.into()),
             None => Value::Null,
@@ -1176,81 +1189,93 @@ pub(super) fn native_os_getenv(_interp: &Interpreter, args: &[Value]) -> Result<
 
 /// `std::os::setenv(name, value)`: set the variable for this process, or
 /// `Err(...)` for a name the OS would reject (empty, contains `=`).
-pub(super) fn native_os_setenv(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_os_setenv(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let name = builtin_str_arg(args, 0, "std::os::setenv")?;
     let value = builtin_str_arg(args, 1, "std::os::setenv")?;
+    let os = os_capability(interp, "std::os::setenv")?;
     Ok(std_result(
-        xulo_std::os::setenv(&name, &value).map(|()| Value::Null),
+        xulo_std::os::setenv(os, &name, &value).map(|()| Value::Null),
     ))
 }
 
 /// `std::os::cwd()`: the current working directory as a string.
-pub(super) fn native_os_cwd(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_os_cwd(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     no_arg_guard(args, "std::os::cwd")?;
+    let os = os_capability(interp, "std::os::cwd")?;
     Ok(std_result(
-        xulo_std::os::cwd().map(|path| Value::String(path.into())),
+        xulo_std::os::cwd(os).map(|path| Value::String(path.into())),
     ))
 }
 
 /// `std::os::chdir(path)`: change the working directory, or `Err(...)` for a
 /// missing / unreadable path.
-pub(super) fn native_os_chdir(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_os_chdir(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::os::chdir")?;
-    Ok(std_result(xulo_std::os::chdir(&path).map(|()| Value::Null)))
+    let os = os_capability(interp, "std::os::chdir")?;
+    Ok(std_result(
+        xulo_std::os::chdir(os, &path).map(|()| Value::Null),
+    ))
 }
 
 /// `std::os::unsetenv(name)`: remove a variable, or `Err(...)`.
-pub(super) fn native_os_unsetenv(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_os_unsetenv(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let name = builtin_str_arg(args, 0, "std::os::unsetenv")?;
+    let os = os_capability(interp, "std::os::unsetenv")?;
     Ok(std_result(
-        xulo_std::os::unsetenv(&name).map(|()| Value::Null),
+        xulo_std::os::unsetenv(os, &name).map(|()| Value::Null),
     ))
 }
 
 /// `std::os::tmp_dir()`: the host's temporary directory — total.
-pub(super) fn native_os_tmp_dir(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_os_tmp_dir(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     no_arg_guard(args, "std::os::tmp_dir")?;
-    Ok(Value::String(xulo_std::os::tmp_dir().into()))
+    let os = os_capability(interp, "std::os::tmp_dir")?;
+    Ok(Value::String(xulo_std::os::tmp_dir(os).into()))
 }
 
 /// `std::os::home_dir()` / `host_name()` / `user_name()` / `exec_path()`:
 /// `Result<string, Error>`.
 pub(super) fn native_os_string_result(
     name: &'static str,
-    f: fn() -> Result<String, String>,
+    f: fn(&dyn xulo_port_api::Os) -> Result<String, String>,
 ) -> impl Fn(&Interpreter, &[Value]) -> Result<Value, RunError> {
-    move |_interp, args| {
+    move |interp, args| {
         no_arg_guard(args, name)?;
-        Ok(std_result(f().map(|value| Value::String(value.into()))))
+        let os = os_capability(interp, name)?;
+        Ok(std_result(f(os).map(|value| Value::String(value.into()))))
     }
 }
 
 /// `std::os::cpu_count()`: the logical processors available — total.
 pub(super) fn native_os_cpu_count(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     no_arg_guard(args, "std::os::cpu_count")?;
-    Ok(Value::Int(xulo_std::os::cpu_count() as i64))
+    let os = os_capability(interp, "std::os::cpu_count")?;
+    Ok(Value::Int(xulo_std::os::cpu_count(os)))
 }
 
 /// `std::os::pid()`: the process id — total, so no `Result` wraps it.
-pub(super) fn native_os_pid(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_os_pid(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     no_arg_guard(args, "std::os::pid")?;
-    Ok(Value::Int(xulo_std::os::pid() as i64))
+    let os = os_capability(interp, "std::os::pid")?;
+    Ok(Value::Int(xulo_std::os::pid(os)))
 }
 
 /// `std::os::platform()`: the OS family (`"linux"`, `"macos"`, …) — total.
-pub(super) fn native_os_platform(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_os_platform(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     no_arg_guard(args, "std::os::platform")?;
-    Ok(Value::String(xulo_std::os::platform().into()))
+    let os = os_capability(interp, "std::os::platform")?;
+    Ok(Value::String(xulo_std::os::platform(os).into()))
 }
 
 /// `std::os::arch()`: the CPU architecture (`"x86_64"`, `"aarch64"`, …) —
 /// total.
-pub(super) fn native_os_arch(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_os_arch(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     no_arg_guard(args, "std::os::arch")?;
-    Ok(Value::String(xulo_std::os::arch().into()))
+    let os = os_capability(interp, "std::os::arch")?;
+    Ok(Value::String(xulo_std::os::arch(os).into()))
 }
 
 /// `std::path::join(a, b)`: append `b` to `a` (an absolute `b` replaces

@@ -27,6 +27,50 @@ pub struct MissingCapability {
     pub capability: &'static str,
 }
 
+/// A platform-port failure. The message becomes the language `Error.message`
+/// at the `xulo-std` boundary.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PortError {
+    pub message: String,
+}
+
+impl PortError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for PortError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+/// A port operation's result.
+pub type PortResult<T> = Result<T, PortError>;
+
+/// The OS capability: environment, working directory, and host identity
+/// (`std::os`). Its `tmp_dir`/`home_dir`/`chdir` members also need the
+/// filesystem; the compile-time gate checks the `{os, fs}` pair.
+pub trait Os {
+    fn getenv(&self, name: &str) -> PortResult<Option<String>>;
+    fn setenv(&self, name: &str, value: &str) -> PortResult<()>;
+    fn unsetenv(&self, name: &str) -> PortResult<()>;
+    fn cwd(&self) -> PortResult<String>;
+    fn chdir(&self, path: &str) -> PortResult<()>;
+    fn home_dir(&self) -> PortResult<String>;
+    fn tmp_dir(&self) -> String;
+    fn pid(&self) -> i64;
+    fn platform(&self) -> &'static str;
+    fn arch(&self) -> &'static str;
+    fn cpu_count(&self) -> i64;
+    fn host_name(&self) -> PortResult<String>;
+    fn user_name(&self) -> PortResult<String>;
+    fn exec_path(&self) -> PortResult<String>;
+}
+
 /// The capabilities one target supplies.
 ///
 /// Held per interpreter instance (D8): tests inject a fixed source, and
@@ -36,6 +80,7 @@ pub struct MissingCapability {
 pub struct Capabilities {
     clock: Option<Rc<dyn Clock>>,
     entropy: Option<Rc<dyn Entropy>>,
+    os: Option<Rc<dyn Os>>,
 }
 
 impl Capabilities {
@@ -56,6 +101,12 @@ impl Capabilities {
         self
     }
 
+    /// Add the OS capability.
+    pub fn with_os(mut self, os: Rc<dyn Os>) -> Self {
+        self.os = Some(os);
+        self
+    }
+
     /// The clock source, if this target supplies one.
     pub fn clock(&self) -> Option<&dyn Clock> {
         self.clock.as_deref()
@@ -64,6 +115,11 @@ impl Capabilities {
     /// The entropy source, if this target supplies one.
     pub fn entropy(&self) -> Option<&dyn Entropy> {
         self.entropy.as_deref()
+    }
+
+    /// The OS capability, if this target supplies one.
+    pub fn os(&self) -> Option<&dyn Os> {
+        self.os.as_deref()
     }
 
     /// The clock source or the capability it is missing.
@@ -78,5 +134,10 @@ impl Capabilities {
         self.entropy().ok_or(MissingCapability {
             capability: "entropy",
         })
+    }
+
+    /// The OS capability or the capability it is missing.
+    pub fn require_os(&self) -> Result<&dyn Os, MissingCapability> {
+        self.os().ok_or(MissingCapability { capability: "os" })
     }
 }

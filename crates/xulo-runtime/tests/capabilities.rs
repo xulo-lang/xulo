@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use xulo_parser::parse_program;
-use xulo_port_api::{Capabilities, Clock, Entropy, MissingCapability};
+use xulo_port_api::{Capabilities, Clock, Entropy, MissingCapability, Os, PortResult};
 use xulo_runtime::interpreter::Interpreter;
 
 /// A fixed entropy source: every fill writes the same seed.
@@ -46,6 +46,71 @@ fn run(src: &str, capabilities: Capabilities) -> Result<Vec<String>, xulo_core::
 
 fn entropy(seed: u64) -> Capabilities {
     Capabilities::empty().with_entropy(Rc::new(FixedEntropy(seed)))
+}
+
+/// A fake OS: every member answers with a fixed value.
+struct FixedOs;
+
+impl Os for FixedOs {
+    fn getenv(&self, name: &str) -> PortResult<Option<String>> {
+        Ok((name == "PRESENT").then(|| "value".to_string()))
+    }
+
+    fn setenv(&self, _name: &str, _value: &str) -> PortResult<()> {
+        Ok(())
+    }
+
+    fn unsetenv(&self, _name: &str) -> PortResult<()> {
+        Ok(())
+    }
+
+    fn cwd(&self) -> PortResult<String> {
+        Ok("/fake/cwd".to_string())
+    }
+
+    fn chdir(&self, _path: &str) -> PortResult<()> {
+        Ok(())
+    }
+
+    fn home_dir(&self) -> PortResult<String> {
+        Ok("/fake/home".to_string())
+    }
+
+    fn tmp_dir(&self) -> String {
+        "/fake/tmp".to_string()
+    }
+
+    fn pid(&self) -> i64 {
+        4242
+    }
+
+    fn platform(&self) -> &'static str {
+        "testos"
+    }
+
+    fn arch(&self) -> &'static str {
+        "testarch"
+    }
+
+    fn cpu_count(&self) -> i64 {
+        3
+    }
+
+    fn host_name(&self) -> PortResult<String> {
+        Ok("fake-host".to_string())
+    }
+
+    fn user_name(&self) -> PortResult<String> {
+        Ok("fake-user".to_string())
+    }
+
+    fn exec_path(&self) -> PortResult<String> {
+        Ok("/fake/bin".to_string())
+    }
+}
+
+fn os() -> Capabilities {
+    Capabilities::empty().with_os(Rc::new(FixedOs))
 }
 
 #[test]
@@ -156,4 +221,64 @@ fn deterministic_time_members_do_not_need_the_clock() {
     )
     .expect("format is pure");
     assert_eq!(out, vec!["1970-01-01T00:00:00.000Z".to_string()]);
+}
+
+#[test]
+fn the_os_capability_drives_std_os() {
+    let out = run(
+        r#"
+fn main() {
+  print(std::os::platform())
+  print(std::os::arch())
+  print(std::os::pid())
+  print(std::os::cpu_count())
+  print(std::os::tmp_dir())
+  match std::os::cwd() {
+    Result::Ok(path) => print(path),
+    Result::Err(e) => print(e.message),
+  }
+  match std::os::getenv("PRESENT") {
+    Result::Ok(value) => print(value ?? "null"),
+    Result::Err(e) => print(e.message),
+  }
+}
+"#,
+        os(),
+    )
+    .expect("run");
+    assert_eq!(
+        out,
+        vec![
+            "testos".to_string(),
+            "testarch".to_string(),
+            "4242".to_string(),
+            "3".to_string(),
+            "/fake/tmp".to_string(),
+            "/fake/cwd".to_string(),
+            "value".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn missing_os_is_capability_unavailable() {
+    let err = run(
+        r#"
+fn main() {
+  match std::os::cwd() {
+    Result::Ok(path) => print(path),
+    Result::Err(e) => print(e.message),
+  }
+}
+"#,
+        Capabilities::empty(),
+    )
+    .expect_err("os is missing");
+    assert_eq!(err.code(), "", "a toolchain error carries no language code");
+    assert!(
+        err.message
+            .contains("capability-unavailable: std::os::cwd requires the os capability"),
+        "{}",
+        err.message
+    );
 }

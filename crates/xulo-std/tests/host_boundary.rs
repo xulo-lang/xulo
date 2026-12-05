@@ -65,6 +65,25 @@ fn only_the_host_shim_depends_on_the_host_port() {
 }
 
 #[test]
+fn migrated_host_modules_use_only_the_port() {
+    // `os` is the first migrated host module; add each module here as batch
+    // 4c moves it behind a capability trait.
+    let text = source("os.rs");
+    for needle in [
+        "std::env::",
+        "std::fs::",
+        "std::process::",
+        "std::thread",
+        "xulo_port_host",
+    ] {
+        assert!(
+            !text.contains(needle),
+            "os.rs must not reference `{needle}`; it goes through the `os` capability"
+        );
+    }
+}
+
+#[test]
 fn std_never_depends_on_the_runtime() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
     let text = std::fs::read_to_string(manifest).expect("read Cargo.toml");
