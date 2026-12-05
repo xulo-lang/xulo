@@ -152,21 +152,24 @@ ADR §4.3 第 5 条、§4.7：接口由内核声明，实现由 port 提供。�
 **推荐**：`xulo-port-api`（trait + 能力枚举）+ `xulo-port-host`（宿主实现）两个小 crate。
 若不想加 crate，退而求其次把 trait 放 `xulo-core` 的 `port` 模块，但依旧要拆出宿主实现。
 
-### D2 内核接口的位置（有推荐）
+### D2 内核接口的位置（已定）
 
-**推荐：`xulo-core` 内划出 `kernel` 模块，不新建 `xulo-kernel` crate。**
+**实现：新建 `xulo-kernel` facade crate（依赖 `xulo-runtime`，re-export
+`runtime::*`、`macro_system`、`value`）。**
 
 理由：
 
-- 编译器为了 JIT 符号注册**必须**链接 `xulo-runtime` 与 `xulo-std`；
-  新建 crate 不会减少这条链接，只会多一层转发。
-- `xulo-core` 已经是 semantic/runtime 的共同叶子，零依赖，放符号表与值 ABI 声明不引入环。
-- 将来若 hostless 需要“链接期隔离”，再把它抽成独立 crate，迁移成本可控。
+- `xulo-core` 是零依赖叶子，且位于 `xulo-runtime` 的下游；在 `xulo-core` 里
+  re-export 运行时函数会形成依赖环。
+- 编译器为了 JIT 符号注册**必须**链接 `xulo-runtime`（经 `xulo-kernel` 传递即可）；
+  facade crate 不改链接关系，只收拢引用面。
+- 将来若 hostless 需要“链接期隔离”，换 facade 的实现即可，编译器不动。
 
 内容边界（按 ADR §4.3 第 2 条）：
 
-- 内核接口只含运行时部分：值/堆/字符串/打印/panic/任务的符号名与 ABI 类型；
-- **std 的 ABI 表不进内核**，由编译器作为聚合层持有（`backend.rs` 的 std 段）。
+- 内核接口只含运行时部分：值/堆/字符串/打印/panic/任务的符号与 ABI 类型；
+- **std 的 ABI 表不进内核**，由编译器作为聚合层持有（`backend.rs` 的
+  `xulo_std::ffi::` 段）。
 
 ### D3 清单派生表的共享方式（有推荐）
 
@@ -360,16 +363,19 @@ D5 的测试全部通过；`examples/macros/macros.xulo` 无输出变化。
 
 **步骤**
 
-1. 在 `xulo-core` 建 `kernel` 模块：值/堆/字符串/打印/panic/任务的符号与 ABI 类型（D2）。
-2. 编译器聚合层持有 std ABI 表；`backend.rs` 的两段 `addr: …` 合并为一份，
-   JIT 注册与两个后端共用。
-3. 加测试守住 `xulo-std` 不依赖 `xulo-runtime`。
-4. 逐模块清理 `xulo-runtime/src/runtime/` 与 `xulo-std` 的重复：ABI 包装留 runtime，
-   语义迁到 `xulo-std`。
+1. 新建 `xulo-kernel` facade：re-export `xulo_runtime::runtime::*`、
+   `macro_system`、`value`（D2）。编译器依赖它，**不再直接依赖 `xulo-runtime`**
+   （`xulo-runtime` 只留在 `[dev-dependencies]` 供测试取输出）。
+2. std ABI 表仍由编译器聚合；`backend.rs` 的 `RUNTIME_FNS` 已经是 JIT 注册与
+   两后端 import 声明共用的一份表，本次只把其中的运行时项改指 `xulo_kernel::abi::*`。
+3. 加源扫描测试：编译器 `src/` 不出现 `xulo_runtime::`，`[dependencies]` 不含
+   `xulo-runtime`；`xulo-std` 的 `[dependencies]` 不含 `xulo-runtime`。
+4. `xulo-runtime/src/runtime/` 已确认全是 `xulo-std` 的 ABI 包装（各模块均调用
+   `xulo_std::`），本批次不做模块搬迁；语义仍只在 `xulo-std`。
 5. 漂移门控：`crates/xupm/tests/stage1_build.rs::drift_gate_reconciles_stage0_and_stage1`
    保持绿色；`xuloc/runtime` 不纳入，差异按 `docs/drift-governance.md` 记入 ledger。
 
-**验收**：编译器只通过内核接口引用运行时符号；workspace 测试、clippy、drift gate 全绿。
+**验收**：编译器源码无 `xulo_runtime::` 直接引用；workspace 测试、clippy、drift gate 全绿。
 
 ---
 

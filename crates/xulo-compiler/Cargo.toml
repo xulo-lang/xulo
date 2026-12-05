@@ -7,7 +7,7 @@ edition.workspace = true
 xulo-core = { workspace = true }
 xulo-parser = { workspace = true }
 xulo-semantic = { workspace = true }
-xulo-runtime = { workspace = true }
+xulo-kernel = { workspace = true }
 xulo-std = { workspace = true }
 cranelift = "0.110"
 cranelift-frontend = "0.110"
@@ -29,3 +29,4 @@ llvm-static = ["llvm", "inkwell/llvm22-1-force-static"]
 
 [dev-dependencies]
 xulo-examples = { path = "../xulo-examples" }
+xulo-runtime = { workspace = true }

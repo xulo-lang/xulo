@@ -16,7 +16,7 @@ use std::rc::Rc;
 
 use xulo_core::ast::{ExportItem, PathHead, Program, Statement, UseDecl, UseTarget};
 use xulo_core::error::{ErrorKind, XuloError};
-use xulo_runtime::macro_system::{MacroDef, collect_macros, expand_program_with_imports};
+use xulo_kernel::macro_system::{MacroDef, collect_macros, expand_program_with_imports};
 use xulo_semantic::{
     AnalysisResult, Capabilities, FaceKind, FaceName, ModuleFace, ModuleWorld, UseBinding,
     analyze_module_with, child_module_id, module_face,

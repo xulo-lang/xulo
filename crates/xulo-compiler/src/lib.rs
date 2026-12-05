@@ -21,7 +21,7 @@ use xulo_core::ir::IrModule;
 pub fn compile(source: &str, file: &Path) -> Result<Vec<XuloError>, XuloError> {
     let mut program =
         xulo_parser::parse_program(source).map_err(|e| e.with_file(file.to_path_buf()))?;
-    xulo_runtime::macro_system::expand_program(&mut program, source, &file.display().to_string())
+    xulo_kernel::macro_system::expand_program(&mut program, source, &file.display().to_string())
         .map_err(|e| e.with_file(file.to_path_buf()))?;
     let result = xulo_semantic::analyze_with(&program, &[], &[], &[])?;
     Ok(result.warnings)
@@ -31,7 +31,7 @@ pub fn compile(source: &str, file: &Path) -> Result<Vec<XuloError>, XuloError> {
 pub fn compile_to_ir(source: &str, file: &Path) -> Result<IrModule, XuloError> {
     let mut program =
         xulo_parser::parse_program(source).map_err(|e| e.with_file(file.to_path_buf()))?;
-    xulo_runtime::macro_system::expand_program(&mut program, source, &file.display().to_string())
+    xulo_kernel::macro_system::expand_program(&mut program, source, &file.display().to_string())
         .map_err(|e| e.with_file(file.to_path_buf()))?;
     let result = xulo_semantic::analyze_with(&program, &[], &[], &[])?;
 

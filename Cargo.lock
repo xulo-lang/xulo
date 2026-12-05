@@ -1386,6 +1386,7 @@ dependencies = [
  "inkwell",
  "xulo-core",
  "xulo-examples",
+ "xulo-kernel",
  "xulo-parser",
  "xulo-runtime",
  "xulo-semantic",
@@ -1409,6 +1410,13 @@ dependencies = [
  "xulo-parser",
  "xulo-runtime",
  "xulo-semantic",
+]
+
+[[package]]
+name = "xulo-kernel"
+version = "0.1.0"
+dependencies = [
+ "xulo-runtime",
 ]
 
 [[package]]

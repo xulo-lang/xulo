@@ -58,3 +58,20 @@ fn only_the_host_shim_depends_on_the_host_port() {
         );
     }
 }
+
+#[test]
+fn std_never_depends_on_the_runtime() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let text = std::fs::read_to_string(manifest).expect("read Cargo.toml");
+    let mut section = String::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            section = trimmed.to_string();
+            continue;
+        }
+        if section == "[dependencies]" && trimmed.starts_with("xulo-runtime") {
+            panic!("`xulo-std` must not depend on `xulo-runtime` (ADR §4.3 rule 1)");
+        }
+    }
+}

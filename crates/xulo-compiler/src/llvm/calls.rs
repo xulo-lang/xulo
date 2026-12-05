@@ -1,7 +1,7 @@
 //! 运行时/外部函数声明与调用边界转换。
 
 use xulo_core::ir::{FuncId, RuntimeFn};
-use xulo_runtime::runtime::{
+use xulo_kernel::abi::{
     BUILDER_CAP_OFFSET, BUILDER_LEN_OFFSET, BUILDER_PTR_OFFSET, BUILDER_SCALARS_OFFSET,
 };
 
