@@ -36,11 +36,17 @@ pub fn render(err: &XuloError, source: Option<&str>) -> String {
     let mut out = String::new();
     let is_warning = err.kind == ErrorKind::Warning;
     let severity = if is_warning { "warning" } else { "error" };
-    let mut header = format!("{}[{}]", paint(BOLD, severity), paint(CYAN, err.code()));
-    if !is_warning {
-        header.push_str(&format!(" {}", err.kind.label()));
-    }
-    header.push_str(&format!(": {}", err.message));
+    let header = if err.kind == ErrorKind::Toolchain {
+        // A toolchain error carries no language code: `error: <message>`.
+        format!("{}: {}", paint(BOLD, severity), err.message)
+    } else {
+        let mut header = format!("{}[{}]", paint(BOLD, severity), paint(CYAN, err.code()));
+        if !is_warning {
+            header.push_str(&format!(" {}", err.kind.label()));
+        }
+        header.push_str(&format!(": {}", err.message));
+        header
+    };
     out.push_str(&header);
     out.push('\n');
     if let Some(note) = &err.note

@@ -499,8 +499,8 @@ fn check_project(
 fn capability_gate(entry: &Path, profile: capabilities::Profile) -> bool {
     match capabilities::check(entry, profile) {
         Some(unavailable) => {
-            eprintln!("error: {}", unavailable.message());
-            eprintln!("  = note: {}", unavailable.note());
+            let err = XuloError::toolchain(unavailable.message()).with_note(unavailable.note());
+            eprintln!("{}", xulo_core::diagnostics::render(&err, None));
             false
         }
         None => true,

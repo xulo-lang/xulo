@@ -11,6 +11,9 @@ pub enum ErrorKind {
     Codegen,
     Runtime,
     Warning,
+    /// A toolchain-level failure that has no language diagnostic code
+    /// (`capability-unavailable`). Rendered as `error: …` without an `E` code.
+    Toolchain,
 }
 
 impl ErrorKind {
@@ -23,6 +26,7 @@ impl ErrorKind {
             ErrorKind::Codegen => "code generation",
             ErrorKind::Runtime => "runtime",
             ErrorKind::Warning => "warning",
+            ErrorKind::Toolchain => "toolchain",
         }
     }
 
@@ -35,6 +39,8 @@ impl ErrorKind {
             ErrorKind::Codegen => "E0005",
             ErrorKind::Runtime => "E0006",
             ErrorKind::Warning => "W0001",
+            // The renderer prints a toolchain error as `error: …`; no code.
+            ErrorKind::Toolchain => "",
         }
     }
 }
@@ -64,6 +70,11 @@ impl XuloError {
             code: None,
             note: None,
         }
+    }
+
+    /// A toolchain-level error rendered without a language diagnostic code.
+    pub fn toolchain(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::Toolchain, message)
     }
 
     pub fn at(mut self, span: impl Into<Range<usize>>) -> Self {
