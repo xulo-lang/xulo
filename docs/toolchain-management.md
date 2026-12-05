@@ -4,6 +4,9 @@
 **影响范围**：`xupm` 的 manifest 解析、版本选择、错误与警告归属。
 **归属**：`xupm`（本仓库）；edition 的规范语义归 `spec`，std 签名归 `std-spec`。
 
+> 文中出现的 `2027`、`2029`、`2030` 等年份只用于示意格式与规则，不代表已经确定或
+> 发布的 edition；第一个 edition 的年份见 4.3。
+
 ---
 
 ## 0. 决策摘要
@@ -13,7 +16,8 @@
 2. **`xupm` 是工具链管理器**：管理 toolchain 版本、std 签名集（记录而非选择）、
    以及项目依赖。
 3. **开发者只感知两个版本**：`xulo x.y.z`（实现）和 `edition YYYY`（语言断代）。
-   manifest 里不出现 toolchain、seed、std 版本。
+   std 版本随实现出现，仅用于诊断，不是第三个需要选择的版本；manifest 里不出现
+   toolchain、seed、std 版本。
 4. **edition 是年份制**：每年最多一个，只装破坏性变更；与 1.0 发布无关。
 5. **第一个 edition 的年份待定**：等第一个稳定版发布时再定；现在只确定机制。
 6. **`edition` 字段可选**：缺省按当前实现支持的最新 edition 解释，并在构建时提醒。
@@ -106,7 +110,8 @@ edition 是**语言规则的日历年快照**：`edition 2029` 表示“按 2029
 - 每年最多一个 edition；
 - 只包含破坏性语言变更；
 - 非破坏性变更（新 std 成员、新 API、修复）不产生新 edition；
-- 编译器同时支持一个 edition 窗口，源码按自己声明的 edition 解析；
+- 编译器同时支持一个 edition 窗口（窗口长度见未决事项 2），源码按自己声明的
+  edition 解析；
 - 同一依赖图中允许不同 edition 的包共存。
 
 ### 4.3 第一个年份
@@ -126,9 +131,14 @@ edition 是**语言规则的日历年快照**：`edition 2029` 表示“按 2029
     = help: add `edition = "2029"` under `[package]`
   ```
 
-- 提醒不改变退出码；workspace 一次调用最多一条，列出受影响的包。
+- 提醒不改变退出码；一次调用最多一条，列出本次命令选中、且没有声明 edition 的包
+  （根包、`-p` 选中的成员，或 `--workspace` 展开的成员）。只检查构建目标，不检查
+  依赖包；项目外的显式源文件没有 manifest，不参与提醒。
 - 没有 edition 的预发布阶段不输出提醒（此时字段没有合法值可写）。
-- `xupm new` 始终写入当时最新的 edition，因此正常项目不依赖缺省。
+- `xupm new` 在实现已支持至少一个 edition 时写入当时最新的 edition；预发布阶段
+  （`SUPPORTED` 为空）省略该字段，因此正常项目不依赖缺省。
+
+（当前输出使用 `warning:` 前缀；`missing-edition` 是第 7 节使用的文档名称。）
 
 ### 4.5 错误归属
 
@@ -136,7 +146,7 @@ edition 是**语言规则的日历年快照**：`edition 2029` 表示“按 2029
 |---|---|---|
 | 源码在自身 edition 内使用非法构造 | 语言诊断 | 常规 `E` 码 |
 | 包要求的 edition 超出实现支持 | 工具链错误 | `edition-unsupported`，无代码 |
-| `edition` 值格式非法（非四位年份、非字符串） | 工具链错误 | `xupm` 直接报错 |
+| `edition` 值格式非法（非四位年份、非字符串） | manifest 解析错误 | `xupm` 直接报错（普通错误，不属 `ErrorKind::Toolchain`） |
 
 示例：
 
@@ -152,6 +162,9 @@ edition 与 1.0 相互独立：
 - 1.0 是实现的成熟度承诺；
 - edition 是语言规则的年度快照；
 - 预发布阶段也可以冻结年度规则，只是第一个 edition 尚未出现。
+
+两者只在时间点上相关：第一个 edition 的年份取第一个稳定版发布的那一年，但 edition
+机制不依赖 1.0 的完成度。
 
 ---
 
@@ -205,7 +218,7 @@ xupm update                     # 在 manifest 范围内更新依赖
 
 # xulo 实现
 xupm xulo upgrade               # 升级到项目 edition 允许的最新版本；项目外安装最新版
-xupm xulo use <ver>             # 显式指定项目实现版本（含降级），校验 edition 支持
+xupm xulo use <ver>             # 显式指定项目实现版本（含降级），校验 edition 支持，写入 lock
 xupm xulo list                  # 已安装版本，以及各自被哪些项目使用
 xupm xulo remove <ver>          # 清理
 
@@ -213,7 +226,7 @@ xupm xulo remove <ver>          # 清理
 xupm upgrade
 
 # 新建与临时版本
-xupm new <path>                 # 写入当前最新 edition
+xupm new <path>                 # 写入当前最新 edition（尚无 edition 时省略）
 xupm build --xulo-version <ver> # 临时指定实现版本，不写 lock
 ```
 
@@ -225,13 +238,14 @@ xupm build --xulo-version <ver> # 临时指定实现版本，不写 lock
   `toolchain-not-installed`；没有单独的 `install` 命令。
 - 通过系统包管理器安装的 xupm，`xupm upgrade` 打印对应包管理器的升级命令，
   不自行替换二进制。
-- `xupm xulo upgrade` 写入当前项目的 `[impl]`；`--xulo-version <ver>` 只覆盖
-  本次调用，不写 lock，并与 `--locked` 互斥。
+- `xupm xulo upgrade` 写入当前项目的 `[impl]`。
+- `--xulo-version <ver>` 对 `build`/`run`/`check`/`test` 生效：只覆盖本次调用，
+  不写 lock，并与 `--locked` 互斥。
 - **版本的三个入口互不重叠**：`edition` 给范围，lock 记结果，`--xulo-version`
   做一次性覆盖。全局默认固定为“最新已安装版本”，不提供修改命令，避免全局状态
   与项目 lock 互相矛盾。
-- `xupm xulo use` 校验目标版本支持项目的所有 edition；不支持时报
-  `edition-unsupported`，不写 lock。
+- `xupm xulo use` 校验目标版本支持项目的所有 edition；成功时写入 `xupm.lock` 的
+  `[impl]`，不支持时报 `edition-unsupported`，不写 lock。
 - **edition 没有子命令**：修改 edition 就是编辑 `xupm.toml`，然后 `xupm check`
   按新规则检查；差异清单与迁移说明由 `spec` 的 edition 文档发布，实现支持的
   窗口用 `xulo --version` 查看。将来若提供自动改写，命令应叫 `xupm edition
@@ -248,9 +262,12 @@ xupm build --xulo-version <ver> # 临时指定实现版本，不写 lock
 |---|---|
 | `edition-unsupported` | 包要求的 edition 超出实现支持 |
 | `toolchain-not-installed` | 需要某个 toolchain，但本地没有且无法自动安装 |
-| `toolchain-version-conflict` | 依赖图对 toolchain 版本的要求交集为空 |
 | `toolchain-checksum-mismatch` | 下载或缓存的校验失败 |
 | `seed-incompatible` | seed 太旧，无法构建目标版本的编译器源码 |
+
+依赖不能约束 toolchain（第 2 节），且一个构建图只有一个 toolchain，因此不存在
+依赖图级别的工具链版本冲突；版本不兼容统一报 `edition-unsupported`。`edition`
+值格式错误在 manifest 解析阶段报出，属普通错误，也不在此表。
 
 警告（stderr，不影响退出码）：
 
@@ -264,7 +281,7 @@ xupm build --xulo-version <ver> # 临时指定实现版本，不写 lock
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
-| 0 | `edition` 字段解析与校验；缺省提醒骨架 | 已实现（`edition::SUPPORTED` 为空，提醒未激活） |
+| 0 | `edition` 字段解析与校验；缺省提醒骨架 | 已实现：解析与校验生效；提醒已接入 `build`/`run`/`check`/`test`，因 `edition::SUPPORTED` 为空而静默 |
 | 1 | `xupm.lock` v1；`--locked` / `--offline` | 规划 |
 | 2 | toolchain 安装/切换（本地目录与压缩包） | 规划 |
 | 3 | release index、平台探测、下载与校验 | 规划 |
