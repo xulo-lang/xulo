@@ -51,6 +51,31 @@ impl std::fmt::Display for PortError {
 /// A port operation's result.
 pub type PortResult<T> = Result<T, PortError>;
 
+/// A standard stream for the `io` capability.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stream {
+    Stdin,
+    Stdout,
+    Stderr,
+}
+
+/// The process-stream capability (`std::io`).
+pub trait Io {
+    /// Write `text` (plus a newline when `newline`) and flush.
+    fn write(&self, stream: Stream, text: &str, newline: bool) -> PortResult<()>;
+    /// Flush a stream's buffered output.
+    fn flush(&self, stream: Stream) -> PortResult<()>;
+    /// The next line without its terminator, or `None` at end of input.
+    fn read_line(&self) -> PortResult<Option<String>>;
+    /// Every remaining byte of stdin as a string.
+    fn read_all(&self) -> PortResult<String>;
+    /// Up to `max` raw bytes, or `None` at end of input. `xulo-std` decodes
+    /// UTF-8 and keeps an incomplete trailing sequence for the next call.
+    fn read_bytes(&self, max: usize) -> PortResult<Option<Vec<u8>>>;
+    /// Whether a stream is a terminal.
+    fn is_tty(&self, stream: Stream) -> bool;
+}
+
 /// The OS capability: environment, working directory, and host identity
 /// (`std::os`). Its `tmp_dir`/`home_dir`/`chdir` members also need the
 /// filesystem; the compile-time gate checks the `{os, fs}` pair.
@@ -81,6 +106,7 @@ pub struct Capabilities {
     clock: Option<Rc<dyn Clock>>,
     entropy: Option<Rc<dyn Entropy>>,
     os: Option<Rc<dyn Os>>,
+    io: Option<Rc<dyn Io>>,
 }
 
 impl Capabilities {
@@ -107,6 +133,12 @@ impl Capabilities {
         self
     }
 
+    /// Add the process-stream capability.
+    pub fn with_io(mut self, io: Rc<dyn Io>) -> Self {
+        self.io = Some(io);
+        self
+    }
+
     /// The clock source, if this target supplies one.
     pub fn clock(&self) -> Option<&dyn Clock> {
         self.clock.as_deref()
@@ -120,6 +152,11 @@ impl Capabilities {
     /// The OS capability, if this target supplies one.
     pub fn os(&self) -> Option<&dyn Os> {
         self.os.as_deref()
+    }
+
+    /// The process-stream capability, if this target supplies one.
+    pub fn io(&self) -> Option<&dyn Io> {
+        self.io.as_deref()
     }
 
     /// The clock source or the capability it is missing.
@@ -139,5 +176,10 @@ impl Capabilities {
     /// The OS capability or the capability it is missing.
     pub fn require_os(&self) -> Result<&dyn Os, MissingCapability> {
         self.os().ok_or(MissingCapability { capability: "os" })
+    }
+
+    /// The process-stream capability or the capability it is missing.
+    pub fn require_io(&self) -> Result<&dyn Io, MissingCapability> {
+        self.io().ok_or(MissingCapability { capability: "io" })
     }
 }

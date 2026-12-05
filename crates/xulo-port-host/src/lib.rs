@@ -5,12 +5,14 @@
 //! the same implementation through `xulo-std`'s host shim.
 
 use std::env;
-use std::io::Read;
+use std::io::{BufRead, IsTerminal, Read, Write};
 use std::rc::Rc;
 use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use xulo_port_api::{Capabilities, Clock, Entropy, MissingCapability, Os, PortError, PortResult};
+use xulo_port_api::{
+    Capabilities, Clock, Entropy, Io, MissingCapability, Os, PortError, PortResult, Stream,
+};
 
 /// The host wall clock and monotonic baseline.
 #[derive(Clone, Copy, Debug, Default)]
@@ -57,6 +59,119 @@ impl Entropy for HostEntropy {
             *slot = byte;
         }
         Ok(())
+    }
+}
+
+/// The host process-stream capability.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HostIo;
+
+impl Io for HostIo {
+    fn write(&self, stream: Stream, text: &str, newline: bool) -> PortResult<()> {
+        let name = stream_name(stream);
+        let result = match stream {
+            Stream::Stdout => {
+                let mut out = std::io::stdout().lock();
+                out.write_all(text.as_bytes())
+                    .and_then(|()| if newline { out.write_all(b"\n") } else { Ok(()) })
+                    .and_then(|()| out.flush())
+            }
+            Stream::Stderr => {
+                let mut out = std::io::stderr().lock();
+                out.write_all(text.as_bytes())
+                    .and_then(|()| if newline { out.write_all(b"\n") } else { Ok(()) })
+                    .and_then(|()| out.flush())
+            }
+            Stream::Stdin => {
+                return Err(PortError::new("cannot write to stdin".to_string()));
+            }
+        };
+        result.map_err(|e| PortError::new(format!("cannot write to {name}: {e}")))
+    }
+
+    fn flush(&self, stream: Stream) -> PortResult<()> {
+        match stream {
+            Stream::Stdout => std::io::stdout()
+                .lock()
+                .flush()
+                .map_err(|e| PortError::new(format!("cannot flush stdout: {e}"))),
+            Stream::Stderr => std::io::stderr()
+                .lock()
+                .flush()
+                .map_err(|e| PortError::new(format!("cannot flush stderr: {e}"))),
+            Stream::Stdin => Err(PortError::new("cannot flush stdin".to_string())),
+        }
+    }
+
+    fn read_line(&self) -> PortResult<Option<String>> {
+        let mut buf = Vec::new();
+        let read = std::io::stdin()
+            .lock()
+            .read_until(b'\n', &mut buf)
+            .map_err(|e| PortError::new(format!("cannot read from stdin: {e}")))?;
+        if read == 0 {
+            return Ok(None);
+        }
+        if buf.last() == Some(&b'\n') {
+            buf.pop();
+            if buf.last() == Some(&b'\r') {
+                buf.pop();
+            }
+        }
+        String::from_utf8(buf)
+            .map(Some)
+            .map_err(|e| {
+                PortError::new(format!(
+                    "cannot read from stdin: invalid UTF-8 at byte {}",
+                    e.utf8_error().valid_up_to()
+                ))
+            })
+    }
+
+    fn read_all(&self) -> PortResult<String> {
+        let mut bytes = Vec::new();
+        std::io::stdin()
+            .lock()
+            .read_to_end(&mut bytes)
+            .map_err(|e| PortError::new(format!("cannot read from stdin: {e}")))?;
+        String::from_utf8(bytes).map_err(|e| {
+            PortError::new(format!(
+                "cannot read from stdin: invalid UTF-8 at byte {}",
+                e.utf8_error().valid_up_to()
+            ))
+        })
+    }
+
+    fn read_bytes(&self, max: usize) -> PortResult<Option<Vec<u8>>> {
+        let mut stdin = std::io::stdin().lock();
+        let mut out = Vec::new();
+        while out.len() < max {
+            let mut byte = [0u8; 1];
+            match stdin.read(&mut byte) {
+                Ok(0) => break,
+                Ok(_) => out.push(byte[0]),
+                Err(e) => {
+                    return Err(PortError::new(format!("cannot read from stdin: {e}")));
+                }
+            }
+        }
+        Ok((!out.is_empty()).then_some(out))
+    }
+
+    fn is_tty(&self, stream: Stream) -> bool {
+        match stream {
+            Stream::Stdin => std::io::stdin().is_terminal(),
+            Stream::Stdout => std::io::stdout().is_terminal(),
+            Stream::Stderr => std::io::stderr().is_terminal(),
+        }
+    }
+}
+
+fn stream_name(stream: Stream) -> &'static str {
+    match stream {
+        Stream::Stdin => "stdin",
+        Stream::Stdout => "stdout",
+        Stream::Stderr => "stderr",
     }
 }
 
@@ -208,10 +323,16 @@ pub fn os() -> Rc<dyn Os> {
     Rc::new(HostOs)
 }
 
+/// The host process-stream capability.
+pub fn io() -> Rc<dyn Io> {
+    Rc::new(HostIo)
+}
+
 /// Every capability the host supplies.
 pub fn capabilities() -> Capabilities {
     Capabilities::empty()
         .with_clock(clock())
         .with_entropy(entropy())
         .with_os(os())
+        .with_io(io())
 }

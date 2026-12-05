@@ -3,10 +3,12 @@
 //! that does not gets the code-less `capability-unavailable` toolchain error
 //! (F8, ADR §9).
 
+use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 use xulo_parser::parse_program;
-use xulo_port_api::{Capabilities, Clock, Entropy, MissingCapability, Os, PortResult};
+use xulo_port_api::{Capabilities, Clock, Entropy, Io, MissingCapability, Os, PortResult, Stream};
 use xulo_runtime::interpreter::Interpreter;
 
 /// A fixed entropy source: every fill writes the same seed.
@@ -278,6 +280,114 @@ fn main() {
     assert!(
         err.message
             .contains("capability-unavailable: std::os::cwd requires the os capability"),
+        "{}",
+        err.message
+    );
+}
+
+/// A fake stream set: writes are recorded, stdin is a fixed queue.
+struct FixedIo {
+    writes: RefCell<Vec<String>>,
+    stdin: RefCell<VecDeque<u8>>,
+}
+
+impl FixedIo {
+    fn new(input: &[u8]) -> Self {
+        Self {
+            writes: RefCell::new(Vec::new()),
+            stdin: RefCell::new(input.iter().copied().collect()),
+        }
+    }
+}
+
+impl Io for FixedIo {
+    fn write(&self, _stream: Stream, text: &str, newline: bool) -> PortResult<()> {
+        let mut writes = self.writes.borrow_mut();
+        writes.push(format!("{text}{}", if newline { "\n" } else { "" }));
+        Ok(())
+    }
+
+    fn flush(&self, _stream: Stream) -> PortResult<()> {
+        Ok(())
+    }
+
+    fn read_line(&self) -> PortResult<Option<String>> {
+        let mut stdin = self.stdin.borrow_mut();
+        if stdin.is_empty() {
+            return Ok(None);
+        }
+        let mut line = String::new();
+        while let Some(byte) = stdin.pop_front() {
+            if byte == b'\n' {
+                break;
+            }
+            line.push(byte as char);
+        }
+        Ok(Some(line))
+    }
+
+    fn read_all(&self) -> PortResult<String> {
+        let mut stdin = self.stdin.borrow_mut();
+        Ok(stdin.drain(..).map(|byte| byte as char).collect())
+    }
+
+    fn read_bytes(&self, max: usize) -> PortResult<Option<Vec<u8>>> {
+        let mut stdin = self.stdin.borrow_mut();
+        let take = max.min(stdin.len());
+        let bytes: Vec<u8> = stdin.drain(..take).collect();
+        Ok((!bytes.is_empty()).then_some(bytes))
+    }
+
+    fn is_tty(&self, _stream: Stream) -> bool {
+        false
+    }
+}
+
+#[test]
+fn the_io_capability_drives_std_io() {
+    let io = Rc::new(FixedIo::new(b"line one\nrest"));
+    let out = run(
+        r#"
+fn main() {
+  match std::io::println("hello") {
+    Result::Ok(_) => print("wrote"),
+    Result::Err(e) => print(e.message),
+  }
+  match std::io::read_line() {
+    Result::Ok(line) => print(line ?? "end"),
+    Result::Err(e) => print(e.message),
+  }
+  print(std::io::stdin_is_tty())
+}
+"#,
+        Capabilities::empty().with_io(io.clone()),
+    )
+    .expect("run");
+    assert_eq!(
+        out,
+        vec!["wrote".to_string(), "line one".to_string(), "false".to_string()]
+    );
+    assert_eq!(*io.writes.borrow(), vec!["hello\n".to_string()]);
+}
+
+#[test]
+fn missing_io_is_capability_unavailable() {
+    let err = run(
+        r#"
+fn main() {
+  match std::io::println("x") {
+    Result::Ok(_) => print("ok"),
+    Result::Err(e) => print(e.message),
+  }
+}
+"#,
+        Capabilities::empty(),
+    )
+    .expect_err("io is missing");
+    assert_eq!(err.code(), "");
+    assert!(
+        err.message
+            .contains("capability-unavailable: std::io::println requires the io capability"),
         "{}",
         err.message
     );

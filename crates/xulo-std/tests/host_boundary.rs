@@ -66,9 +66,8 @@ fn only_the_host_shim_depends_on_the_host_port() {
 
 #[test]
 fn migrated_host_modules_use_only_the_port() {
-    // `os` is the first migrated host module; add each module here as batch
-    // 4c moves it behind a capability trait.
-    let text = source("os.rs");
+    // Add each module here as batch 4c moves it behind a capability trait.
+    let os = source("os.rs");
     for needle in [
         "std::env::",
         "std::fs::",
@@ -77,8 +76,20 @@ fn migrated_host_modules_use_only_the_port() {
         "xulo_port_host",
     ] {
         assert!(
-            !text.contains(needle),
+            !os.contains(needle),
             "os.rs must not reference `{needle}`; it goes through the `os` capability"
+        );
+    }
+    let io = source("io.rs");
+    for needle in [
+        "std::io::stdin(",
+        "std::io::stdout(",
+        "std::io::stderr(",
+        "xulo_port_host",
+    ] {
+        assert!(
+            !io.contains(needle),
+            "io.rs must not reference `{needle}`; it goes through the `io` capability"
         );
     }
 }

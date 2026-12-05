@@ -12,7 +12,9 @@
 //! streams.
 
 use std::cell::RefCell;
-use std::io::{self, BufRead, IsTerminal, Read, Write};
+use std::io::{self, BufRead, Write};
+
+use xulo_port_api::{Io, Stream};
 
 /// The failure message of an operation: which stream it was on, and the
 /// underlying OS error (`cannot write to stdout: broken pipe (os error 32)`).
@@ -87,43 +89,47 @@ pub fn read_from(input: &mut impl io::Read) -> Result<String, String> {
 /// `std::io::print(text)`: `text` on stdout with no line terminator, flushed
 /// before the call returns. Takes a `string` — `str(value)` renders anything
 /// else, exactly as the language's `print` does.
-pub fn print(text: &str) -> Result<(), String> {
-    write_to(&mut io::stdout().lock(), "stdout", text)
+pub fn print(port: &dyn Io, text: &str) -> Result<(), String> {
+    port.write(Stream::Stdout, text, false)
+        .map_err(|error| error.message)
 }
 
 /// `std::io::println(text)`: `text` and a newline on stdout, flushed.
-pub fn println(text: &str) -> Result<(), String> {
-    write_line_to(&mut io::stdout().lock(), "stdout", text)
+pub fn println(port: &dyn Io, text: &str) -> Result<(), String> {
+    port.write(Stream::Stdout, text, true)
+        .map_err(|error| error.message)
 }
 
 /// `std::io::eprint(text)`: `text` on stderr with no line terminator.
-pub fn eprint(text: &str) -> Result<(), String> {
-    write_to(&mut io::stderr().lock(), "stderr", text)
+pub fn eprint(port: &dyn Io, text: &str) -> Result<(), String> {
+    port.write(Stream::Stderr, text, false)
+        .map_err(|error| error.message)
 }
 
 /// `std::io::eprintln(text)`: `text` and a newline on stderr.
-pub fn eprintln(text: &str) -> Result<(), String> {
-    write_line_to(&mut io::stderr().lock(), "stderr", text)
+pub fn eprintln(port: &dyn Io, text: &str) -> Result<(), String> {
+    port.write(Stream::Stderr, text, true)
+        .map_err(|error| error.message)
 }
 
 /// `std::io::flush()`: push anything still buffered on stdout to the
 /// operating system. Writes here flush themselves; this is for output a
 /// program reached through other means.
-pub fn flush() -> Result<(), String> {
-    flush_to(&mut io::stdout().lock(), "stdout")
+pub fn flush(port: &dyn Io) -> Result<(), String> {
+    port.flush(Stream::Stdout).map_err(|error| error.message)
 }
 
 /// `std::io::read_line()`: the next line of stdin without its terminator, or
 /// `Ok(null)` at end of input — an empty line reads as `Ok("")`. Bytes that
 /// are not valid UTF-8 are a failure.
-pub fn read_line() -> Result<Option<String>, String> {
-    read_line_from(&mut io::stdin().lock())
+pub fn read_line(port: &dyn Io) -> Result<Option<String>, String> {
+    port.read_line().map_err(|error| error.message)
 }
 
 /// `std::io::read()`: all of stdin as a string (`""` at end of input); bytes
 /// that are not valid UTF-8 are a failure.
-pub fn read() -> Result<String, String> {
-    read_from(&mut io::stdin().lock())
+pub fn read(port: &dyn Io) -> Result<String, String> {
+    port.read_all().map_err(|error| error.message)
 }
 
 /// The maximum byte count a single `read_n` accepts (spec `modules/io.md`).
@@ -139,7 +145,7 @@ thread_local! {
 /// `Ok(null)` at end of input. The read stops at a character boundary; an
 /// incomplete trailing sequence is kept for the next call. A `max` outside
 /// `1 …= 16777216` is an error (spec `modules/io.md`).
-pub fn read_n(max: i64) -> Result<Option<String>, String> {
+pub fn read_n(port: &dyn Io, max: i64) -> Result<Option<String>, String> {
     if !(1..=MAX_READ_N).contains(&max) {
         return Err(format!(
             "std::io::read_n: max must be in 1..=16777216, found {max}"
@@ -147,14 +153,13 @@ pub fn read_n(max: i64) -> Result<Option<String>, String> {
     }
     let max = max as usize;
     let mut out = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
-    let mut stdin = io::stdin().lock();
-    while out.len() < max {
-        let mut byte = [0u8; 1];
-        match stdin.read(&mut byte) {
-            Ok(0) => break,
-            Ok(_) => out.push(byte[0]),
-            Err(e) => return Err(format!("cannot read from stdin: {e}")),
-        }
+    let want = max.saturating_sub(out.len());
+    if want > 0 {
+        let more = port
+            .read_bytes(want)
+            .map_err(|error| error.message)?
+            .unwrap_or_default();
+        out.extend(more);
     }
     if out.is_empty() {
         return Ok(None);
@@ -189,11 +194,11 @@ pub fn read_n(max: i64) -> Result<Option<String>, String> {
 }
 
 /// `std::io::stdin_is_tty()`: whether stdin is a terminal. Total.
-pub fn stdin_is_tty() -> bool {
-    io::stdin().is_terminal()
+pub fn stdin_is_tty(port: &dyn Io) -> bool {
+    port.is_tty(Stream::Stdin)
 }
 
 /// `std::io::stdout_is_tty()`: whether stdout is a terminal. Total.
-pub fn stdout_is_tty() -> bool {
-    io::stdout().is_terminal()
+pub fn stdout_is_tty(port: &dyn Io) -> bool {
+    port.is_tty(Stream::Stdout)
 }

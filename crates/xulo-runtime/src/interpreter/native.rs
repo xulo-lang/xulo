@@ -545,16 +545,28 @@ pub(super) fn native_math_exp(_interp: &Interpreter, args: &[Value]) -> Result<V
     )?)))
 }
 
+/// The `std::io` namespace: the process streams — the `io` capability.
+fn io_capability<'a>(
+    interp: &'a Interpreter,
+    member: &'static str,
+) -> Result<&'a dyn xulo_port_api::Io, RunError> {
+    interp
+        .capabilities()
+        .io()
+        .ok_or_else(|| capability_unavailable(member, "io"))
+}
+
 /// `std::io::read_n(max)`: up to `max` bytes of stdin (1..=16777216), decoded
 /// as UTF-8; `Ok(null)` at end of input. A bad `max` is `Err`, not a runtime
 /// failure (spec `modules/io.md`).
-pub(super) fn native_io_read_n(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_io_read_n(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let n = builtin_num_arg(args, 0, "std::io::read_n")?;
     let result = if !n.is_finite() {
         Err(format!("std::io::read_n: max must be a number, found {n}"))
     } else {
         let max = n.trunc() as i64;
-        xulo_std::io::read_n(max).map(|opt| match opt {
+        let port = io_capability(interp, "std::io::read_n")?;
+        xulo_std::io::read_n(port, max).map(|opt| match opt {
             Some(text) => Value::String(text.into()),
             None => Value::Null,
         })
@@ -564,19 +576,21 @@ pub(super) fn native_io_read_n(_interp: &Interpreter, args: &[Value]) -> Result<
 
 /// `std::io::stdin_is_tty()` / `stdout_is_tty()`: total terminal probes.
 pub(super) fn native_io_stdin_is_tty(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     no_arg_guard(args, "std::io::stdin_is_tty")?;
-    Ok(Value::Boolean(xulo_std::io::stdin_is_tty()))
+    let port = io_capability(interp, "std::io::stdin_is_tty")?;
+    Ok(Value::Boolean(xulo_std::io::stdin_is_tty(port)))
 }
 
 pub(super) fn native_io_stdout_is_tty(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     no_arg_guard(args, "std::io::stdout_is_tty")?;
-    Ok(Value::Boolean(xulo_std::io::stdout_is_tty()))
+    let port = io_capability(interp, "std::io::stdout_is_tty")?;
+    Ok(Value::Boolean(xulo_std::io::stdout_is_tty(port)))
 }
 
 /// The zero-argument clock members of `Time` reject a stray argument the
@@ -1101,51 +1115,61 @@ pub(super) fn native_fs_temp_dir_in(
 /// terminator. Unlike the language's `print`, which the interpreter collects
 /// into `out` for the host to print when the program ends, this is the real
 /// stream — written and flushed as the program runs.
-pub(super) fn native_io_print(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_io_print(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let text = builtin_str_arg(args, 0, "std::io::print")?;
-    Ok(std_result(xulo_std::io::print(&text).map(|()| Value::Null)))
+    let port = io_capability(interp, "std::io::print")?;
+    Ok(std_result(
+        xulo_std::io::print(port, &text).map(|()| Value::Null),
+    ))
 }
 
 /// `std::io::println(text)`: `text` and a newline on stdout.
-pub(super) fn native_io_println(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_io_println(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let text = builtin_str_arg(args, 0, "std::io::println")?;
+    let port = io_capability(interp, "std::io::println")?;
     Ok(std_result(
-        xulo_std::io::println(&text).map(|()| Value::Null),
+        xulo_std::io::println(port, &text).map(|()| Value::Null),
     ))
 }
 
 /// `std::io::eprint(text)`: `text` on the process's stderr.
-pub(super) fn native_io_eprint(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_io_eprint(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let text = builtin_str_arg(args, 0, "std::io::eprint")?;
+    let port = io_capability(interp, "std::io::eprint")?;
     Ok(std_result(
-        xulo_std::io::eprint(&text).map(|()| Value::Null),
+        xulo_std::io::eprint(port, &text).map(|()| Value::Null),
     ))
 }
 
 /// `std::io::eprintln(text)`: `text` and a newline on stderr.
-pub(super) fn native_io_eprintln(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_io_eprintln(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let text = builtin_str_arg(args, 0, "std::io::eprintln")?;
+    let port = io_capability(interp, "std::io::eprintln")?;
     Ok(std_result(
-        xulo_std::io::eprintln(&text).map(|()| Value::Null),
+        xulo_std::io::eprintln(port, &text).map(|()| Value::Null),
     ))
 }
 
 /// `std::io::flush()`: push buffered stdout to the operating system (the
 /// writes above flush themselves).
-pub(super) fn native_io_flush(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_io_flush(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     no_arg_guard(args, "std::io::flush")?;
-    Ok(std_result(xulo_std::io::flush().map(|()| Value::Null)))
+    let port = io_capability(interp, "std::io::flush")?;
+    Ok(std_result(
+        xulo_std::io::flush(port).map(|()| Value::Null),
+    ))
 }
 
 /// `std::io::read_line()`: the next line of stdin without its terminator, or
 /// `Result::Ok(null)` at end of input — the sentinel a line loop breaks on.
 /// An empty line is `Result::Ok("")`, so it never passes for the end.
 pub(super) fn native_io_read_line(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     no_arg_guard(args, "std::io::read_line")?;
-    Ok(std_result(xulo_std::io::read_line().map(
+    let port = io_capability(interp, "std::io::read_line")?;
+    Ok(std_result(xulo_std::io::read_line(port).map(
         |line| match line {
             Some(text) => Value::String(text.into()),
             None => Value::Null,
@@ -1155,10 +1179,11 @@ pub(super) fn native_io_read_line(
 
 /// `std::io::read()`: all of stdin as a string (`""` at end of input); bytes
 /// that are not valid UTF-8 are `Result::Err`.
-pub(super) fn native_io_read(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_io_read(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     no_arg_guard(args, "std::io::read")?;
+    let port = io_capability(interp, "std::io::read")?;
     Ok(std_result(
-        xulo_std::io::read().map(|text| Value::String(text.into())),
+        xulo_std::io::read(port).map(|text| Value::String(text.into())),
     ))
 }
 
