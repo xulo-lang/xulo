@@ -1596,23 +1596,37 @@ pub(super) fn native_net_sock_peer_addr(
 /// interpreter drains its buffered prelude `print` lines to stdout first —
 /// exactly the lines the CLI would have printed at a normal end — then the
 /// platform exit flushes stdout/stderr and never returns.
+/// The `std::process` namespace: control and children — the `process`
+/// capability.
+fn process_capability<'a>(
+    interp: &'a Interpreter,
+    member: &'static str,
+) -> Result<&'a dyn xulo_port_api::Process, RunError> {
+    interp
+        .capabilities()
+        .process()
+        .ok_or_else(|| capability_unavailable(member, "process"))
+}
+
 pub(super) fn native_process_exit(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let code = builtin_num_arg(args, 0, "std::process::exit")?;
+    let port = process_capability(interp, "std::process::exit")?;
     let out = std::mem::take(&mut *interp.out.borrow_mut());
     if !out.is_empty() {
         println!("{}", out.join("\n"));
     }
-    xulo_std::process::exit(code as i32);
+    xulo_std::process::exit(port, code as i32);
 }
 
 /// `std::process::args()`: the process's argv as `List<string>` (element 0
 /// is the program path — the CLI binary or test harness that started us).
 pub(super) fn native_process_args(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     no_arg_guard(args, "std::process::args")?;
-    let items = xulo_std::process::args()
+    let port = process_capability(interp, "std::process::args")?;
+    let items = xulo_std::process::args(port)
         .into_iter()
         .map(|a| Value::String(a.into()))
         .collect();
@@ -1624,12 +1638,13 @@ pub(super) fn native_process_args(
 /// non-zero child exit is data; a spawn failure, an oversized capture, or an
 /// expired budget is `Result::Err`. The optional second argument is the
 /// piped stdin (absent = inherit), the third a millisecond budget.
-pub(super) fn native_process_run(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_process_run(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let cmd = builtin_str_arg(args, 0, "std::process::run")?;
     let input = builtin_opt_input(args, 1, "std::process::run")?;
     let timeout = builtin_opt_timeout_ms(args, 2, "std::process::run")?;
+    let port = process_capability(interp, "std::process::run")?;
     Ok(std_result(
-        xulo_std::process::run(&cmd, input.as_deref(), timeout).map(run_output_value),
+        xulo_std::process::run(port, &cmd, input.as_deref(), timeout).map(run_output_value),
     ))
 }
 
@@ -1637,15 +1652,17 @@ pub(super) fn native_process_run(_interp: &Interpreter, args: &[Value]) -> Resul
 /// directly — no shell, `args` is the child's argv exactly as given — and
 /// capture both streams the same way `run` does.
 pub(super) fn native_process_exec(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     let program = builtin_str_arg(args, 0, "std::process::exec")?;
     let argv = builtin_str_list_arg(args, 1, "std::process::exec")?;
     let input = builtin_opt_input(args, 2, "std::process::exec")?;
     let timeout = builtin_opt_timeout_ms(args, 3, "std::process::exec")?;
+    let port = process_capability(interp, "std::process::exec")?;
     Ok(std_result(
-        xulo_std::process::exec(&program, &argv, input.as_deref(), timeout).map(run_output_value),
+        xulo_std::process::exec(port, &program, &argv, input.as_deref(), timeout)
+            .map(run_output_value),
     ))
 }
 
@@ -1653,14 +1670,15 @@ pub(super) fn native_process_exec(
 /// the shell without waiting — `Result::Ok` of the `Child` handle to collect
 /// or stop later.
 pub(super) fn native_process_launch(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     let cmd = builtin_str_arg(args, 0, "std::process::launch")?;
     let input = builtin_opt_input(args, 1, "std::process::launch")?;
     let timeout = builtin_opt_timeout_ms(args, 2, "std::process::launch")?;
+    let port = process_capability(interp, "std::process::launch")?;
     Ok(std_result(
-        xulo_std::process::launch(&cmd, input.as_deref(), timeout).map(child_object),
+        xulo_std::process::launch(port, &cmd, input.as_deref(), timeout).map(child_object),
     ))
 }
 
@@ -1775,16 +1793,23 @@ pub(super) fn command_object(spec: Rc<xulo_std::process::CommandSpec>) -> Value 
         ),
         (
             "run".to_string(),
-            Value::Native(Rc::new(move |_i, call_args| {
+            Value::Native(Rc::new(move |i, call_args| {
                 no_arg_guard(call_args, "Command::run")?;
-                Ok(std_result(run_spec.run().map(run_output_value)))
+                let port = process_capability(i, "Command::run")?;
+                Ok(std_result(
+                    run_spec.run(port).map(run_output_value).map_err(|e| e.message),
+                ))
             })),
         ),
         (
             "launch".to_string(),
-            Value::Native(Rc::new(move |_i, call_args| {
+            Value::Native(Rc::new(move |i, call_args| {
                 no_arg_guard(call_args, "Command::launch")?;
-                Ok(std_result(launch_spec.launch().map(child_object)))
+                let port = process_capability(i, "Command::launch")?;
+                Ok(std_result(
+                    xulo_std::process::launch_spec(port, launch_spec.as_ref())
+                        .map(child_object),
+                ))
             })),
         ),
     ])))
@@ -1830,16 +1855,22 @@ pub(super) fn child_object(handle: xulo_std::process::ChildHandle) -> Value {
     Value::Object(Rc::new(RefCell::new(vec![
         (
             "wait".to_string(),
-            Value::Native(Rc::new(move |_i, call_args| {
+            Value::Native(Rc::new(move |i, call_args| {
                 no_arg_guard(call_args, "Child::wait")?;
-                Ok(std_result(wait_h.borrow_mut().wait().map(run_output_value)))
+                let port = process_capability(i, "Child::wait")?;
+                Ok(std_result(
+                    wait_h.borrow_mut().wait(port).map(run_output_value),
+                ))
             })),
         ),
         (
             "kill".to_string(),
-            Value::Native(Rc::new(move |_i, call_args| {
+            Value::Native(Rc::new(move |i, call_args| {
                 no_arg_guard(call_args, "Child::kill")?;
-                Ok(std_result(kill_h.borrow_mut().kill().map(|()| Value::Null)))
+                let port = process_capability(i, "Child::kill")?;
+                Ok(std_result(
+                    kill_h.borrow_mut().kill(port).map(|()| Value::Null),
+                ))
             })),
         ),
         (

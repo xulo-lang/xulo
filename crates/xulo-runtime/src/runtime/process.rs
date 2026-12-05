@@ -1,5 +1,11 @@
 use super::*;
 
+/// The host process capability for the AOT path. All instances share one
+/// child-handle registry.
+fn host_process() -> std::rc::Rc<dyn xulo_port_api::Process> {
+    xulo_port_host::process()
+}
+
 // `std::process` 的 AOT 落地：`Result` 枚举沿用 `fs_ok`/`fs_err`。`exit`
 // 不返回（声明 i64 假返回只为让 Cranelift 签名闭合），`args` 产出驻留
 // 字符串数组，`run`/`exec` 的可选 input 以 NULL 指针表达（判空 → 不接管
@@ -11,14 +17,14 @@ use super::*;
 #[unsafe(no_mangle)]
 pub extern "C" fn xulo_process_exit(code: f64) -> i64 {
     // `as` 收窄对 NaN/越界饱和成 0——与解释路径的数值收窄一致。
-    xulo_std::process::exit(code as i32);
+    xulo_std::process::exit(&*host_process(), code as i32);
 }
 
 /// `std::process::args()` -> `List<string>`（驻留字符串元素）
 #[unsafe(no_mangle)]
 pub extern "C" fn xulo_process_args() -> *mut XuloArray {
     let arr = xulo_alloc_array(0);
-    for arg in xulo_std::process::args() {
+    for arg in xulo_std::process::args(&*host_process()) {
         xulo_array_push(arr, intern_string(arg) as i64, 0);
     }
     arr
@@ -36,7 +42,7 @@ pub extern "C" fn xulo_process_run(
 ) -> *mut XuloEnum {
     let cmd = cstr_or_empty(cmd);
     let input = opt_cstr(input);
-    match xulo_std::process::run(&cmd, input.as_deref(), opt_timeout(timeout)) {
+    match xulo_std::process::run(&*host_process(), &cmd, input.as_deref(), opt_timeout(timeout)) {
         Ok(r) => run_output_object(r),
         Err(message) => fs_err(message),
     }
@@ -59,7 +65,7 @@ pub extern "C" fn xulo_process_exec(
         Err(message) => return fs_err(message),
     };
     let input = opt_cstr(input);
-    match xulo_std::process::exec(&program, &argv, input.as_deref(), opt_timeout(timeout)) {
+    match xulo_std::process::exec(&*host_process(), &program, &argv, input.as_deref(), opt_timeout(timeout)) {
         Ok(r) => run_output_object(r),
         Err(message) => fs_err(message),
     }
@@ -208,7 +214,7 @@ pub extern "C" fn xulo_process_launch(
 ) -> *mut XuloEnum {
     let cmd = process_string(cmd);
     let input = (!input.is_null()).then(|| process_string(input));
-    match xulo_std::process::launch(&cmd, input.as_deref(), opt_timeout(timeout)) {
+    match xulo_std::process::launch(&*host_process(), &cmd, input.as_deref(), opt_timeout(timeout)) {
         Ok(child) => fs_ok(child_object(child) as i64, 4),
         Err(message) => fs_err(message),
     }
@@ -271,7 +277,7 @@ pub extern "C" fn xulo_process_command_run(spec: *mut XuloObject) -> *mut XuloEn
     let Some(spec) = command_spec(spec) else {
         return fs_err("`Command::run` runs on a Command value".to_string());
     };
-    output_enum(spec.run())
+    output_enum(spec.run(&*host_process()).map_err(|e| e.message))
 }
 
 /// `Command::launch()` -> `Result<Child, Error>`
@@ -280,9 +286,12 @@ pub extern "C" fn xulo_process_command_launch(spec: *mut XuloObject) -> *mut Xul
     let Some(spec) = command_spec(spec) else {
         return fs_err("`Command::launch` runs on a Command value".to_string());
     };
-    match spec.launch() {
-        Ok(child) => fs_ok(child_object(child) as i64, 4),
-        Err(message) => fs_err(message),
+    match spec.launch(&*host_process()) {
+        Ok(child) => fs_ok(
+            child_object(xulo_std::process::ChildHandle::from(child)) as i64,
+            4,
+        ),
+        Err(error) => fs_err(error.message),
     }
 }
 
@@ -296,7 +305,7 @@ pub extern "C" fn xulo_process_child_pid(child: *mut XuloObject) -> i64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn xulo_process_child_kill(child: *mut XuloObject) -> *mut XuloEnum {
     match child_handle(child) {
-        Some(child) => match child.kill() {
+        Some(child) => match child.kill(&*host_process()) {
             Ok(()) => fs_ok(0, 6),
             Err(message) => fs_err(message),
         },
@@ -308,7 +317,7 @@ pub extern "C" fn xulo_process_child_kill(child: *mut XuloObject) -> *mut XuloEn
 #[unsafe(no_mangle)]
 pub extern "C" fn xulo_process_child_wait(child: *mut XuloObject) -> *mut XuloEnum {
     match child_handle(child) {
-        Some(child) => output_enum(child.wait()),
+        Some(child) => output_enum(child.wait(&*host_process())),
         None => fs_err("`Child::wait` runs on a Child value".to_string()),
     }
 }

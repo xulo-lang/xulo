@@ -118,6 +118,143 @@ pub trait Fs {
     fn temp_dir(&self, dir: Option<&str>, prefix: Option<&str>) -> PortResult<String>;
 }
 
+/// How a child starts: through the platform shell (the `run`/`launch` form),
+/// or as a program with its own argument vector (the `exec` form).
+#[derive(Clone, Debug)]
+pub enum CommandKind {
+    Shell(String),
+    Direct { program: String, args: Vec<String> },
+}
+
+/// One child's full specification: how to start it plus the optional stdin
+/// string, working directory, environment overlay, and lifetime budget.
+#[derive(Clone, Debug)]
+pub struct CommandSpec {
+    pub kind: CommandKind,
+    pub input: Option<String>,
+    pub cwd: Option<String>,
+    pub envs: Vec<(String, String)>,
+    pub timeout: Option<u64>,
+}
+
+impl CommandSpec {
+    /// `Command::shell(cmd)`: the spec behind `run(cmd)`.
+    pub fn shell(cmd: &str) -> Self {
+        Self {
+            kind: CommandKind::Shell(cmd.to_string()),
+            input: None,
+            cwd: None,
+            envs: Vec::new(),
+            timeout: None,
+        }
+    }
+
+    /// `Command::direct(program, args)`: the spec behind `exec`.
+    pub fn direct(program: &str, args: Vec<String>) -> Self {
+        Self {
+            kind: CommandKind::Direct {
+                program: program.to_string(),
+                args,
+            },
+            input: None,
+            cwd: None,
+            envs: Vec::new(),
+            timeout: None,
+        }
+    }
+
+    /// `Command::input(s)`: pipe `s` to the child's stdin and close it.
+    pub fn input(mut self, s: &str) -> Self {
+        self.input = Some(s.to_string());
+        self
+    }
+
+    /// `Command::cwd(path)`: start the child in `path`.
+    pub fn cwd(mut self, path: &str) -> Self {
+        self.cwd = Some(path.to_string());
+        self
+    }
+
+    /// `Command::env(name, value)`: overlay one variable.
+    pub fn env(mut self, name: &str, value: &str) -> Self {
+        self.envs.push((name.to_string(), value.to_string()));
+        self
+    }
+
+    /// `Command::timeout(ms)`: budget the child's lifetime from its start.
+    pub fn timeout(mut self, ms: u64) -> Self {
+        self.timeout = Some(ms);
+        self
+    }
+
+    /// The shorthand's omitted trailing input argument.
+    pub fn apply_input(mut self, input: Option<&str>) -> Self {
+        self.input = input.map(str::to_string);
+        self
+    }
+
+    /// The shorthand's omitted trailing timeout argument.
+    pub fn apply_timeout(mut self, timeout: Option<u64>) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// The command's name for diagnostics.
+    pub fn display(&self) -> String {
+        match &self.kind {
+            CommandKind::Shell(cmd) => cmd.clone(),
+            CommandKind::Direct { program, .. } => program.clone(),
+        }
+    }
+
+    /// `Command::run()`: start the child and capture both streams.
+    pub fn run(&self, port: &dyn Process) -> PortResult<RunOutput> {
+        port.run(self)
+    }
+
+    /// `Command::launch()`: start the child and keep its handle.
+    pub fn launch(&self, port: &dyn Process) -> PortResult<LaunchResult> {
+        port.launch(self)
+    }
+}
+
+/// One capture record (`run`, `exec`, `Command::run`, `Child::wait`): both
+/// streams decoded lossily plus the exit status (`-1` when a signal killed
+/// the child, which has no code).
+#[derive(Clone, Debug)]
+pub struct RunOutput {
+    pub stdout: String,
+    pub stderr: String,
+    pub code: i64,
+}
+
+/// A launched child: the port-owned handle id and its process id.
+#[derive(Clone, Copy, Debug)]
+pub struct LaunchResult {
+    pub id: u64,
+    pub pid: u64,
+}
+
+/// The process capability (`std::process`): process control and child
+/// processes. Handles are port-owned ids whose lifetime is explicit
+/// (`wait`/`kill`), never RAII across the language boundary.
+pub trait Process {
+    /// Terminate the current process with `code`; never returns.
+    fn exit(&self, code: i32) -> !;
+    /// The process's argument vector (`argv`), starting with the program.
+    fn args(&self) -> Vec<String>;
+    /// Run `spec` to completion and capture both streams.
+    fn run(&self, spec: &CommandSpec) -> PortResult<RunOutput>;
+    /// Start `spec` without waiting.
+    fn launch(&self, spec: &CommandSpec) -> PortResult<LaunchResult>;
+    /// Wait for a launched child, capturing both streams.
+    fn wait(&self, child: u64) -> PortResult<RunOutput>;
+    /// Forcefully terminate a launched child.
+    fn kill(&self, child: u64) -> PortResult<()>;
+    /// A launched child's process id; total, spent or not.
+    fn pid(&self, child: u64) -> u64;
+}
+
 /// The OS capability: environment, working directory, and host identity
 /// (`std::os`). Its `tmp_dir`/`home_dir`/`chdir` members also need the
 /// filesystem; the compile-time gate checks the `{os, fs}` pair.
@@ -150,6 +287,7 @@ pub struct Capabilities {
     os: Option<Rc<dyn Os>>,
     io: Option<Rc<dyn Io>>,
     fs: Option<Rc<dyn Fs>>,
+    process: Option<Rc<dyn Process>>,
 }
 
 impl Capabilities {
@@ -188,6 +326,12 @@ impl Capabilities {
         self
     }
 
+    /// Add the process capability.
+    pub fn with_process(mut self, process: Rc<dyn Process>) -> Self {
+        self.process = Some(process);
+        self
+    }
+
     /// The clock source, if this target supplies one.
     pub fn clock(&self) -> Option<&dyn Clock> {
         self.clock.as_deref()
@@ -211,6 +355,11 @@ impl Capabilities {
     /// The filesystem capability, if this target supplies one.
     pub fn fs(&self) -> Option<&dyn Fs> {
         self.fs.as_deref()
+    }
+
+    /// The process capability, if this target supplies one.
+    pub fn process(&self) -> Option<&dyn Process> {
+        self.process.as_deref()
     }
 
     /// The clock source or the capability it is missing.
@@ -240,5 +389,11 @@ impl Capabilities {
     /// The filesystem capability or the capability it is missing.
     pub fn require_fs(&self) -> Result<&dyn Fs, MissingCapability> {
         self.fs().ok_or(MissingCapability { capability: "fs" })
+    }
+
+    /// The process capability or the capability it is missing.
+    pub fn require_process(&self) -> Result<&dyn Process, MissingCapability> {
+        self.process()
+            .ok_or(MissingCapability { capability: "process" })
     }
 }

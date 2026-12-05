@@ -9,7 +9,8 @@ use std::rc::Rc;
 
 use xulo_parser::parse_program;
 use xulo_port_api::{
-    Capabilities, Clock, Entropy, FileStat, Fs, Io, MissingCapability, Os, PortResult, Stream,
+    Capabilities, Clock, CommandSpec, Entropy, FileStat, Fs, Io, LaunchResult,
+    MissingCapability, Os, PortResult, Process, RunOutput, Stream,
 };
 use xulo_runtime::interpreter::Interpreter;
 
@@ -533,6 +534,88 @@ fn main() {
     assert!(
         err.message
             .contains("capability-unavailable: std::fs::read requires the fs capability"),
+        "{}",
+        err.message
+    );
+}
+
+/// A process double: `args` and `run` answer, the handle members are unused.
+struct FakeProcess;
+
+impl Process for FakeProcess {
+    fn exit(&self, _code: i32) -> ! {
+        panic!("the fake process does not exit")
+    }
+
+    fn args(&self) -> Vec<String> {
+        vec!["fake-program".to_string(), "arg".to_string()]
+    }
+
+    fn run(&self, spec: &CommandSpec) -> PortResult<RunOutput> {
+        Ok(RunOutput {
+            stdout: format!("ran {}", spec.display()),
+            stderr: String::new(),
+            code: 0,
+        })
+    }
+
+    fn launch(&self, _spec: &CommandSpec) -> PortResult<LaunchResult> {
+        unimplemented!("not used")
+    }
+
+    fn wait(&self, _child: u64) -> PortResult<RunOutput> {
+        unimplemented!("not used")
+    }
+
+    fn kill(&self, _child: u64) -> PortResult<()> {
+        unimplemented!("not used")
+    }
+
+    fn pid(&self, _child: u64) -> u64 {
+        0
+    }
+}
+
+#[test]
+fn the_process_capability_drives_std_process() {
+    let out = run(
+        r#"
+fn main() {
+  let args = std::process::args()
+  print(args[0])
+  match std::process::run("echo hi") {
+    Result::Ok(out) => print(out.stdout),
+    Result::Err(e) => print(e.message),
+  }
+}
+"#,
+        Capabilities::empty().with_process(Rc::new(FakeProcess)),
+    )
+    .expect("run");
+    assert_eq!(
+        out,
+        vec!["fake-program".to_string(), "ran echo hi".to_string()]
+    );
+}
+
+#[test]
+fn missing_process_is_capability_unavailable() {
+    let err = run(
+        r#"
+fn main() {
+  match std::process::run("true") {
+    Result::Ok(_) => print("ok"),
+    Result::Err(e) => print(e.message),
+  }
+}
+"#,
+        Capabilities::empty(),
+    )
+    .expect_err("process is missing");
+    assert_eq!(err.code(), "");
+    assert!(
+        err.message
+            .contains("capability-unavailable: std::process::run requires the process capability"),
         "{}",
         err.message
     );
