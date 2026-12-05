@@ -92,6 +92,19 @@ fn migrated_host_modules_use_only_the_port() {
             "io.rs must not reference `{needle}`; it goes through the `io` capability"
         );
     }
+    let fs = source("fs.rs");
+    for needle in [
+        "std::fs::",
+        "std::env::",
+        "std::process::",
+        "SystemTime",
+        "xulo_port_host",
+    ] {
+        assert!(
+            !fs.contains(needle),
+            "fs.rs must not reference `{needle}`; it goes through the `fs` capability"
+        );
+    }
 }
 
 #[test]

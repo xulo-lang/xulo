@@ -792,44 +792,63 @@ pub(super) fn std_result(result: Result<Value, String>) -> Value {
     }
 }
 
+/// The `std::fs` namespace: whole-file operations and inspection — the `fs`
+/// capability.
+fn fs_capability<'a>(
+    interp: &'a Interpreter,
+    member: &'static str,
+) -> Result<&'a dyn xulo_port_api::Fs, RunError> {
+    interp
+        .capabilities()
+        .fs()
+        .ok_or_else(|| capability_unavailable(member, "fs"))
+}
+
 /// `std::fs::read(path)`: the file's contents as a string, or `Err(Error(...))`
 /// for a missing directory, an unreadable file, or non-UTF-8 bytes.
-pub(super) fn native_fs_read(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_fs_read(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::fs::read")?;
+    let port = fs_capability(interp, "std::fs::read")?;
     Ok(std_result(
-        xulo_std::fs::read(&path).map(|s| Value::String(s.into())),
+        xulo_std::fs::read(port, &path).map(|s| Value::String(s.into())),
     ))
 }
 
 /// `std::fs::write(path, content)`: create or truncate the file, or `Err(...)` —
 /// a missing parent directory is a failure, not a `mkdir`.
-pub(super) fn native_fs_write(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_fs_write(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::fs::write")?;
     let content = builtin_str_arg(args, 1, "std::fs::write")?;
+    let port = fs_capability(interp, "std::fs::write")?;
     Ok(std_result(
-        xulo_std::fs::write(&path, &content).map(|()| Value::Null),
+        xulo_std::fs::write(port, &path, &content).map(|()| Value::Null),
     ))
 }
 
 /// `std::fs::exists(path)`: total, so a probe that cannot be answered (permission,
 /// invalid syntax) simply reads as `false`.
-pub(super) fn native_fs_exists(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_fs_exists(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::fs::exists")?;
-    Ok(Value::Boolean(xulo_std::fs::exists(&path)))
+    let port = fs_capability(interp, "std::fs::exists")?;
+    Ok(Value::Boolean(xulo_std::fs::exists(port, &path)))
 }
 
 /// `std::fs::remove(path)`: delete one file; a non-empty directory fails.
-pub(super) fn native_fs_remove(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_fs_remove(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::fs::remove")?;
+    let port = fs_capability(interp, "std::fs::remove")?;
     Ok(std_result(
-        xulo_std::fs::remove(&path).map(|()| Value::Null),
+        xulo_std::fs::remove(port, &path).map(|()| Value::Null),
     ))
 }
 
 /// `std::fs::mkdir(path)`: create the directory with its missing parents.
-pub(super) fn native_fs_mkdir(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_fs_mkdir(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::fs::mkdir")?;
-    Ok(std_result(xulo_std::fs::mkdir(&path).map(|()| Value::Null)))
+    let port = fs_capability(interp, "std::fs::mkdir")?;
+    Ok(std_result(
+        xulo_std::fs::mkdir(port, &path).map(|()| Value::Null),
+    ))
 }
 
 /// An optional trailing string argument: absent or `null` reads as `None`.
@@ -901,38 +920,43 @@ fn byte_list_value(bytes: Vec<u8>) -> Value {
 }
 
 /// `std::fs::append(path, contents)`: grow the file, creating it when absent.
-pub(super) fn native_fs_append(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_fs_append(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::fs::append")?;
     let content = builtin_str_arg(args, 1, "std::fs::append")?;
+    let port = fs_capability(interp, "std::fs::append")?;
     Ok(std_result(
-        xulo_std::fs::append(&path, &content).map(|()| Value::Null),
+        xulo_std::fs::append(port, &path, &content).map(|()| Value::Null),
     ))
 }
 
 /// `std::fs::create_new(path, contents)`: exclusive creation — the path must
 /// name nothing yet, and the check is one host operation with the create.
 pub(super) fn native_fs_create_new(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::fs::create_new")?;
     let content = builtin_str_arg(args, 1, "std::fs::create_new")?;
+    let port = fs_capability(interp, "std::fs::create_new")?;
     Ok(std_result(
-        xulo_std::fs::create_new(&path, &content).map(|()| Value::Null),
+        xulo_std::fs::create_new(port, &path, &content).map(|()| Value::Null),
     ))
 }
 
 /// `std::fs::touch(path)`: create an empty file when absent; refresh an
 /// existing entry's stamp, keeping its content.
-pub(super) fn native_fs_touch(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_fs_touch(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::fs::touch")?;
-    Ok(std_result(xulo_std::fs::touch(&path).map(|()| Value::Null)))
+    let port = fs_capability(interp, "std::fs::touch")?;
+    Ok(std_result(
+        xulo_std::fs::touch(port, &path).map(|()| Value::Null),
+    ))
 }
 
 /// `std::fs::set_times(path, modified)`: stamp the modification time in
 /// milliseconds since the Unix epoch.
 pub(super) fn native_fs_set_times(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::fs::set_times")?;
@@ -942,14 +966,15 @@ pub(super) fn native_fs_set_times(
     } else {
         0
     };
+    let port = fs_capability(interp, "std::fs::set_times")?;
     Ok(std_result(
-        xulo_std::fs::set_times(&path, ms).map(|()| Value::Null),
+        xulo_std::fs::set_times(port, &path, ms).map(|()| Value::Null),
     ))
 }
 
 /// `std::fs::set_mode(path, mode)`: set the POSIX permission bits; a mode
 /// outside `0 …= 4095` fails before the host is touched.
-pub(super) fn native_fs_set_mode(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_fs_set_mode(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::fs::set_mode")?;
     let mode = builtin_num_arg(args, 1, "std::fs::set_mode")?;
     let mode = if mode.is_finite() && mode >= 0.0 {
@@ -957,24 +982,27 @@ pub(super) fn native_fs_set_mode(_interp: &Interpreter, args: &[Value]) -> Resul
     } else {
         u64::MAX
     };
+    let port = fs_capability(interp, "std::fs::set_mode")?;
     Ok(std_result(
-        xulo_std::fs::set_mode(&path, mode).map(|()| Value::Null),
+        xulo_std::fs::set_mode(port, &path, mode).map(|()| Value::Null),
     ))
 }
 
 /// `std::fs::realpath(path)`: the absolute, link-free path that names it.
-pub(super) fn native_fs_realpath(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_fs_realpath(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::fs::realpath")?;
+    let port = fs_capability(interp, "std::fs::realpath")?;
     Ok(std_result(
-        xulo_std::fs::realpath(&path).map(|s| Value::String(s.into())),
+        xulo_std::fs::realpath(port, &path).map(|s| Value::String(s.into())),
     ))
 }
 
 /// `std::fs::stat(path)`: `{ kind, size, modified, mode }` for the path,
 /// following symlinks; anything that is not a file or directory is `Err`.
-pub(super) fn native_fs_stat(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_fs_stat(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::fs::stat")?;
-    Ok(std_result(xulo_std::fs::stat(&path).map(|st| {
+    let port = fs_capability(interp, "std::fs::stat")?;
+    Ok(std_result(xulo_std::fs::stat(port, &path).map(|st| {
         Value::Object(Rc::new(RefCell::new(vec![
             ("kind".to_string(), Value::String(st.kind.into())),
             ("size".to_string(), Value::from_num(Num::UInt(st.size))),
@@ -988,126 +1016,140 @@ pub(super) fn native_fs_stat(_interp: &Interpreter, args: &[Value]) -> Result<Va
 }
 
 /// `std::fs::copy(from, to)`: byte-level copy that replaces `to`.
-pub(super) fn native_fs_copy(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_fs_copy(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let from = builtin_str_arg(args, 0, "std::fs::copy")?;
     let to = builtin_str_arg(args, 1, "std::fs::copy")?;
+    let port = fs_capability(interp, "std::fs::copy")?;
     Ok(std_result(
-        xulo_std::fs::copy(&from, &to).map(|()| Value::Null),
+        xulo_std::fs::copy(port, &from, &to).map(|()| Value::Null),
     ))
 }
 
 /// `std::fs::rename(from, to)`: move, replacing `to` when the kinds agree.
-pub(super) fn native_fs_rename(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_fs_rename(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let from = builtin_str_arg(args, 0, "std::fs::rename")?;
     let to = builtin_str_arg(args, 1, "std::fs::rename")?;
+    let port = fs_capability(interp, "std::fs::rename")?;
     Ok(std_result(
-        xulo_std::fs::rename(&from, &to).map(|()| Value::Null),
+        xulo_std::fs::rename(port, &from, &to).map(|()| Value::Null),
     ))
 }
 
 /// `std::fs::remove_dir(path)`: delete the directory and everything in it; a
 /// symlink at `path` fails rather than deleting what it points at.
 pub(super) fn native_fs_remove_dir(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::fs::remove_dir")?;
+    let port = fs_capability(interp, "std::fs::remove_dir")?;
     Ok(std_result(
-        xulo_std::fs::remove_dir(&path).map(|()| Value::Null),
+        xulo_std::fs::remove_dir(port, &path).map(|()| Value::Null),
     ))
 }
 
 /// `std::fs::read_dir(path)`: the bare names of the directory's entries.
-pub(super) fn native_fs_read_dir(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_fs_read_dir(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::fs::read_dir")?;
+    let port = fs_capability(interp, "std::fs::read_dir")?;
     Ok(std_result(
-        xulo_std::fs::read_dir(&path).map(str_list_value),
+        xulo_std::fs::read_dir(port, &path).map(str_list_value),
     ))
 }
 
 /// `std::fs::walk(path)`: the start path and every path beneath it.
-pub(super) fn native_fs_walk(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_fs_walk(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::fs::walk")?;
-    Ok(std_result(xulo_std::fs::walk(&path).map(str_list_value)))
+    let port = fs_capability(interp, "std::fs::walk")?;
+    Ok(std_result(xulo_std::fs::walk(port, &path).map(str_list_value)))
 }
 
 /// `std::fs::read_bytes(path)`: the whole file as raw bytes; any content is
 /// `Ok`, only path failures are `Err`.
 pub(super) fn native_fs_read_bytes(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::fs::read_bytes")?;
+    let port = fs_capability(interp, "std::fs::read_bytes")?;
     Ok(std_result(
-        xulo_std::fs::read_bytes(&path).map(byte_list_value),
+        xulo_std::fs::read_bytes(port, &path).map(byte_list_value),
     ))
 }
 
 /// `std::fs::write_bytes(path, bytes)`: create or truncate, then write the
 /// bytes; no decoding in either direction.
 pub(super) fn native_fs_write_bytes(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::fs::write_bytes")?;
     let bytes = builtin_bytes_arg(args, 1, "std::fs::write_bytes")?;
+    let port = fs_capability(interp, "std::fs::write_bytes")?;
     Ok(std_result(
-        xulo_std::fs::write_bytes(&path, &bytes).map(|()| Value::Null),
+        xulo_std::fs::write_bytes(port, &path, &bytes).map(|()| Value::Null),
     ))
 }
 
 /// `std::fs::append_bytes(path, bytes)`: grow the file by the bytes.
 pub(super) fn native_fs_append_bytes(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     let path = builtin_str_arg(args, 0, "std::fs::append_bytes")?;
     let bytes = builtin_bytes_arg(args, 1, "std::fs::append_bytes")?;
+    let port = fs_capability(interp, "std::fs::append_bytes")?;
     Ok(std_result(
-        xulo_std::fs::append_bytes(&path, &bytes).map(|()| Value::Null),
+        xulo_std::fs::append_bytes(port, &path, &bytes).map(|()| Value::Null),
     ))
 }
 
 /// `std::fs::temp_file([prefix])`: a unique empty file in the host temp dir.
 pub(super) fn native_fs_temp_file(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     let prefix = builtin_opt_str_arg(args, 0, "std::fs::temp_file")?;
+    let port = fs_capability(interp, "std::fs::temp_file")?;
     Ok(std_result(
-        xulo_std::fs::temp_file(prefix.as_deref()).map(|p| Value::String(p.into())),
+        xulo_std::fs::temp_file(port, prefix.as_deref()).map(|p| Value::String(p.into())),
     ))
 }
 
 /// `std::fs::temp_dir([prefix])`: a unique empty directory in the host temp dir.
-pub(super) fn native_fs_temp_dir(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_fs_temp_dir(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let prefix = builtin_opt_str_arg(args, 0, "std::fs::temp_dir")?;
+    let port = fs_capability(interp, "std::fs::temp_dir")?;
     Ok(std_result(
-        xulo_std::fs::temp_dir(prefix.as_deref()).map(|p| Value::String(p.into())),
+        xulo_std::fs::temp_dir(port, prefix.as_deref()).map(|p| Value::String(p.into())),
     ))
 }
 
 /// `std::fs::temp_file_in(dir[, prefix])`: a unique empty file inside `dir`.
 pub(super) fn native_fs_temp_file_in(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     let dir = builtin_str_arg(args, 0, "std::fs::temp_file_in")?;
     let prefix = builtin_opt_str_arg(args, 1, "std::fs::temp_file_in")?;
+    let port = fs_capability(interp, "std::fs::temp_file_in")?;
     Ok(std_result(
-        xulo_std::fs::temp_file_in(&dir, prefix.as_deref()).map(|p| Value::String(p.into())),
+        xulo_std::fs::temp_file_in(port, &dir, prefix.as_deref())
+            .map(|p| Value::String(p.into())),
     ))
 }
 
 /// `std::fs::temp_dir_in(dir[, prefix])`: a unique empty directory inside `dir`.
 pub(super) fn native_fs_temp_dir_in(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     let dir = builtin_str_arg(args, 0, "std::fs::temp_dir_in")?;
     let prefix = builtin_opt_str_arg(args, 1, "std::fs::temp_dir_in")?;
+    let port = fs_capability(interp, "std::fs::temp_dir_in")?;
     Ok(std_result(
-        xulo_std::fs::temp_dir_in(&dir, prefix.as_deref()).map(|p| Value::String(p.into())),
+        xulo_std::fs::temp_dir_in(port, &dir, prefix.as_deref())
+            .map(|p| Value::String(p.into())),
     ))
 }
 

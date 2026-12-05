@@ -403,8 +403,8 @@ D5 的测试全部通过；`examples/macros/macros.xulo` 无输出变化。
 
 **验收**：4a 扫描绿；宿主模块不再直接出现宿主 API。
 
-**进度（2026-12-05）**：`os`、`io` 已迁移（trait + `HostOs`/`HostIo` + 解释器/AOT 接线 +
-能力缺失与能力替身测试）；`fs`、`process`、`net`、`http` 待做，按 §9 的顺序。
+**进度（2026-12-05）**：`os`、`io`、`fs` 已迁移（trait + 宿主实现 + 解释器/AOT 接线 +
+能力缺失与能力替身测试）；`process`、`net`、`http` 待做，按 §9 的顺序。
 
 ---
 

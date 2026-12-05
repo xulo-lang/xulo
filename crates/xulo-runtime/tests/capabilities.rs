@@ -8,7 +8,9 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use xulo_parser::parse_program;
-use xulo_port_api::{Capabilities, Clock, Entropy, Io, MissingCapability, Os, PortResult, Stream};
+use xulo_port_api::{
+    Capabilities, Clock, Entropy, FileStat, Fs, Io, MissingCapability, Os, PortResult, Stream,
+};
 use xulo_runtime::interpreter::Interpreter;
 
 /// A fixed entropy source: every fill writes the same seed.
@@ -388,6 +390,149 @@ fn main() {
     assert!(
         err.message
             .contains("capability-unavailable: std::io::println requires the io capability"),
+        "{}",
+        err.message
+    );
+}
+
+/// A tiny filesystem double: the two members these tests use answer, the rest
+/// are unreachable.
+struct FakeFs;
+
+impl Fs for FakeFs {
+    fn read(&self, path: &str) -> PortResult<String> {
+        Ok(format!("contents of {path}"))
+    }
+
+    fn exists(&self, path: &str) -> bool {
+        path == "/fake/exists"
+    }
+
+    fn write(&self, _path: &str, _content: &str) -> PortResult<()> {
+        unimplemented!("not used")
+    }
+
+    fn append(&self, _path: &str, _content: &str) -> PortResult<()> {
+        unimplemented!("not used")
+    }
+
+    fn create_new(&self, _path: &str, _contents: &str) -> PortResult<()> {
+        unimplemented!("not used")
+    }
+
+    fn touch(&self, _path: &str) -> PortResult<()> {
+        unimplemented!("not used")
+    }
+
+    fn set_times(&self, _path: &str, _modified_ms: u64) -> PortResult<()> {
+        unimplemented!("not used")
+    }
+
+    fn set_mode(&self, _path: &str, _mode: u64) -> PortResult<()> {
+        unimplemented!("not used")
+    }
+
+    fn remove(&self, _path: &str) -> PortResult<()> {
+        unimplemented!("not used")
+    }
+
+    fn mkdir(&self, _path: &str) -> PortResult<()> {
+        unimplemented!("not used")
+    }
+
+    fn realpath(&self, _path: &str) -> PortResult<String> {
+        unimplemented!("not used")
+    }
+
+    fn stat(&self, _path: &str) -> PortResult<FileStat> {
+        unimplemented!("not used")
+    }
+
+    fn copy(&self, _from: &str, _to: &str) -> PortResult<()> {
+        unimplemented!("not used")
+    }
+
+    fn rename(&self, _from: &str, _to: &str) -> PortResult<()> {
+        unimplemented!("not used")
+    }
+
+    fn remove_dir(&self, _path: &str) -> PortResult<()> {
+        unimplemented!("not used")
+    }
+
+    fn read_dir(&self, _path: &str) -> PortResult<Vec<String>> {
+        unimplemented!("not used")
+    }
+
+    fn walk(&self, _path: &str) -> PortResult<Vec<String>> {
+        unimplemented!("not used")
+    }
+
+    fn read_bytes(&self, _path: &str) -> PortResult<Vec<u8>> {
+        unimplemented!("not used")
+    }
+
+    fn write_bytes(&self, _path: &str, _bytes: &[u8]) -> PortResult<()> {
+        unimplemented!("not used")
+    }
+
+    fn append_bytes(&self, _path: &str, _bytes: &[u8]) -> PortResult<()> {
+        unimplemented!("not used")
+    }
+
+    fn temp_file(&self, _dir: Option<&str>, _prefix: Option<&str>) -> PortResult<String> {
+        unimplemented!("not used")
+    }
+
+    fn temp_dir(&self, _dir: Option<&str>, _prefix: Option<&str>) -> PortResult<String> {
+        unimplemented!("not used")
+    }
+}
+
+#[test]
+fn the_fs_capability_drives_std_fs() {
+    let out = run(
+        r#"
+fn main() {
+  print(std::fs::exists("/fake/exists"))
+  print(std::fs::exists("/elsewhere"))
+  match std::fs::read("/fake/data") {
+    Result::Ok(text) => print(text),
+    Result::Err(e) => print(e.message),
+  }
+}
+"#,
+        Capabilities::empty().with_fs(Rc::new(FakeFs)),
+    )
+    .expect("run");
+    assert_eq!(
+        out,
+        vec![
+            "true".to_string(),
+            "false".to_string(),
+            "contents of /fake/data".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn missing_fs_is_capability_unavailable() {
+    let err = run(
+        r#"
+fn main() {
+  match std::fs::read("x") {
+    Result::Ok(text) => print(text),
+    Result::Err(e) => print(e.message),
+  }
+}
+"#,
+        Capabilities::empty(),
+    )
+    .expect_err("fs is missing");
+    assert_eq!(err.code(), "");
+    assert!(
+        err.message
+            .contains("capability-unavailable: std::fs::read requires the fs capability"),
         "{}",
         err.message
     );

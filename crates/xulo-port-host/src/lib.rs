@@ -11,8 +11,11 @@ use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use xulo_port_api::{
-    Capabilities, Clock, Entropy, Io, MissingCapability, Os, PortError, PortResult, Stream,
+    Capabilities, Clock, Entropy, Fs, Io, MissingCapability, Os, PortError, PortResult, Stream,
 };
+
+mod fs;
+pub use fs::HostFs;
 
 /// The host wall clock and monotonic baseline.
 #[derive(Clone, Copy, Debug, Default)]
@@ -328,6 +331,11 @@ pub fn io() -> Rc<dyn Io> {
     Rc::new(HostIo)
 }
 
+/// The host filesystem capability.
+pub fn fs() -> Rc<dyn Fs> {
+    Rc::new(HostFs)
+}
+
 /// Every capability the host supplies.
 pub fn capabilities() -> Capabilities {
     Capabilities::empty()
@@ -335,4 +343,5 @@ pub fn capabilities() -> Capabilities {
         .with_entropy(entropy())
         .with_os(os())
         .with_io(io())
+        .with_fs(fs())
 }

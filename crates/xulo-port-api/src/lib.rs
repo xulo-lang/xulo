@@ -76,6 +76,48 @@ pub trait Io {
     fn is_tty(&self, stream: Stream) -> bool;
 }
 
+/// What `std::fs::stat` reports about one path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileStat {
+    /// `"file"` or `"directory"`.
+    pub kind: String,
+    pub size: u64,
+    /// Milliseconds since the Unix epoch (`0` when the host will not say).
+    pub modified: u64,
+    /// POSIX permission bits (the low 12 bits of the host's mode).
+    pub mode: u64,
+}
+
+/// The filesystem capability (`std::fs`), whole-file operations plus
+/// inspection, directories, and temporaries.
+pub trait Fs {
+    fn read(&self, path: &str) -> PortResult<String>;
+    fn write(&self, path: &str, content: &str) -> PortResult<()>;
+    fn append(&self, path: &str, content: &str) -> PortResult<()>;
+    fn exists(&self, path: &str) -> bool;
+    fn create_new(&self, path: &str, contents: &str) -> PortResult<()>;
+    fn touch(&self, path: &str) -> PortResult<()>;
+    fn set_times(&self, path: &str, modified_ms: u64) -> PortResult<()>;
+    fn set_mode(&self, path: &str, mode: u64) -> PortResult<()>;
+    fn remove(&self, path: &str) -> PortResult<()>;
+    fn mkdir(&self, path: &str) -> PortResult<()>;
+    fn realpath(&self, path: &str) -> PortResult<String>;
+    fn stat(&self, path: &str) -> PortResult<FileStat>;
+    fn copy(&self, from: &str, to: &str) -> PortResult<()>;
+    fn rename(&self, from: &str, to: &str) -> PortResult<()>;
+    fn remove_dir(&self, path: &str) -> PortResult<()>;
+    fn read_dir(&self, path: &str) -> PortResult<Vec<String>>;
+    fn walk(&self, path: &str) -> PortResult<Vec<String>>;
+    fn read_bytes(&self, path: &str) -> PortResult<Vec<u8>>;
+    fn write_bytes(&self, path: &str, bytes: &[u8]) -> PortResult<()>;
+    fn append_bytes(&self, path: &str, bytes: &[u8]) -> PortResult<()>;
+    /// A unique empty file: in `dir`, or in the host's temporary directory
+    /// when `None`.
+    fn temp_file(&self, dir: Option<&str>, prefix: Option<&str>) -> PortResult<String>;
+    /// A unique empty directory: in `dir`, or the host's temporary directory.
+    fn temp_dir(&self, dir: Option<&str>, prefix: Option<&str>) -> PortResult<String>;
+}
+
 /// The OS capability: environment, working directory, and host identity
 /// (`std::os`). Its `tmp_dir`/`home_dir`/`chdir` members also need the
 /// filesystem; the compile-time gate checks the `{os, fs}` pair.
@@ -107,6 +149,7 @@ pub struct Capabilities {
     entropy: Option<Rc<dyn Entropy>>,
     os: Option<Rc<dyn Os>>,
     io: Option<Rc<dyn Io>>,
+    fs: Option<Rc<dyn Fs>>,
 }
 
 impl Capabilities {
@@ -139,6 +182,12 @@ impl Capabilities {
         self
     }
 
+    /// Add the filesystem capability.
+    pub fn with_fs(mut self, fs: Rc<dyn Fs>) -> Self {
+        self.fs = Some(fs);
+        self
+    }
+
     /// The clock source, if this target supplies one.
     pub fn clock(&self) -> Option<&dyn Clock> {
         self.clock.as_deref()
@@ -157,6 +206,11 @@ impl Capabilities {
     /// The process-stream capability, if this target supplies one.
     pub fn io(&self) -> Option<&dyn Io> {
         self.io.as_deref()
+    }
+
+    /// The filesystem capability, if this target supplies one.
+    pub fn fs(&self) -> Option<&dyn Fs> {
+        self.fs.as_deref()
     }
 
     /// The clock source or the capability it is missing.
@@ -181,5 +235,10 @@ impl Capabilities {
     /// The process-stream capability or the capability it is missing.
     pub fn require_io(&self) -> Result<&dyn Io, MissingCapability> {
         self.io().ok_or(MissingCapability { capability: "io" })
+    }
+
+    /// The filesystem capability or the capability it is missing.
+    pub fn require_fs(&self) -> Result<&dyn Fs, MissingCapability> {
+        self.fs().ok_or(MissingCapability { capability: "fs" })
     }
 }
