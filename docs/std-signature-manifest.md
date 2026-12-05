@@ -1,6 +1,8 @@
 # 标准库签名清单（F3 设计）
 
-**状态**：已完成（std-spec `f322fec`，xulo `5ce0ed7`；类型 face 由清单生成）；静态调用诊断仍手写
+**状态**：已完成（std-spec `f322fec`，xulo `5ce0ed7`；类型 face 由清单生成）；
+静态调用诊断仍手写（residual 见 §3.3）。批次 5 增加了
+`crates/xulo-semantic/tests/std_manifest.rs`，守住 face 与能力事实来自清单、不漂移。
 **日期**：2026-12-04
 **范围**：`std-spec` 的机器可读签名清单，以及 `xulo-semantic` 的 std 表生成
 **关联**：`docs/stdlib-layering.md` §5.4、§10 Phase 2、F3
@@ -113,6 +115,11 @@ ret = "int"
 
 residual 表按 `(module, member)` 键覆盖生成表；测试保证 residual 只覆盖
 清单无法表达的情况，且不静默覆盖普通成员。
+
+**当前 residual（批次 5 核实）**：只剩静态调用的分模块消息措辞
+（`Command`/`Child`/`Response`/`RegExp::compile`）与 `black_box` 的返回实参类型；
+face、函数/常量签名、类型成员与能力事实都由清单生成，并由
+`crates/xulo-semantic/tests/std_manifest.rs` 守住。
 
 ## 4. 分阶段迁移
 

@@ -425,6 +425,9 @@ D5 的测试全部通过；`examples/macros/macros.xulo` 无输出变化。
 
 **验收**：`cargo test -p xulo-semantic` 与清单一致性脚本通过。
 
+**进度（2026-12-05）**：已完成。新增 `crates/xulo-semantic/tests/std_manifest.rs`
+覆盖 face/能力事实与 residual 边界；`docs/std-signature-manifest.md` 的 residual 清单已更新。
+
 ---
 
 ## 8. 批次 6：兼容矩阵（§5.2–§5.5，Phase 4）
