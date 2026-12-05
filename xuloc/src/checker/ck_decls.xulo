@@ -1163,11 +1163,17 @@ fn call_callee_path(node: Node): string {
 /// `builtins/sandbox.md` list, or `""` when the call is allowed.
 fn forbidden_call_resource(node: Node): string {
     let callee = call_callee_path(node)
+    if callee == "print" or callee == "println" {
+        return "output"
+    }
     if begins_with(callee, "std::fs") {
         return "the filesystem"
     }
     if begins_with(callee, "std::net") or begins_with(callee, "std::http") {
         return "the network"
+    }
+    if begins_with(callee, "std::io") {
+        return "output and the process streams"
     }
     if begins_with(callee, "std::os") {
         return "the environment"
@@ -1175,10 +1181,14 @@ fn forbidden_call_resource(node: Node): string {
     if begins_with(callee, "std::process") {
         return "processes"
     }
-    if begins_with(callee, "std::time") or begins_with(callee, "Time::")
-        or begins_with(callee, "Task::")
-    {
-        return "wall-clock time or concurrency"
+    if begins_with(callee, "std::time") or begins_with(callee, "Time::") {
+        return "wall-clock time"
+    }
+    if begins_with(callee, "Task::") {
+        return "concurrency"
+    }
+    if callee == "std::math::random" or callee == "std::math::random_int" {
+        return "randomness"
     }
     if callee == "Math::random" or callee == "Math::random_int" {
         return "randomness"
