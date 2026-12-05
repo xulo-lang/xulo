@@ -1,4 +1,4 @@
-# 宏展开缓存：实现提案（v3）
+# 宏展开缓存：实现提案（v4）
 
 **状态**：提案（实现前评审）
 **日期**：2026-12-05
@@ -7,11 +7,15 @@
 **范围**：`xulo-runtime` 的宏展开器（`crates/xulo-runtime/src/macro_system.rs`）及其
 在 `xulo-compiler` 的调用方
 
-> **v3 修订**：明确 `MacroWorld` 的完整性来自 `xulo-compiler::module::load` 在
-> `expand_macros` 之前完成整棵模块树的解析（`module.rs:171-172`）；说明哈希基于
+> **v4 修订**：定案“哈希与执行都使用**展开前快照**”，并说明同一 module 与导入宏的
+> `exec_base` 来源；明确 `ExpansionWorld` 含依赖包、**不含 std**（std 随编译器版本
+> 失效）；把 `MacroWorld` 改名为 `ExpansionWorld`，并说明它与 `ModuleWorld` 的关系。
+
+> **v3 修订（保留）**：`ExpansionWorld` 的完整性来自 `xulo-compiler::module::load` 在
+> `expand_macros` 之前完成整棵模块树的解析（`module.rs:171-172`）；哈希基于
 > **已解析**而非已检查的 AST，未解析的可达调用目标使宏不可缓存；实现哈希按模块
-> 计算一次、按 world 快照合并；把实现哈希碰撞的“无声错误复用”写进风险；明确
-> 身份型结果的动态不可缓存标记；用 `ExpansionContext` 收拢参数。
+> 计算一次、按 world 快照合并；实现哈希碰撞的“无声错误复用”写进风险；身份型结果
+> 动态标记不可缓存；用 `ExpansionContext` 收拢参数。
 
 > **前置结论**：`spec/builtins/cache.md` 明确“编译器 MAY 禁用缓存而不改变语言”。
 > 当前仓库没有任何缓存实现，因此现状是合规的；本提案是一个**可选优化**，不是
@@ -31,8 +35,12 @@
   跨 module 的 helper 程序目前拿不到——这是本提案要补的前置能力。
 - `QuotaState`（`:422`）记录 step/memory/depth 用量；`compile_date()` 在 `:2369`。
 - **装载顺序**：`load_with_capabilities` 先 `walk` 完整个模块树（`module.rs:125-162`），
-  再调用 `expand_macros`（`:172`）。因此展开开始时 `MacroWorld` 可以包含**全部**
+  再调用 `expand_macros`（`:172`）。因此展开开始时 `ExpansionWorld` 可以包含**全部**
   模块；此时模块是**已解析、未做类型检查**的 AST（检查在 `analyze` 里，晚于展开）。
+- **快照一致性**：执行与哈希都必须取**展开前**快照。`expand_with_registry` 在模块
+  展开前用 `prepare_exec_program(program)` 克隆（`macro_system.rs:508`）；导入宏的
+  `exec_base` 是 `module.rs` 从 `raw` 克隆的程序。实现时把 `exec_base` 的来源统一到
+  `ExpansionWorld` 的快照，避免“哈希的是展开前、执行的是展开后”的不一致。
 - 规范要求缓存对语言透明；一个包树的一次编译内可以复用，跨编译不要求持久化。
 
 ## 2. 目标与非目标
@@ -86,7 +94,7 @@ pub struct ModuleProgram {
     pub program: Rc<Program>,      // 已检查的模块程序
 }
 
-pub struct MacroWorld {
+pub struct ExpansionWorld {
     pub modules: Vec<ModuleProgram>, // 本次编译装载的全部模块
 }
 
@@ -103,7 +111,7 @@ pub struct ExpansionContext<'a> {
     pub imports: &'a [(String, MacroDef)],
     pub qualified: &'a [(String, MacroDef)],
     pub private_qualified: &'a HashSet<String>,
-    pub world: &'a MacroWorld,
+    pub world: &'a ExpansionWorld,
     pub cache: &'a Rc<RefCell<MacroCache>>,
 }
 
@@ -117,15 +125,27 @@ pub fn expand_program_in(
 
 `expand_program`/`expand_program_with_imports` 保留原签名：
 
-- `expand_program`：单文件入口，构造 `MacroWorld { modules: vec![本模块] }` 和一次性
+- `expand_program`：单文件入口，构造 `ExpansionWorld { modules: vec![本模块] }` 和一次性
   `MacroCache`（不共享，等价于“不缓存”）；
 - `expand_program_with_imports`：构造同样的空 world/cache，内部调用
   `expand_program_in`，行为与现状一致。
 
-`MacroWorld` 由 `xulo-compiler::module::expand_macros` 创建一次：遍历
-`loader.modules` 的**当前**程序（全部模块在 `walk` 后已存在），构造
-`ModuleProgram { path, program: Rc<Program> }`；`MacroDef` 增加 `module: String`
-（定义 module 的限定路径），限定宏名由 `module + "::" + name` 组成。
+`ExpansionWorld` 由 `xulo-compiler::module::expand_macros` 创建一次：遍历
+`loader.modules` 中**展开前**的程序（在 `walk` 后、任何模块展开前），构造
+`ModuleProgram { path, program: Rc<Program> }`。内容与边界：
+
+- **包含依赖包**：`load` 先 `walk` 声明依赖的根模块（`module.rs:125-153`），
+  它们都在 `loader.modules` 里；宏可导入依赖包的宏/helper。
+- **不含 std**：`std` 没有源文件，也不在 `loader.modules` 里；它的实现随编译器
+  发布，因此由键里的**编译器版本**覆盖（std 实现变化等同编译器版本变化）。
+- **只有外部 face 的依赖**（无源码）没有 AST、也没有宏，不参与哈希。
+- 与 `ModuleWorld` 的关系：`ModuleWorld` 是 checker 的 module/face/类型世界；
+  `ExpansionWorld` 是宏执行与实现哈希用的**展开前程序快照**。两者并存但用途不同，
+  不要混用。
+
+`MacroDef` 增加 `module: String`（定义 module 的限定路径），限定宏名由
+`module + "::" + name` 组成。所有 `exec_base`（同 module 与导入宏）都指向
+`ExpansionWorld` 中对应模块的快照，保证“执行的就是哈希的那份 AST”。
 
 ### 4.2 键的计算
 
@@ -141,18 +161,19 @@ pub fn expand_program_in(
    - **比较规则**：结果按 `ast::Value` 的**结构相等**比较（节点 kind/字段/span、
      列表/映射/集合按内容），不使用 `Rc::ptr_eq`；若某个结果含无法结构比较的
      身份型值（函数、宿主句柄、`Ptr`），该宏标记为不可缓存。
-4. **实现哈希**：在 `expand_macros` 开始时对 `MacroWorld` 的**全部模块**做一次规范化
+4. **实现哈希**：在 `expand_macros` 开始时对 `ExpansionWorld` 的**全部模块**做一次规范化
    编码并哈希——这是“传递可达 module”的超集，因此跨 module 的 helper 改动一定失效。
    - **完整性前提**：`load` 在展开前已 `walk` 完整个模块树（`module.rs:125-172`），
-     所以 `MacroWorld` 是可达 module 的超集；模块此时是**已解析** AST（类型检查在
-     展开之后），实现哈希基于语法树而不是 checked body。规范说的 “checked
-     definition” 在此架构下用解析 AST 近似：任何改变函数体的编辑都会改变解析 AST
+     所以 `ExpansionWorld` 是可达 module 的超集；模块此时是**已解析** AST（类型检查
+     在展开之后）。world 含依赖包、**不含 std**；std 的实现随编译器发布，由键里的
+     编译器版本覆盖。实现哈希基于语法树而不是 checked body：规范说的 “checked
+     definition” 在此架构下用解析 AST 近似——任何改变函数体的编辑都会改变解析 AST
      （只改空白/注释才可能共享，与规范的输入规则一致）。
    - **不可解析的可达目标**：宏实现的可达调用若无法在 world 中解析（例如依赖另一个
      宏生成的函数名、或动态目标），该宏标记为不可缓存。这条覆盖“展开生成代码”的
      边角，避免哈希漏掉实际执行的 body。
    - **成本**：每个模块的规范编码/哈希在 `ModuleProgram` 中用 `OnceLock` 缓存一次；
-     `MacroWorld` 在 `expand_macros` 开始时把各模块哈希合并成 world 指纹。每次
+     `ExpansionWorld` 在 `expand_macros` 开始时把各模块哈希合并成 world 指纹。每次
      `invoke_macro` 只读指纹，不重新编码整个 world。
    - 编码内容：所有模块的声明与函数体（含 span 与字符串）；宏定义属性名、宏名/
      `Target`、quota 键（`max_steps`/`max_memory`/`max_depth`）；字面量
@@ -183,7 +204,7 @@ Entry {
 
 ### 4.4 可缓存性检查
 
-在执行前扫描宏实现的**可达代码**（相位 A：`MacroWorld` 的全部模块——同样取超集）：
+在执行前扫描宏实现的**可达代码**（相位 A：`ExpansionWorld` 的全部模块——同样取超集）：
 
 - 每个 `ast::call_function/call_derive/call_attribute` 的第一个实参必须是字符串
   字面量；否则该实现标记为“不可缓存”，既不查缓存也不写缓存。
@@ -237,7 +258,7 @@ Entry {
 
 **相位 A：键 + 观察记录 + 进程内缓存（本次提案的实现范围）**
 
-- `MacroWorld`、`MacroDef.module`、`MacroCache`、`ExpansionContext`、稳定 128 位
+- `ExpansionWorld`、`MacroDef.module`、`MacroCache`、`ExpansionContext`、稳定 128 位
   哈希；
 - 按模块 `OnceLock` 缓存编码，world 指纹在 `expand_macros` 开始时合并一次；
 - 输入规范编码 + 逐字节比较；
@@ -271,7 +292,7 @@ Entry {
 3. **实现变化**：
    - 改宏体 → miss；
    - 改**同一 module** 的 helper → miss；
-   - 改**另一个 module** 的 helper → miss（新增用例，验证 `MacroWorld` 覆盖）；
+   - 改**另一个 module** 的 helper → miss（新增用例，验证 `ExpansionWorld` 覆盖）；
    - 改 `ast::call_*` 字面量目标 → miss；
    - 改 `#[macro]`/`#[macro_attr]`/`#[macro_derive]` 属性名、宏名/`Target`、
      quota 键 → miss。
@@ -309,7 +330,7 @@ Entry {
 
 1. **哈希算法**：自实现稳定 128 位（FNV-1a 128 或等价），相位 A/C 共用；不用
    `DefaultHasher`。
-2. **跨 module 程序来源**：`MacroWorld` 由编译器在包树装载时提供；`MacroDef` 增加
+2. **跨 module 程序来源**：`ExpansionWorld` 由编译器在包树装载时提供；`MacroDef` 增加
    `module` 字段。`exec_base` 只能覆盖定义模块，不足以解决跨 module 可达。
 3. **完整性**：`load` 在 `expand_macros` 之前已解析整棵模块树，所以 world 是可达
    module 的超集；实现哈希基于解析 AST（展开早于类型检查），无法解析的可达调用目标
@@ -318,6 +339,10 @@ Entry {
    （会表现为无声的错误复用，见 §8）。
 5. **参数收拢**：`ExpansionContext` 持有 imports/qualified/private/world/cache；旧
    `expand_program*` 保留为空 world + 一次性 cache 的包装。
+6. **快照一致性**：哈希与执行都用 `ExpansionWorld` 的展开前快照；导入宏的
+   `exec_base` 也指向该快照，不使用展开后的 `loader.modules[idx].program`。
+7. **world 边界**：含依赖包（`walk` 先装载），不含 std（由编译器版本键覆盖）；
+   `ExpansionWorld` 与 checker 的 `ModuleWorld` 是不同用途的类型，避免混用。
 
 **开放问题**
 
