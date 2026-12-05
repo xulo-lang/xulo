@@ -8,8 +8,8 @@
 在 `xulo-compiler` 的调用方
 
 > **v6 修订**：写清 `ModuleMacros.raw` 从 `Program` 改为 `Rc<Program>` 的所有构造点
-> （`module.rs:422`、`:446`、`:502`、`:525`、`:571`）；更正 `ModuleWorld` 的描述
-> ——它同样在展开前构建并被 `expand_macros` 使用（`module.rs:171`、`:470`），与
+> （`module.rs:423`、`:447`、`:502`、`:525`、`:571`）；更正 `ModuleWorld` 的描述
+> ——它同样在展开前构建并被 `expand_macros` 使用（`module.rs:171`、`:471`），与
 > `ExpansionWorld` 用途不同、保持分离。
 
 > **v3 修订（保留）**：`ExpansionWorld` 的完整性来自 `xulo-compiler::module::load` 在
@@ -41,7 +41,7 @@
   晚于展开）。
 - **快照一致性**：执行与哈希都必须取**展开前**快照。`expand_with_registry` 在模块
   展开前用 `prepare_exec_program(program)` 克隆（`macro_system.rs:508`）；导入宏的
-  `exec_base` 来自 `module.rs:446` 的 `raw` 快照。实现时**只保留这一份快照**：
+  `exec_base` 来自 `module.rs:447` 的 `raw` 快照。实现时**只保留这一份快照**：
   `ExpansionWorld` 直接复用这些 `Rc<Program>`，`exec_base` 也指向它，不再另克隆。
 - 规范要求缓存对语言透明；一个包树的一次编译内可以复用，跨编译不要求持久化。
 
@@ -133,14 +133,14 @@ pub fn expand_program_in(
   `expand_program_in`，行为与现状一致。
 
 `ExpansionWorld` 由 `xulo-compiler::module::expand_macros` 创建一次，并且**复用**
-现有 `ModuleMacros.raw`（`module.rs:422` 的类型、`:446` 的 `module.program.clone()`）：
+现有 `ModuleMacros.raw`（`module.rs:423` 的类型、`:447` 的 `module.program.clone()`）：
 全系统只有**一份**展开前快照，`raw` 改为指向 `ExpansionWorld` 中同一个
 `Rc<Program>`（不再另克隆）。内容与边界：
 
-- **类型改动清单**：`ModuleMacros.raw: Program` → `Rc<Program>`（`module.rs:422`）；
-  构造点 `:446` 只做一次 `Rc::new(module.program.clone())` 并由 `ExpansionWorld`
+- **类型改动清单**：`ModuleMacros.raw: Program` → `Rc<Program>`（`module.rs:423`）；
+  构造点 `:447` 只做一次 `Rc::new(module.program.clone())` 并由 `ExpansionWorld`
   复用；三处 `exec_base`（`:502`、`:525`、`:571`）从 `Rc::new(raw.clone())` 改为
-  `Rc::clone(&raw)`；`push_qualified`（`:567`）的参数改为 `&Rc<Program>`。
+  `Rc::clone(&raw)`；`push_qualified`（`:568`）的参数改为 `&Rc<Program>`。
 - **包含依赖包**：`load` 先 `walk` 声明依赖的根模块（`module.rs:125-153`），再装载
   入口（`:156-162`）；它们都在 `loader.modules` 里，宏可导入依赖包的宏/helper。
 - **不含 std**：依据 `docs/stdlib-layering.md` §5.4，`std` 是 Rust 实现
@@ -149,7 +149,7 @@ pub fn expand_program_in(
 - **只有外部 face 的依赖**（无源码）没有 AST、也没有宏，不参与哈希。
 - **与 `ModuleWorld` 的关系**：`ModuleWorld` 由 `build_world(&loader)` 在
   `module.rs:171` **展开前**构建（preliminary faces），并在 `expand_macros` 里用于
-  解析宏 `use`（`:470`）；`ExpansionWorld` 是同一时刻的程序快照。两者都在展开前
+  解析宏 `use`（`:471`）；`ExpansionWorld` 是同一时刻的程序快照。两者都在展开前
   存在、用途不同（faces vs programs），保持分离；若未来要合并必须显式做，不能隐式
   替换。
 
@@ -358,11 +358,11 @@ Entry {
 6. **快照一致性**：哈希与执行都用 `ExpansionWorld` 的展开前快照；导入宏的
    `exec_base` 也指向该快照，不使用展开后的 `loader.modules[idx].program`。全系统
    只有**一份**快照：`ModuleMacros.raw` 从 `Program` 改为 `Rc<Program>`
-   （`module.rs:422`、构造 `:446`），三处 `exec_base`（`:502`、`:525`、`:571`）与
-   `push_qualified`（`:567`）改成 `Rc::clone`。
+   （`module.rs:423`、构造 `:447`），三处 `exec_base`（`:502`、`:525`、`:571`）与
+   `push_qualified`（`:568`）改成 `Rc::clone`。
 7. **world 边界**：含依赖包（`walk` 先装载），不含 std（依据 ADR §5.4：std 是 Rust
    实现、`stdlib/` 未接入；std 由编译器版本键覆盖）。
-   `ModuleWorld`（`:171` 构建的 preliminary faces，`:470` 用于解析宏 `use`）与
+   `ModuleWorld`（`:171` 构建的 preliminary faces，`:471` 用于解析宏 `use`）与
    `ExpansionWorld`（程序快照）都在展开前存在、用途不同，保持分离，不隐式替换。
 
 **开放问题**
