@@ -204,10 +204,9 @@ xupm build | run | check | test
 xupm update                     # 在 manifest 范围内更新依赖
 
 # xulo 实现
-xupm xulo upgrade               # 升级本项目的 [impl]；项目外升级全局默认
-xupm xulo upgrade --to <ver>
+xupm xulo upgrade               # 升级到项目 edition 允许的最新版本；项目外安装最新版
+xupm xulo use <ver>             # 显式指定项目实现版本（含降级），校验 edition 支持
 xupm xulo list                  # 已安装版本，以及各自被哪些项目使用
-xupm xulo default <ver>         # 设置全局默认
 xupm xulo remove <ver>          # 清理
 
 # xupm 自身
@@ -231,6 +230,11 @@ xupm edition set <year>         # 显式迁移
   不自行替换二进制。
 - `xupm xulo upgrade` 写入当前项目的 `[impl]`；`xupm +<ver> build` 只覆盖本次
   调用，不写 lock。
+- **版本的三个入口互不重叠**：`edition` 给范围，lock 记结果，`+<ver>` 做一次性
+  覆盖。全局默认固定为“最新已安装版本”，不提供修改命令，避免全局状态与项目
+  lock 互相矛盾。
+- `xupm xulo use` 校验目标版本支持项目的所有 edition；不支持时报
+  `edition-unsupported`，不写 lock。
 
 ---
 
