@@ -23,7 +23,7 @@
 **非目标（当前阶段）**
 
 - **不做路径沙箱**：`fs` 能力没有根目录限制，程序可读写进程有权限的任何路径；
-- **不做命令白名单**：`CommandSpec::Shell` 把字符串原样交给 `sh -c` / `cmd /C`；
+- **不做命令白名单**：`CommandKind::Shell` 把字符串原样交给 `sh -c` / `cmd /C`；
 - **不做异步 I/O**：所有宿主操作阻塞；
 - 不改变语言的 `Result`/`Error` 语义；
 - 不实现 hostless 入口/panic/分配（Phase 5）。
@@ -253,8 +253,13 @@ pub trait Process {
 }
 ```
 
-- **超时只有一处**：`CommandSpec.timeout`；`run`/`exec`/`launch` 的简写把参数写进 spec，
-  trait 方法不再另收 `timeout_ms`。
+- **超时只有一处**：`CommandSpec.timeout`；`std::process::run`/`launch` 的简写把参数写进
+  spec，trait 方法不再另收 `timeout_ms`。`exec` 是 `std` 层的简写，构造 `Direct` spec 后
+  走同一个 `run`。
+- **超时的执行时机**：`run` 在调用期间按 deadline 轮询，过期就 kill + reap 并返回超时错误。
+  `launch` 只把 `started` 与 `timeout` 记在 port 状态里，**没有后台定时器**；deadline 只在
+  `wait(child)` 期间检查（`wait_until`）。因此：不调用 `wait` 就不会因超时被杀；子进程在
+  deadline 之前已经退出时，即使 `wait` 调用得很晚，也返回它的记录而不是超时错误。
 - `launch` 返回 `LaunchResult { id, pid }`；语言 `Child::pid` 用保存的 `pid`，句柄消耗后
   仍是事实。port 状态里不再重复存 pid。
 - `exit` 在宿主实现里先 flush stdout/stderr，再 `std::process::exit`；解释器在调用前
@@ -286,12 +291,12 @@ pub trait Process {
 
 | 模块 | 文本（模板） |
 |---|---|
-| `fs` | `cannot {op} '{path}': {os error}`；`cannot stat '{path}': not a file or directory`；`cannot copy '{from}' onto its own source`；`cannot rename '{from}' onto itself`；`cannot walk '{path}': not a directory`；`cannot remove directory '{path}': not a directory (it is a symbolic link)`；`cannot set mode '{path}': mode {mode} outside 0 …= 4095` |
-| `os` | `cannot read environment variable '{name}': value is not valid UTF-8`；`cannot get current directory: {e}`；`cannot change directory to '{path}': {e}`；`cannot determine the home directory: `{var}` is not set`；`cannot determine the host name`；`cannot determine the user name: `{var}` is not set`；`cannot determine the executable path: {e}` |
-| `os`（std 校验） | `cannot set environment variable: name is empty`；`cannot set environment variable '{name}': name contains '='`；`... contains a NUL byte`；`unset` 同理 |
-| `io` | `cannot write to stdout/stderr: {e}`；`cannot flush stdout/stderr: {e}`；`cannot read from stdin: {e}`；`cannot read from stdin: invalid UTF-8 at byte N`；`std::io::read_n: max must be in 1..=16777216, found {max}` |
-| `net` | `socket handle {h} is not open`；`socket handle {h} is a listener, not a stream`；`socket handle {h} is a stream, not a listener`；`cannot resolve `{addr}`: {e}`；`cannot listen on `{addr}`: {e}`；`accept failed: {e}`；`accept timed out after {timeout:?} ms`；`cannot connect to `{addr}`: {e}`；`read size must be between 1 and 16777216, found {max}`；`read timed out after {timeout:?} ms`；`read failed: {e}`；`write timed out after {timeout:?} ms`；`write failed: {e}`；`shutdown failed: {e}`；`local_addr failed: {e}`；`peer_addr failed: {e}` |
-| `process` | `cannot run `{display}`: {e}`；``{display}` child handle is spent`；``{display}` child has already exited`；`cannot kill `{display}`: {e}`；`cannot wait for `{display}`: {e}`；``{display}` timed out after {ms} ms`；``{display}` output exceeds 16777216 bytes per stream` |
+| `fs` | ``cannot {op} `{path}`: {os error}``；``cannot stat `{path}`: not a file or directory``；``cannot copy `{from}` onto its own source``；``cannot rename `{from}` onto itself``；``cannot walk `{path}`: not a directory``；``cannot remove directory `{path}`: not a directory (it is a symbolic link)``；``cannot set mode `{path}`: mode {mode} outside 0 …= 4095`` |
+| `os` | ``cannot read environment variable `{name}`: value is not valid UTF-8``；``cannot get current directory: {e}``；``cannot change directory to `{path}`: {e}``；``cannot determine the home directory: `{var}` is not set``；``cannot determine the host name``；``cannot determine the user name: `{var}` is not set``；``cannot determine the executable path: {e}`` |
+| `os`（std 校验） | ``cannot set environment variable: name is empty``；``cannot set environment variable `{name}`: name contains '='``；``... contains a NUL byte``；``unset`` 同理 |
+| `io` | ``cannot write to stdout/stderr: {e}``；``cannot flush stdout/stderr: {e}``；``cannot read from stdin: {e}``；``cannot read from stdin: invalid UTF-8 at byte N``；``std::io::read_n: max must be in 1..=16777216, found {max}`` |
+| `net` | ``socket handle {h} is not open``；``socket handle {h} is a listener, not a stream``；``socket handle {h} is a stream, not a listener``；``cannot resolve `{addr}`: {e}``；``cannot listen on `{addr}`: {e}``；``accept failed: {e}``；``accept timed out after {timeout:?} ms``；``cannot connect to `{addr}`: {e}``；``read size must be between 1 and 16777216, found {max}``；``read timed out after {timeout:?} ms``；``read failed: {e}``；``write timed out after {timeout:?} ms``；``write failed: {e}``；``shutdown failed: {e}``；``local_addr failed: {e}``；``peer_addr failed: {e}`` |
+| `process` | ``cannot run `{display}`: {e}``；`` `{display}` child handle is spent ``；`` `{display}` child has already exited ``；``cannot kill `{display}`: {e}``；``cannot wait for `{display}`: {e}``；`` `{display}` timed out after {ms} ms ``；`` `{display}` output exceeds 16777216 bytes per stream `` |
 
 `PortError` 不携带 span；span 由解释器的 native 调用点补（多数为 `0..0`）。
 
@@ -300,8 +305,9 @@ pub trait Process {
 ## 7. 阻塞、超时与时钟
 
 - 所有宿主操作阻塞；`net`/`http` 的调用级超时通过 trait 参数下传。
-- 子进程超时在 `HostProcess` 里用 `Instant` + 1 ms 轮询；**不注入 `Clock`**，
-  因为超时是 port 的内部实现细节，且 `Clock` 的测试替身会改变 `Instant` 语义。
+- 子进程超时在 `HostProcess` 里用 `Instant` + 1 ms 轮询；`run` 在调用内检查，`launch`
+  只在 `wait` 时检查（§5.6），没有后台定时器。**不注入 `Clock`**，因为超时是 port 的内部
+  实现细节，且 `Clock` 的测试替身会改变 `Instant` 语义。
 - `std::time::sleep` 留在解释器的任务调度器（timer 条目），不进入 port。
 - 取消/中断不引入；`Child::kill` 与 `sock_shutdown*` 是显式操作。
 
@@ -325,7 +331,9 @@ pub trait Process {
 
 六个宿主模块全部完成；每步都保持：
 
-- 解释器 native 从 `interp.capabilities()` 取能力，AOT 经 `xulo_port_host::{os,io,fs,process,net}()`；
+- 解释器 native 从 `interp.capabilities()`（`Rc<Capabilities>`）按模块取
+  `Capabilities::os()`/`io()`/`fs()`/`process()`/`net()`，缺失时 `require_*` 报
+  `capability-unavailable`；AOT 经 `xulo_port_host::{os,io,fs,process,net}()` 构造端口句柄；
 - `xulo-std/tests/host_boundary.rs` 守住：纯模块不碰宿主；已迁移模块不再直接调用
   宿主 API；只有 `src/host.rs` 引用宿主 port；
 - 每个模块有“能力缺失 → `capability-unavailable`”测试与至少一个能力替身测试；
