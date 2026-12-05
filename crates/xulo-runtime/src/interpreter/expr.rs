@@ -919,17 +919,7 @@ impl Interpreter {
 /// A sandbox violation during compile-time execution (spec
 /// `builtins/sandbox.md`).
 fn macro_sandbox_error(resource: &str, span: std::ops::Range<usize>) -> RunError {
-    RunError::Err(
-        XuloError::new(
-            ErrorKind::Semantic,
-            format!("macro cannot access {resource}"),
-        )
-        .with_code("E1007")
-        .with_note(
-            "compile-time macros may not access the filesystem, network, environment, processes, concurrency, wall-clock time, or randomness",
-        )
-        .at(span),
-    )
+    sandbox::sandbox_error(resource, span)
 }
 
 /// A malformed quote is the expansion error `E1011`, not a trap.

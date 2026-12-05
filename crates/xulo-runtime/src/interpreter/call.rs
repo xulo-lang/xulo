@@ -3,21 +3,13 @@ use super::*;
 impl Interpreter {
     pub(super) fn call(&self, call: &Call, env: &Rc<RefCell<Env>>) -> Result<Value, RunError> {
         // During compile-time execution, a forbidden resource reached through
-        // any helper is `E1007` (spec builtins/sandbox.md).
-        if self.step_quota.get().is_some()
-            && let Some(resource) = forbidden_callee(&call.callee)
+        // any syntactically visible call is `E1007` (spec
+        // builtins/sandbox.md). Indirect calls are caught by the callee-side
+        // guard in `interpreter/sandbox.rs`.
+        if let Some(resource) = sandbox::resource_for_callee(&call.callee)
+            && self.in_sandbox()
         {
-            return Err(RunError::Err(
-                XuloError::new(
-                    ErrorKind::Semantic,
-                    format!("macro cannot access {resource}"),
-                )
-                .with_code("E1007")
-                .with_note(
-                    "compile-time macros may not access the filesystem, network, environment, processes, concurrency, wall-clock time, or randomness",
-                )
-                .at(call.span.clone()),
-            ));
+            return Err(sandbox::sandbox_error(resource, call.span.clone()));
         }
         // `std::hint::black_box` is the identity; the interpreter has no
         // optimizer to fool, so evaluate the operand directly instead of
@@ -1788,28 +1780,5 @@ fn map_key_string(value: &Value) -> String {
         Value::String(s) => s.to_string(),
         Value::Boolean(b) => b.to_string(),
         other => other.format(),
-    }
-}
-
-/// The sandbox resource a callee name reaches, if any (spec
-/// `builtins/sandbox.md`).
-fn forbidden_callee(callee: &str) -> Option<&'static str> {
-    if callee.starts_with("std::fs") {
-        Some("the filesystem")
-    } else if callee.starts_with("std::net") || callee.starts_with("std::http") {
-        Some("the network")
-    } else if callee.starts_with("std::os") {
-        Some("the environment")
-    } else if callee.starts_with("std::process") {
-        Some("processes")
-    } else if callee.starts_with("std::time")
-        || callee.starts_with("Time::")
-        || callee.starts_with("Task::")
-    {
-        Some("wall-clock time or concurrency")
-    } else if matches!(callee, "Math::random" | "Math::random_int") {
-        Some("randomness")
-    } else {
-        None
     }
 }

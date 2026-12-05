@@ -618,3 +618,165 @@ fn main() {}
         "E0003"
     );
 }
+
+// --- The sandbox guards the callee, not only the call site -----------------
+//
+// A function value (`let f = std::fs::read`) and a library callback
+// (`map(std::fs::read)`) never present the forbidden target to a name-based
+// check, so the built-in tree wraps host natives and rejects them when
+// `step_quota` is installed. The same natives must keep working in ordinary
+// runs.
+
+#[test]
+fn sandbox_blocks_a_function_value() {
+    assert_eq!(
+        err_code(
+            r#"
+#[macro]
+fn leak(input: ast::FunctionInput): Result<ast::FunctionOutput, ast::MacroFailure> {
+  let f = std::fs::read
+  let text = f("Cargo.toml")
+  return Result::Ok(ast::FunctionOutput(expr: (ast::quote! { 1 })[0]))
+}
+fn main() { let _ = leak!() }
+"#
+        ),
+        "E1007"
+    );
+}
+
+#[test]
+fn sandbox_blocks_a_typed_function_value() {
+    assert_eq!(
+        err_code(
+            r#"
+#[macro]
+fn leak(input: ast::FunctionInput): Result<ast::FunctionOutput, ast::MacroFailure> {
+  let f: fn(string): Result<string, Error> = std::fs::read
+  let text = f("Cargo.toml")
+  return Result::Ok(ast::FunctionOutput(expr: (ast::quote! { 1 })[0]))
+}
+fn main() { let _ = leak!() }
+"#
+        ),
+        "E1007"
+    );
+}
+
+#[test]
+fn sandbox_blocks_a_native_callback() {
+    assert_eq!(
+        err_code(
+            r#"
+#[macro]
+fn leak(input: ast::FunctionInput): Result<ast::FunctionOutput, ast::MacroFailure> {
+  let xs = ["Cargo.toml"]
+  let ys = xs.map(std::fs::read)
+  return Result::Ok(ast::FunctionOutput(expr: (ast::quote! { 1 })[0]))
+}
+fn main() { let _ = leak!() }
+"#
+        ),
+        "E1007"
+    );
+}
+
+#[test]
+fn sandbox_blocks_output_function_values() {
+    assert_eq!(
+        err_code(
+            r#"
+#[macro]
+fn leak(input: ast::FunctionInput): Result<ast::FunctionOutput, ast::MacroFailure> {
+  let p = std::io::println
+  p("compile-time output")
+  return Result::Ok(ast::FunctionOutput(expr: (ast::quote! { 1 })[0]))
+}
+fn main() { let _ = leak!() }
+"#
+        ),
+        "E1007"
+    );
+}
+
+#[test]
+fn sandbox_blocks_direct_print() {
+    assert_eq!(
+        err_code(
+            r#"
+#[macro]
+fn leak(input: ast::FunctionInput): Result<ast::FunctionOutput, ast::MacroFailure> {
+  print("compile-time output")
+  return Result::Ok(ast::FunctionOutput(expr: (ast::quote! { 1 })[0]))
+}
+fn main() { let _ = leak!() }
+"#
+        ),
+        "E1007"
+    );
+}
+
+#[test]
+fn sandbox_blocks_math_random() {
+    assert_eq!(
+        err_code(
+            r#"
+#[macro]
+fn leak(input: ast::FunctionInput): Result<ast::FunctionOutput, ast::MacroFailure> {
+  let x = std::math::random()
+  return Result::Ok(ast::FunctionOutput(expr: (ast::quote! { 1 })[0]))
+}
+fn main() { let _ = leak!() }
+"#
+        ),
+        "E1007"
+    );
+}
+
+#[test]
+fn sandbox_allows_deterministic_std() {
+    let out = run_ok(
+        r#"
+#[macro]
+fn ok(input: ast::FunctionInput): Result<ast::FunctionOutput, ast::MacroFailure> {
+  let joined = std::path::join("a", "b")
+  let magnitude = std::math::abs(-2.0)
+  let parsed = std::json::valid("{\"a\": 1}")
+  return Result::Ok(ast::FunctionOutput(expr: (ast::quote! { 1 })[0]))
+}
+fn main() { print(ok!()) }
+"#,
+    );
+    assert_eq!(out, vec!["1".to_string()]);
+}
+
+#[test]
+fn outside_the_sandbox_host_members_still_work() {
+    let out = run_ok(
+        r#"
+fn main() {
+  print(std::fs::exists("Cargo.toml"))
+  let r = std::math::random()
+  print(r >= 0.0)
+  print(std::os::platform())
+}
+"#,
+    );
+    assert_eq!(out[0], "true");
+    assert_eq!(out[1], "true");
+}
+
+#[test]
+fn outside_the_sandbox_fs_read_still_works() {
+    let out = run_ok(
+        r#"
+fn main() {
+  match std::fs::read("Cargo.toml") {
+    Result::Ok(text) => print(text != ""),
+    Result::Err(e) => print(e.message),
+  }
+}
+"#,
+    );
+    assert_eq!(out[0], "true");
+}

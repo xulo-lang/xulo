@@ -2648,26 +2648,9 @@ fn forbidden_resource(body: &Block) -> Option<(String, Range<usize>)> {
                 forbidden = Some(("concurrency".to_string(), expr.span().clone()));
             }
             Expression::Call(call) => {
-                let callee = call.callee.as_str();
-                let resource = if callee.starts_with("std::fs") {
-                    Some("the filesystem")
-                } else if callee.starts_with("std::net") || callee.starts_with("std::http") {
-                    Some("the network")
-                } else if callee.starts_with("std::os") {
-                    Some("the environment")
-                } else if callee.starts_with("std::process") {
-                    Some("processes")
-                } else if callee.starts_with("std::time")
-                    || callee.starts_with("Time::")
-                    || callee.starts_with("Task::")
+                if let Some(resource) =
+                    crate::interpreter::sandbox::resource_for_callee(&call.callee)
                 {
-                    Some("wall-clock time or concurrency")
-                } else if matches!(callee, "Math::random" | "Math::random_int") {
-                    Some("randomness")
-                } else {
-                    None
-                };
-                if let Some(resource) = resource {
                     forbidden = Some((resource.to_string(), call.span.clone()));
                 }
             }

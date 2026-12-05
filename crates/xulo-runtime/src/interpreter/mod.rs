@@ -26,6 +26,7 @@ mod expr;
 mod ffi;
 mod native;
 mod pattern;
+pub(crate) mod sandbox;
 mod stmt;
 mod task;
 
@@ -259,12 +260,16 @@ impl Interpreter {
     /// scope (user declarations of the same name shadow them).
     pub fn new() -> Self {
         let global = Env::root();
-        global
-            .borrow_mut()
-            .define("print", Value::Native(Rc::new(native_print)), false);
-        global
-            .borrow_mut()
-            .define("println", Value::Native(Rc::new(native_print)), false);
+        global.borrow_mut().define(
+            "print",
+            sandbox::guard_all("output", Value::Native(Rc::new(native_print))),
+            false,
+        );
+        global.borrow_mut().define(
+            "println",
+            sandbox::guard_all("output", Value::Native(Rc::new(native_print))),
+            false,
+        );
         global
             .borrow_mut()
             .define("str", Value::Native(Rc::new(native_str)), false);
@@ -319,7 +324,10 @@ impl Interpreter {
         ];
         global.borrow_mut().define(
             "Task",
-            Value::Object(Rc::new(RefCell::new(task_methods))),
+            sandbox::guard_all(
+                "concurrency",
+                Value::Object(Rc::new(RefCell::new(task_methods))),
+            ),
             false,
         );
         // The `std::math` namespace of constants and functions (spec
@@ -909,19 +917,28 @@ impl Interpreter {
         // generic namespace dispatch, and `setup_module` copies members out
         // of it for bare-name imports.
         let std_members: Vec<(String, Value)> = vec![
-            ("math".to_string(), math_obj),
-            ("time".to_string(), time_obj),
-            ("fs".to_string(), fs_obj),
-            ("io".to_string(), io_obj),
-            ("os".to_string(), os_obj),
-            ("path".to_string(), path_obj),
-            ("net".to_string(), net_obj),
-            ("process".to_string(), process_obj),
-            ("json".to_string(), json_obj),
-            ("fmt".to_string(), fmt_obj),
-            ("regex".to_string(), regex_obj),
-            ("http".to_string(), http_obj),
-            ("hint".to_string(), hint_obj),
+            ("math".to_string(), sandbox::guard_namespace("math", math_obj)),
+            ("time".to_string(), sandbox::guard_namespace("time", time_obj)),
+            ("fs".to_string(), sandbox::guard_namespace("fs", fs_obj)),
+            ("io".to_string(), sandbox::guard_namespace("io", io_obj)),
+            ("os".to_string(), sandbox::guard_namespace("os", os_obj)),
+            (
+                "path".to_string(),
+                sandbox::guard_namespace("path", path_obj),
+            ),
+            ("net".to_string(), sandbox::guard_namespace("net", net_obj)),
+            (
+                "process".to_string(),
+                sandbox::guard_namespace("process", process_obj),
+            ),
+            ("json".to_string(), sandbox::guard_namespace("json", json_obj)),
+            ("fmt".to_string(), sandbox::guard_namespace("fmt", fmt_obj)),
+            (
+                "regex".to_string(),
+                sandbox::guard_namespace("regex", regex_obj),
+            ),
+            ("http".to_string(), sandbox::guard_namespace("http", http_obj)),
+            ("hint".to_string(), sandbox::guard_namespace("hint", hint_obj)),
         ];
         global.borrow_mut().define(
             "std",
@@ -1526,6 +1543,13 @@ impl Interpreter {
     pub fn set_step_quota(&self, limit: u64) {
         self.step_quota.set(Some(limit));
         self.step_used.set(0);
+    }
+
+    /// Whether this interpreter is executing a macro implementation
+    /// (`step_quota` is installed). The sandbox guard checks it at the
+    /// callee (`interpreter/sandbox.rs`); ordinary runs never do.
+    pub(crate) fn in_sandbox(&self) -> bool {
+        self.step_quota.get().is_some()
     }
 
     /// Adopt a shared step/memory/depth budget for a nested macro call. The
