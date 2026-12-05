@@ -201,8 +201,9 @@ ADR §4.3 第 5 条、§4.7：接口由内核声明，实现由 port 提供。�
    调用时若 `interp.in_sandbox()`（即 `step_quota` 生效），直接返回 `E1007`。
    - 覆盖范围：直接调用、函数值、`map` 等库回调、跨 module 传递，因为检查发生在
      被调者执行的那一刻。
-   - 不改 `Value::Native` 的形状（约 176 处构造不动），只改宿主命名空间的构造列表
-     与 prelude `print` 的绑定。
+   - 不改 `Value::Native` 的形状。按 `Value::Native(` 统计共 182 处（其中 176 处是
+     `Value::Native(Rc::new …)`，6 处是匹配/转发点），只改宿主命名空间与 prelude 的
+     构造列表，其余构造点不动。
 2. `std::math::random`/`random_int` 用同样的包装，资源标签来自清单（D3）。
 3. 静态表（`macro_system.rs:2634`）保留为**早拒绝 + 更好的 span**，从清单派生；
    它与运行时检查结论一致，但不再是唯一防线。
@@ -231,13 +232,15 @@ ADR §4.3 第 5 条、§4.7：接口由内核声明，实现由 port 提供。�
 | `interpreter/native.rs:2391-2398` | `Server::serve` | 包装（net） |
 | `interpreter/native.rs:2640-2668` | `Request`/`Response` 成员 | 不包装（纯数据） |
 | `interpreter/native.rs:1901`、`1997`、`2693` | `RegExp`、`Span`、`StringBuilder` | 不包装（pure / 宏上下文 / kernel） |
-| `interpreter/decl.rs:364,430`、`expr.rs:326,376`、`task.rs:109` | service 的 `test`/`find`/`send`/`stop`/`reply` | 已有 `Spawn` 守卫（`expr.rs:284`）；确认无法绕过 `Spawn` |
+| `interpreter/decl.rs:364,430`、`expr.rs:326,376`、`task.rs:109` | service 的 `test`/`find`/`send`/`stop`/`reply` | 已有 `Spawn` 守卫（`expr.rs:285`）；确认无法绕过 `Spawn` |
+| `interpreter/ffi.rs:411` | extern 导入绑定的 native | 待确认宏内可达性；若可达则按平台能力包装 |
 | `macro_system.rs` 的 `ast` 命名空间 | `ast::*` | 允许 |
 
-`spawn`/`lock` 已经在操作点检查 `step_quota`（`interpreter/expr.rs:284,409`），
+`spawn`/`lock` 已经在操作点检查 `step_quota`（`interpreter/expr.rs:285,410`），
 与 D5 的“在被调者/操作处检查”是同一模型，可作为实现参照。
 
-**验收项**：对 `crates/xulo-runtime/src` 全量 grep `Value::Native(Rc::new`，
+**验收项**：对 `crates/xulo-runtime/src` 全量 grep `Value::Native(`（不要只搜
+`Value::Native(Rc::new`，否则会漏掉先建 `Rc`、经辅助函数或 `ffi.rs` 绑定的构造点），
 逐个对照上表；表外新增的构造点必须在 PR 中说明为什么不需要包装。
 
 **测试**（全部转成正式用例，放 `crates/xulo-runtime/tests/macro_system.rs`）：
@@ -311,7 +314,7 @@ ADR §4.3 第 5 条、§4.7：接口由内核声明，实现由 port 提供。�
    `print`/`println` 与 `Task` 属内核 prelude，不在 std-spec，标签由内核侧固定。
    若后续发现某个宿主成员缺少 `capability` 标签，先在 `std-spec` 提变更，不在这里硬编码。
 7. **构造点穷举**：按 D5 的构造点清单逐条覆盖；PR 里附上
-   `Value::Native(Rc::new` 的 grep 结果与逐项对照。
+   `Value::Native(` 的 grep 结果与逐项对照。
 
 **验收**：`cargo test -p xulo-runtime`、`cargo test -p xulo-compiler` 全绿；
 D5 的测试全部通过；`examples/macros/macros.xulo` 无输出变化。
