@@ -12,7 +12,7 @@
 //! another macro; those two cases would require replaying observations, which
 //! is deferred until the next phase.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use xulo_core::ast::Program;
@@ -72,6 +72,53 @@ pub struct CacheStats {
     pub hits: u64,
     pub misses: u64,
     pub uncacheable: u64,
+    pub evictions: u64,
+}
+
+/// The kinds of module-context query a macro can make (`ast::lookup_*` and
+/// `ast::fields_of`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueryKind {
+    Type,
+    Function,
+    Variable,
+    Fields,
+}
+
+/// One context answer observed during an expansion, in execution order. A
+/// candidate cache entry is only reused when every recorded answer matches the
+/// current context (`spec/builtins/cache.md`, "Context observations").
+#[derive(Clone)]
+pub struct Observation {
+    pub kind: QueryKind,
+    pub arg: String,
+    pub result: Value,
+}
+
+impl Observation {
+    /// Whether two observations ask the same question and got structurally
+    /// equal answers (not `Rc::ptr_eq`).
+    pub fn same_as(&self, other: &Observation) -> bool {
+        self.kind == other.kind
+            && self.arg == other.arg
+            && structurally_equal(&self.result, &other.result)
+    }
+
+    pub fn result_bytes(&self) -> usize {
+        encode_value(&self.result).map_or(0, |bytes| bytes.len())
+    }
+}
+
+/// Structural equality for cache inputs, outputs, and observations.
+///
+/// Values that cannot be compared structurally (functions, native closures,
+/// promises, FFI handles) are never equal; a macro producing one is not
+/// cacheable.
+pub fn structurally_equal(a: &Value, b: &Value) -> bool {
+    match (encode_value(a), encode_value(b)) {
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
 }
 
 /// The quota counters at a lookup/store site.
@@ -107,9 +154,13 @@ struct CacheEntry {
     /// The canonical input, compared byte for byte before a hit.
     input: Vec<u8>,
     output: Value,
+    /// The context answers this expansion depended on, replayed before a hit.
+    observations: Vec<Observation>,
     steps: u64,
     memory: u64,
     depth: usize,
+    /// Approximate retained size, for the eviction cap.
+    bytes: usize,
 }
 
 impl CacheEntry {
@@ -131,10 +182,20 @@ impl CacheEntry {
 #[derive(Default)]
 pub struct MacroCache {
     entries: HashMap<u128, Vec<CacheEntry>>,
+    /// Insertion order of digests, for FIFO eviction.
+    order: VecDeque<u128>,
+    entry_count: usize,
+    bytes: usize,
+    max_entries: usize,
+    max_bytes: usize,
     stats: CacheStats,
     enabled: bool,
     compile_date: String,
 }
+
+/// The default cap: enough for a large package tree without unbounded growth.
+const DEFAULT_MAX_ENTRIES: usize = 4096;
+const DEFAULT_MAX_BYTES: usize = 64 * 1024 * 1024;
 
 impl MacroCache {
     /// The default: enabled unless `XULO_MACRO_CACHE=0`.
@@ -164,6 +225,11 @@ impl MacroCache {
     fn empty() -> Self {
         Self {
             entries: HashMap::new(),
+            order: VecDeque::new(),
+            entry_count: 0,
+            bytes: 0,
+            max_entries: DEFAULT_MAX_ENTRIES,
+            max_bytes: DEFAULT_MAX_BYTES,
             stats: CacheStats::default(),
             enabled: false,
             compile_date: String::new(),
@@ -218,23 +284,37 @@ impl MacroCache {
         out
     }
 
-    /// Look up an entry. The caller compares the returned hit's output by
-    /// cloning it; the canonical input is compared again here.
-    pub fn lookup(&mut self, key: &[u8], input: &[u8], budget: QuotaBudget) -> Option<CacheHit> {
+    /// Look up an entry. Only entries whose recorded observations still match
+    /// the current context are eligible; `replay` re-runs each observation and
+    /// compares structurally. The canonical input is compared again here.
+    pub fn lookup(
+        &mut self,
+        key: &[u8],
+        input: &[u8],
+        budget: QuotaBudget,
+        mut replay: impl FnMut(&[Observation]) -> bool,
+    ) -> Option<CacheHit> {
         if !self.enabled {
             return None;
         }
         let digest = hash_bytes(key);
-        let found = self.entries.get(&digest).and_then(|bucket| {
-            bucket
-                .iter()
-                .find(|entry| entry.key == key && entry.input == input && entry.fits(budget))
-                .map(|entry| CacheHit {
-                    output: entry.output.clone(),
-                    steps: entry.steps,
-                    memory: entry.memory,
-                })
-        });
+        let mut found = None;
+        if let Some(bucket) = self.entries.get(&digest) {
+            for entry in bucket {
+                if entry.key == key
+                    && entry.input == input
+                    && entry.fits(budget)
+                    && replay(&entry.observations)
+                {
+                    found = Some(CacheHit {
+                        output: entry.output.clone(),
+                        steps: entry.steps,
+                        memory: entry.memory,
+                    });
+                    break;
+                }
+            }
+        }
         if found.is_some() {
             self.stats.hits += 1;
         } else {
@@ -243,30 +323,83 @@ impl MacroCache {
         found
     }
 
-    pub fn store(&mut self, key: Vec<u8>, input: Vec<u8>, output: Value, usage: CacheUsage) {
+    /// Store a successful expansion. Entries with the same key and the same
+    /// observation answers collapse; a different answer sequence under the
+    /// same key keeps both variants (replay picks the right one).
+    pub fn store(
+        &mut self,
+        key: Vec<u8>,
+        input: Vec<u8>,
+        output: Value,
+        usage: CacheUsage,
+        observations: Vec<Observation>,
+    ) {
         if !self.enabled {
             return;
         }
         let digest = hash_bytes(&key);
-        let bucket = self.entries.entry(digest).or_default();
-        if bucket.iter().any(|entry| entry.key == key) {
-            return;
+        let output_bytes = encode_value(&output).map_or(0, |bytes| bytes.len());
+        let observation_bytes: usize = observations
+            .iter()
+            .map(|observation| observation.arg.len() + observation.result_bytes())
+            .sum();
+        let bytes = key.len() + input.len() + output_bytes + observation_bytes + 64;
+        {
+            let bucket = self.entries.entry(digest).or_default();
+            if bucket.iter().any(|entry| {
+                entry.key == key && observations_match(&entry.observations, &observations)
+            }) {
+                return;
+            }
+            bucket.push(CacheEntry {
+                key,
+                input,
+                output,
+                observations,
+                steps: usage.steps,
+                memory: usage.memory,
+                depth: usage.depth,
+                bytes,
+            });
         }
-        bucket.push(CacheEntry {
-            key,
-            input,
-            output,
-            steps: usage.steps,
-            memory: usage.memory,
-            depth: usage.depth,
-        });
+        self.entry_count += 1;
+        self.bytes += bytes;
+        self.order.push_back(digest);
+        self.evict();
     }
 
-    /// Record a successful expansion that could not be reused (it observed the
-    /// context, called another macro, or produced an identity value).
+    /// Bound the cache by entry count and approximate bytes (FIFO eviction).
+    pub fn set_limits(&mut self, max_entries: usize, max_bytes: usize) {
+        self.max_entries = max_entries;
+        self.max_bytes = max_bytes;
+        self.evict();
+    }
+
+    fn evict(&mut self) {
+        while self.entry_count > self.max_entries || self.bytes > self.max_bytes {
+            let Some(digest) = self.order.pop_front() else {
+                break;
+            };
+            let Some(bucket) = self.entries.remove(&digest) else {
+                continue;
+            };
+            for entry in &bucket {
+                self.bytes = self.bytes.saturating_sub(entry.bytes);
+            }
+            self.entry_count = self.entry_count.saturating_sub(bucket.len());
+            self.stats.evictions += 1;
+        }
+    }
+
+    /// Record a successful expansion that could not be reused (it called
+    /// another macro, or produced an identity value).
     pub fn note_uncacheable(&mut self) {
         self.stats.uncacheable += 1;
     }
+}
+
+fn observations_match(a: &[Observation], b: &[Observation]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.same_as(b))
 }
 
 /// Today's date as `YYYY-MM-DD`, using only the standard library.

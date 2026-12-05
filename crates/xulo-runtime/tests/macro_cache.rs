@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use xulo_parser::parse_program;
 use xulo_runtime::macro_cache::{
-    CacheUsage, ExpansionWorld, MacroCache, ModuleProgram, QuotaBudget, encode_value, hash_bytes,
+    CacheUsage, ExpansionWorld, MacroCache, ModuleProgram, Observation, QueryKind, QuotaBudget,
+    encode_value, hash_bytes, structurally_equal,
 };
 use xulo_runtime::value::{PtrValue, Value};
 
@@ -57,6 +58,18 @@ fn different_values_differ() {
 #[test]
 fn identity_values_are_uncacheable() {
     assert_eq!(encode_value(&Value::Ptr(PtrValue(1))), None);
+}
+
+#[test]
+fn structurally_equal_values_ignore_identity() {
+    let a = Value::List(Rc::new(std::cell::RefCell::new(vec![Value::Int(1)])));
+    let b = Value::List(Rc::new(std::cell::RefCell::new(vec![Value::Int(1)])));
+    assert!(structurally_equal(&a, &b));
+    assert!(!structurally_equal(&a, &Value::Int(1)));
+    assert!(!structurally_equal(
+        &Value::Ptr(PtrValue(1)),
+        &Value::Ptr(PtrValue(1))
+    ));
 }
 
 #[test]
@@ -114,27 +127,32 @@ fn a_hit_requires_the_same_key_and_input_bytes() {
             memory: 10,
             depth: 1,
         },
+        Vec::new(),
     );
 
     let hit = cache
-        .lookup(&key, &input, budget(None, 0))
+        .lookup(&key, &input, budget(None, 0), |_| true)
         .expect("same key and input hit");
     assert!(matches!(hit.output, Value::Int(7)));
     assert_eq!(hit.steps, 3);
 
     // A different input is a different key (and is compared separately).
-    assert!(cache.lookup(&key, b"other", budget(None, 0)).is_none());
+    assert!(
+        cache
+            .lookup(&key, b"other", budget(None, 0), |_| true)
+            .is_none()
+    );
     // A different world or quota key is a different key.
     let other_world = cache.key("app::answer", &input, world ^ 1, [None; 3]);
     assert!(
         cache
-            .lookup(&other_world, &input, budget(None, 0))
+            .lookup(&other_world, &input, budget(None, 0), |_| true)
             .is_none()
     );
     let other_quota = cache.key("app::answer", &input, world, [Some(9), None, None]);
     assert!(
         cache
-            .lookup(&other_quota, &input, budget(None, 0))
+            .lookup(&other_quota, &input, budget(None, 0), |_| true)
             .is_none()
     );
 }
@@ -154,12 +172,25 @@ fn a_lower_budget_misses_when_the_entry_would_not_fit() {
             memory: 100,
             depth: 4,
         },
+        Vec::new(),
     );
 
-    assert!(cache.lookup(&key, &input, budget(Some(100), 0)).is_some());
-    assert!(cache.lookup(&key, &input, budget(Some(5), 0)).is_none());
+    assert!(
+        cache
+            .lookup(&key, &input, budget(Some(100), 0), |_| true)
+            .is_some()
+    );
+    assert!(
+        cache
+            .lookup(&key, &input, budget(Some(5), 0), |_| true)
+            .is_none()
+    );
     // Consumption already charged against the budget counts too.
-    assert!(cache.lookup(&key, &input, budget(Some(100), 95)).is_none());
+    assert!(
+        cache
+            .lookup(&key, &input, budget(Some(100), 95), |_| true)
+            .is_none()
+    );
 }
 
 #[test]
@@ -189,6 +220,90 @@ fn a_disabled_cache_never_hits() {
             memory: 1,
             depth: 1,
         },
+        Vec::new(),
     );
-    assert!(cache.lookup(&key, &input, budget(None, 0)).is_none());
+    assert!(
+        cache
+            .lookup(&key, &input, budget(None, 0), |_| true)
+            .is_none()
+    );
+}
+
+#[test]
+fn an_entry_is_reused_only_when_observations_replay_equal() {
+    let mut cache = MacroCache::enabled();
+    let world = world("fn main() {}\n").fingerprint();
+    let input = encode_value(&Value::Null).unwrap();
+    let key = cache.key("app::answer", &input, world, [None; 3]);
+    let observations = vec![Observation {
+        kind: QueryKind::Type,
+        arg: "Gadget".to_string(),
+        result: Value::Int(1),
+    }];
+    cache.store(
+        key.clone(),
+        input.clone(),
+        Value::Int(7),
+        CacheUsage {
+            steps: 1,
+            memory: 1,
+            depth: 1,
+        },
+        observations,
+    );
+
+    assert!(
+        cache
+            .lookup(&key, &input, budget(None, 0), |recorded| {
+                recorded
+                    .first()
+                    .is_some_and(|observation| observation.arg == "Gadget")
+            })
+            .is_some()
+    );
+    assert!(
+        cache
+            .lookup(&key, &input, budget(None, 0), |_| false)
+            .is_none()
+    );
+}
+
+#[test]
+fn the_entry_cap_evicts_the_oldest_entry() {
+    let mut cache = MacroCache::enabled();
+    cache.set_limits(1, usize::MAX);
+    let input = encode_value(&Value::Null).unwrap();
+    let key_a = cache.key("app::a", &input, 1, [None; 3]);
+    let key_b = cache.key("app::b", &input, 2, [None; 3]);
+    let usage = CacheUsage {
+        steps: 1,
+        memory: 1,
+        depth: 1,
+    };
+    cache.store(
+        key_a.clone(),
+        input.clone(),
+        Value::Int(1),
+        usage,
+        Vec::new(),
+    );
+    cache.store(
+        key_b.clone(),
+        input.clone(),
+        Value::Int(2),
+        usage,
+        Vec::new(),
+    );
+
+    assert!(
+        cache
+            .lookup(&key_a, &input, budget(None, 0), |_| true)
+            .is_none()
+    );
+    assert!(
+        cache
+            .lookup(&key_b, &input, budget(None, 0), |_| true)
+            .is_some()
+    );
+    assert_eq!(cache.stats().evictions, 1);
 }

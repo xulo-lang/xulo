@@ -62,7 +62,7 @@ fn a_second_identical_expansion_hits_and_matches() {
 }
 
 #[test]
-fn a_context_query_keeps_the_invocation_uncacheable() {
+fn a_context_query_is_replayed_on_a_hit() {
     let src = r#"
 struct Gadget { id: int }
 #[macro]
@@ -75,14 +75,18 @@ fn main() {
 }
 "#;
     let cache = Rc::new(RefCell::new(MacroCache::enabled()));
-    let _ = expand(src, &cache);
-    let _ = expand(src, &cache);
-    assert_eq!(cache.borrow().stats().hits, 0);
-    assert!(cache.borrow().stats().uncacheable >= 1);
+    let first = expand(src, &cache);
+    let second = expand(src, &cache);
+    assert_eq!(cache.borrow().stats().hits, 1);
+    assert_eq!(cache.borrow().stats().uncacheable, 0);
+    assert_eq!(
+        format!("{:?}", first.statements),
+        format!("{:?}", second.statements)
+    );
 }
 
 #[test]
-fn an_ast_call_keeps_the_parent_uncacheable() {
+fn an_ast_call_caches_the_child_but_not_the_parent() {
     let src = r#"
 #[macro]
 fn inner(input: ast::FunctionInput): Result<ast::FunctionOutput, ast::MacroFailure> {
@@ -97,10 +101,16 @@ fn main() {
 }
 "#;
     let cache = Rc::new(RefCell::new(MacroCache::enabled()));
-    let _ = expand(src, &cache);
-    let _ = expand(src, &cache);
-    assert_eq!(cache.borrow().stats().hits, 0);
-    assert!(cache.borrow().stats().uncacheable >= 1);
+    let first = expand(src, &cache);
+    let second = expand(src, &cache);
+    // The second expansion reuses `inner`; `outer` depends on the call result
+    // and stays uncacheable.
+    assert_eq!(cache.borrow().stats().hits, 1);
+    assert_eq!(cache.borrow().stats().uncacheable, 2);
+    assert_eq!(
+        format!("{:?}", first.statements),
+        format!("{:?}", second.statements)
+    );
 }
 
 #[test]

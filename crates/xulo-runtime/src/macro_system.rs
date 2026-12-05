@@ -21,7 +21,8 @@ use xulo_core::error::{ErrorKind, XuloError};
 
 use crate::interpreter::{Interpreter, RunError};
 use crate::macro_cache::{
-    CacheUsage, ExpansionWorld, MacroCache, ModuleProgram, QuotaBudget, encode_value,
+    CacheUsage, ExpansionWorld, MacroCache, ModuleProgram, Observation, QueryKind, QuotaBudget,
+    encode_value, structurally_equal,
 };
 use crate::value::{AstNodeRepr, AstNodeValue, SpanValue, Value};
 
@@ -431,13 +432,25 @@ struct MacroCtx {
     tracking: RefCell<Rc<Tracking>>,
 }
 
-/// Cacheability flags for one top-level invocation.
+/// Cacheability flags and context answers for one invocation.
 #[derive(Default)]
 struct Tracking {
-    /// A context query (`ast::lookup_*`, `ast::fields_of`) ran.
-    queried: Cell<bool>,
-    /// The macro called another macro through `ast::call_*`.
+    /// The macro called another macro through `ast::call_*`. The parent's
+    /// result therefore depends on the child, so the parent is not cached;
+    /// the child is cached independently.
     nested_call: Cell<bool>,
+    /// Context answers in execution order (`spec/builtins/cache.md`).
+    observations: RefCell<Vec<Observation>>,
+}
+
+impl Tracking {
+    fn observe(&self, kind: QueryKind, arg: &str, result: &Value) {
+        self.observations.borrow_mut().push(Observation {
+            kind,
+            arg: arg.to_string(),
+            result: result.clone(),
+        });
+    }
 }
 
 /// The counters of one top-level expansion. Nested macro calls share these
@@ -475,6 +488,21 @@ impl MacroCtx {
             end: span.end,
             line,
             column,
+        }
+    }
+
+    fn view_with(&self, tracking: Rc<Tracking>) -> MacroCtxView {
+        MacroCtxView {
+            registry: self.registry.clone(),
+            base: self.base.clone(),
+            source: self.source.clone(),
+            file: self.file.clone(),
+            span: self.current_span.borrow().clone(),
+            chain: self.chain.clone(),
+            quota: self.quota.clone(),
+            tracking,
+            cache: self.cache.clone(),
+            world_hash: self.world_hash,
         }
     }
 }
@@ -1143,21 +1171,15 @@ fn invoke_macro(ctx: &MacroCtx, def: &MacroDef, input: Value) -> Result<Value, X
             quota
         }
     };
-    // Only a top-level invocation participates in the cache. Nested calls
-    // share the root's budget and observations, so their result is covered by
-    // the root's entry (which is marked uncacheable when `ast::call_*` runs).
-    let tracking = if fresh {
-        let tracking = Rc::new(Tracking::default());
-        *ctx.tracking.borrow_mut() = tracking.clone();
-        tracking
-    } else {
-        ctx.tracking.borrow().clone()
-    };
+    // Every invocation (top-level or nested) gets its own observation record
+    // and cacheability flags; `call_entry` has already marked the parent as
+    // having called another macro, which keeps the parent uncacheable.
+    let tracking = Rc::new(Tracking::default());
+    *ctx.tracking.borrow_mut() = tracking.clone();
 
     let qualified = qualified_macro_name(def);
     let input_bytes = encode_value(&input);
-    if fresh
-        && ctx.cache.borrow().is_enabled()
+    if ctx.cache.borrow().is_enabled()
         && let Some(bytes) = &input_bytes
     {
         let key = ctx.cache.borrow().key(
@@ -1173,44 +1195,64 @@ fn invoke_macro(ctx: &MacroCtx, def: &MacroDef, input: Value) -> Result<Value, X
             mem_used: quota.mem_used.get(),
             depth_limit: quota.depth_limit.get(),
         };
-        if let Some(hit) = ctx.cache.borrow_mut().lookup(&key, bytes, budget) {
+        let hit = ctx
+            .cache
+            .borrow_mut()
+            .lookup(&key, bytes, budget, |observations| {
+                replay_observations(ctx, observations)
+            });
+        if let Some(hit) = hit {
             quota
                 .step_used
                 .set(quota.step_used.get().saturating_add(hit.steps));
             quota
                 .mem_used
                 .set(quota.mem_used.get().saturating_add(hit.memory));
-            *ctx.quota.borrow_mut() = None;
+            if fresh {
+                *ctx.quota.borrow_mut() = None;
+            }
             return Ok(hit.output);
         }
     }
 
+    let steps_before = quota.step_used.get();
+    let memory_before = quota.mem_used.get();
     ctx.chain.borrow_mut().push(def.name.clone());
     let result = run_macro(ctx, def, input, &quota);
     ctx.chain.borrow_mut().pop();
-    if fresh {
-        if let Ok(output) = &result {
-            let cacheable = !tracking.queried.get() && !tracking.nested_call.get();
-            match (&input_bytes, cacheable, encode_value(output)) {
-                (Some(input_bytes), true, Some(_)) => {
-                    let key = ctx.cache.borrow().key(
-                        &qualified,
-                        input_bytes,
-                        ctx.world_hash,
-                        [def.max_steps, def.max_memory, def.max_depth],
-                    );
-                    let usage = CacheUsage {
-                        steps: quota.step_used.get(),
-                        memory: quota.mem_used.get(),
-                        depth: ctx.chain.borrow().len().max(1),
-                    };
-                    ctx.cache
-                        .borrow_mut()
-                        .store(key, input_bytes.clone(), output.clone(), usage);
-                }
-                _ => ctx.cache.borrow_mut().note_uncacheable(),
+    if let Ok(output) = &result {
+        let observations = tracking.observations.borrow();
+        let cacheable = !tracking.nested_call.get()
+            && input_bytes.is_some()
+            && encode_value(output).is_some()
+            && observations
+                .iter()
+                .all(|observation| encode_value(&observation.result).is_some());
+        match (&input_bytes, cacheable) {
+            (Some(input_bytes), true) => {
+                let key = ctx.cache.borrow().key(
+                    &qualified,
+                    input_bytes,
+                    ctx.world_hash,
+                    [def.max_steps, def.max_memory, def.max_depth],
+                );
+                let usage = CacheUsage {
+                    steps: quota.step_used.get().saturating_sub(steps_before),
+                    memory: quota.mem_used.get().saturating_sub(memory_before),
+                    depth: ctx.chain.borrow().len().max(1),
+                };
+                ctx.cache.borrow_mut().store(
+                    key,
+                    input_bytes.clone(),
+                    output.clone(),
+                    usage,
+                    observations.clone(),
+                );
             }
+            _ => ctx.cache.borrow_mut().note_uncacheable(),
         }
+    }
+    if fresh {
         *ctx.quota.borrow_mut() = None;
     }
     result
@@ -2164,18 +2206,7 @@ fn runtime_call_panic(name: &str) -> Result<Value, RunError> {
 }
 
 fn install_ast(interp: &Interpreter, ctx: &MacroCtx) {
-    let ctx = Rc::new(MacroCtxView {
-        registry: ctx.registry.clone(),
-        base: ctx.base.clone(),
-        source: ctx.source.clone(),
-        file: ctx.file.clone(),
-        span: ctx.current_span.borrow().clone(),
-        chain: ctx.chain.clone(),
-        quota: ctx.quota.clone(),
-        tracking: ctx.tracking.borrow().clone(),
-        cache: ctx.cache.clone(),
-        world_hash: ctx.world_hash,
-    });
+    let ctx = Rc::new(ctx.view_with(ctx.tracking.borrow().clone()));
     let mut members: Vec<(String, Value)> = Vec::new();
     let native = |f: Box<NativeImpl>| Value::Native(Rc::from(f));
     {
@@ -2400,86 +2431,83 @@ impl MacroCtxView {
     }
 
     fn lookup_type(&self, args: &[Value]) -> Result<Value, RunError> {
-        self.tracking.queried.set(true);
-        let name = match args.first() {
-            Some(Value::String(s)) => s.to_string(),
-            _ => return Ok(Value::Null),
+        let Some(name) = query_name(args) else {
+            return Ok(Value::Null);
         };
+        let mut result = Value::Null;
         for stmt in &self.base.statements {
-            if let InnerDecl::Struct(s) = inner_decl(stmt)
-                && s.name == name
-            {
-                let ctx = self.as_ctx();
-                return Ok(type_info(stmt, &ctx));
-            }
-            if let InnerDecl::Enum(e) = inner_decl(stmt)
-                && e.name == name
-            {
-                let ctx = self.as_ctx();
-                return Ok(type_info(stmt, &ctx));
+            let matched = matches!(inner_decl(stmt), InnerDecl::Struct(s) if s.name == name)
+                || matches!(inner_decl(stmt), InnerDecl::Enum(e) if e.name == name);
+            if matched {
+                result = type_info(stmt, &self.as_ctx());
+                break;
             }
         }
-        Ok(Value::Null)
+        self.tracking.observe(QueryKind::Type, &name, &result);
+        Ok(result)
     }
 
     fn lookup_function(&self, args: &[Value]) -> Result<Value, RunError> {
-        self.tracking.queried.set(true);
-        let name = match args.first() {
-            Some(Value::String(s)) => s.to_string(),
-            _ => return Ok(Value::Null),
+        let Some(name) = query_name(args) else {
+            return Ok(Value::Null);
         };
+        let mut result = Value::Null;
         for stmt in &self.base.statements {
             if let InnerDecl::Fn(f) = inner_decl(stmt)
                 && f.name == name
             {
-                return Ok(Value::String(function_signature(f).into()));
+                result = Value::String(function_signature(f).into());
+                break;
             }
         }
-        Ok(Value::Null)
+        self.tracking.observe(QueryKind::Function, &name, &result);
+        Ok(result)
     }
 
     fn lookup_variable(&self, args: &[Value]) -> Result<Value, RunError> {
-        self.tracking.queried.set(true);
-        let name = match args.first() {
-            Some(Value::String(s)) => s.to_string(),
-            _ => return Ok(Value::Null),
+        let Some(name) = query_name(args) else {
+            return Ok(Value::Null);
         };
+        let mut result = Value::Null;
         for stmt in &self.base.statements {
             if let InnerDecl::Let(b) = inner_decl(stmt)
                 && b.name == name
             {
-                return Ok(Value::String(
+                result = Value::String(
                     b.type_annotation
                         .as_ref()
                         .map(declared_type)
                         .unwrap_or_default()
                         .into(),
-                ));
+                );
+                break;
             }
         }
-        Ok(Value::Null)
+        self.tracking.observe(QueryKind::Variable, &name, &result);
+        Ok(result)
     }
 
     fn fields_of(&self, args: &[Value]) -> Result<Value, RunError> {
-        self.tracking.queried.set(true);
-        let name = match args.first() {
-            Some(Value::String(s)) => s.to_string(),
-            _ => return Ok(value_list(Vec::new())),
+        let Some(name) = query_name(args) else {
+            return Ok(value_list(Vec::new()));
         };
         let ctx = self.as_ctx();
+        let mut result = value_list(Vec::new());
         for stmt in &self.base.statements {
             if let InnerDecl::Struct(s) = inner_decl(stmt)
                 && s.name == name
             {
-                return Ok(value_list(
+                result = value_list(
                     s.fields
                         .iter()
                         .map(|f| field_info(&f.name, &f.type_, &[], &f.name_span, &ctx))
                         .collect(),
-                ));
+                );
+                break;
             }
         }
-        Ok(value_list(Vec::new()))
+        self.tracking.observe(QueryKind::Fields, &name, &result);
+        Ok(result)
     }
 
     fn as_ctx(&self) -> MacroCtx {
@@ -2496,6 +2524,37 @@ impl MacroCtxView {
             tracking: RefCell::new(self.tracking.clone()),
         }
     }
+}
+
+fn query_name(args: &[Value]) -> Option<String> {
+    match args.first() {
+        Some(Value::String(name)) => Some(name.to_string()),
+        _ => None,
+    }
+}
+
+/// Re-run a cached entry's context observations against the current module and
+/// compare each answer structurally (`spec/builtins/cache.md`). Replay uses a
+/// throwaway tracking record so it neither pollutes nor reuses execution flags.
+fn replay_observations(ctx: &MacroCtx, observations: &[Observation]) -> bool {
+    if observations.is_empty() {
+        return true;
+    }
+    let view = ctx.view_with(Rc::new(Tracking::default()));
+    for observation in observations {
+        let args = [Value::String(observation.arg.clone().into())];
+        let result = match observation.kind {
+            QueryKind::Type => view.lookup_type(&args),
+            QueryKind::Function => view.lookup_function(&args),
+            QueryKind::Variable => view.lookup_variable(&args),
+            QueryKind::Fields => view.fields_of(&args),
+        };
+        match result {
+            Ok(value) if structurally_equal(&value, &observation.result) => {}
+            _ => return false,
+        }
+    }
+    true
 }
 
 fn span_object(span: &SpanValue) -> Value {
