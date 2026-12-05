@@ -1,24 +1,28 @@
 # 标准库分层：代码实现计划
 
-**状态**：计划 v2（已按评审修订）
+**状态**：计划 v3（已按第二轮评审修订）
 **日期**：2026-12-05
 **关联**：`docs/stdlib-layering.md`（架构决策记录，下称“ADR”）、`docs/std-signature-manifest.md`（F3）
 **范围**：ADR 中尚未落地的**代码**部分（§10 Phase 1、3、4，以及 §7.1/§7.2 的宏沙箱与缓存键）
-**不在范围**：语言规范与 std 规范的改动（在 `spec/`、`std-spec/` 独立仓库推进）；Phase 5 hostless 运行时
+**不在范围**：语言规范与 std 规范的改动（在 `spec/`、`std-spec` 独立仓库推进）；Phase 5 hostless 运行时
 
-> **v2 修订**：核对代码后修正了 v1 的三处错误——(a) 宏沙箱的传递性已由运行时 guard 实现，
-> 静态表只是早拒绝优化；(b) 能力接口必须归内核，不能放在 `xulo-std`；(c) `xupm` 的
-> `update`/`tree` 等尚未实现、清单没有 kernel 兼容字段、宏缓存键尚无实现。
-> 同时把 v1 的“开放问题”收敛为动工前必须拍板的前置决策（§3）。
+> **v3 修订**
+> 1. **D5 推翻 v2 的“保持现状”**。实测证明沙箱可被函数值逃逸：
+>    `let f = std::fs::read; f("Cargo.toml")` 在宏里成功读取了文件，
+>    `std::io::println` 作为值/回调在编译期写入了真实 stdout。
+>    修复方案改为把资源检查放进 native 被调者内部，而不是匹配调用点的名字。
+> 2. D2 给出推荐：内核接口放 `xulo-core` 的 `kernel` 模块，不新建 crate。
+> 3. D3 补充 `build.rs` 与子模块未检出时的处理，推荐不引入 build-dependency。
+> 4. D8 补充能力句柄从解释器到 `xulo_std::math::random` 的贯通方式。
 
 ---
 
 ## 0. 摘要
 
-对照代码后，真正待做的代码工作有四块：
+真正待做的代码工作有四块：
 
-1. **宏沙箱的禁止判定**：运行时 guard 已做传递检查，但禁止表有两份重复的硬编码前缀表，
-   且漏了输出（`print`/`println`）、`std::io`、`std::math::random`。这是**正确性漏洞**，优先修。
+1. **宏沙箱的禁止判定有可复现的逃逸**：运行时 guard 只看语法上的被调用名，
+   函数值与库回调绕过了它；`std::math::random`、输出也没有覆盖。**正确性问题，优先修。**
 2. **宿主能力没有 port 化**：`std::math::random` 直接读 `/dev/urandom`，`std::time` 直接读
    `SystemTime`，违反 ADR §4.3/§4.7 与 F6。
 3. **编译器没有统一的内核接口**：同时直接依赖 `xulo-runtime` 与 `xulo-std` 的符号。
@@ -27,45 +31,56 @@
 依赖顺序：
 
 ```
-§3 前置决策（D1–D7）
+§3 前置决策（D1–D8）
         │
-        ├─ 批次 1 沙箱禁止判定 ─────────────┐
-        ├─ 批次 2 能力 port（熵/时钟）──┐   │
-        │                               ├─ 批次 4 纯/宿主拆分
-        └─ 批次 3 内核收拢 ─────────────┘   │
-                                            └─ 批次 5 清单收尾
+        ├─ 批次 1 沙箱判定 ────────────────┐
+        ├─ 批次 2 能力 port（熵/时钟）──┐  │
+        │                              ├─ 批次 4 纯/宿主拆分
+        └─ 批次 3 内核收拢 ────────────┘  │
+                                           └─ 批次 5 清单收尾
 批次 6 兼容矩阵（阻塞于跨仓库提案）
 ```
 
-批次 1 与批次 3 互不依赖；批次 2 是批次 4 的前提；批次 4 的纯模块扫描在批次 2 完成后才会转绿。
+批次 1 与批次 3 互不依赖；批次 2 是批次 4 的前提。
 
 ---
 
 ## 1. 现状核对（2026-12-05）
 
-### 1.1 宏沙箱：传递性已实现，禁止表有缺口
+### 1.1 宏沙箱：可复现的逃逸
 
-- **运行时 guard 是权威**：`crates/xulo-runtime/src/interpreter/call.rs:6-24` 在
-  `step_quota` 生效（即编译期执行）时，对**每次调用**检查 `forbidden_callee(&call.callee)`
-  （同文件 1796 行）。这已覆盖经普通函数、跨 module 的传递调用，
-  且有测试 `crates/xulo-runtime/tests/macro_system.rs:413 sandbox_applies_through_helpers`。
-  ADR §7.1 与 `spec/builtins/sandbox.md:40-47` 明确允许“静态拒绝**或**运行时 guard”，
-  现实现选择 guard，合规。
-- **静态表**：`crates/xulo-runtime/src/macro_system.rs:2634 forbidden_resource`
-  在展开前扫描宏体，对直接出现的禁止调用提前报 `E1007`。它只是早拒绝优化，
-  不能覆盖未执行分支，也不负责传递性。
-- **两份表重复**：`macro_system.rs:2634` 与 `call.rs:1796` 的前缀列表逐行相同，
-  改一处必须同步另一处。
-- **实际缺口**（用前缀匹配核对）：
-  - `print` / `println`：`spec/builtins/sandbox.md:13` 将输出列为禁止，
-    但两个函数都不在列表里，`forbidden_callee("print")` 返回 `None`；
-  - `std::io`（`print`、`eprint`、`read` 等）：不在任何前缀里；
-  - `std::math::random` / `random_int`：只精确匹配旧名 `Math::random`/`Math::random_int`，
-    `forbidden_callee("std::math::random")` 返回 `None`。
-- 两份表都靠字符串前缀判断，与 `std-spec/signature-manifest.toml` 的
-  `profile` / `capabilities` 字段脱钩。
-- **宏缓存键（ADR §7.2）**：本仓库没有任何实现（全仓库 grep 无 `cache_key`/`缓存`）。
-  规范变更 F1 已合并，但代码侧尚未落地；它不属于 stdlib 分层，单独跟踪（见 §8）。
+用一个临时探针（`expand → analyze → run`，与 `crates/xulo-runtime/tests/macro_system.rs`
+的 `pipeline` 相同）实测，结果如下（探针文件已删除，结论在批次 1 转成正式测试）：
+
+| 探针 | 结果 | 结论 |
+|---|---|---|
+| 宏内直接 `std::fs::read("secret")` | `E1007` | 已拦截（静态表） |
+| 宏内闭包体调用 `std::fs::read` | `E1007` | 已拦截（动态 guard 命中内层调用名） |
+| 闭包经 `map` 回调调用 `std::fs::read` | `E1007` | 已拦截 |
+| `let f = std::fs::read; f("Cargo.toml")` | 运行成功，**文件被读取** | **逃逸** |
+| 同上，带 `fn(string): Result<...>` 注解 | 运行成功 | **逃逸** |
+| `["secret"].map(std::fs::read)` | 运行成功 | **逃逸（回调）** |
+| `let p = std::io::println; p(...)` | 运行成功，**真实 stdout 有输出** | **逃逸** |
+| 宏内直接 `std::io::println(...)` | 运行成功，真实 stdout 有输出 | **逃逸** |
+| 宏内 `["x"].map(std::io::println)` | 运行成功，真实 stdout 有输出 | **逃逸（回调）** |
+| 宏内直接 `print(...)` | 运行成功（写入解释器缓冲） | 违反 §7.1“禁止输出” |
+| 宏内直接 `std::math::random()` | 运行成功 | **逃逸（名字不匹配）** |
+| `let p = print; p(...)` | `E0101` | prelude 函数不是值，无法间接调用 |
+
+根因：
+
+- guard 在 `crates/xulo-runtime/src/interpreter/call.rs:6-24`，
+  用 `forbidden_callee(&call.callee)`（同文件 1796 行）匹配**调用点的语法名字**。
+- 闭包不构成漏洞：内层 `std::fs::read` 仍是一个有名字的调用节点，会被 guard 命中。
+- **函数值构成漏洞**：`std::fs`/`std::io` 等命名空间对象持有 `Value::Native`
+  （`interpreter/mod.rs` 的 `fs_members`/`io_members` 等），`let f = std::fs::read`
+  拿到 native 值后，调用点名字变成 `f`，guard 看不到真实目标。
+- `native_print` 在 `Interpreter::new`（`mod.rs:264`）里绑定，直接调用也不在禁止表里。
+- `std::math::random` 只精确匹配旧名 `Math::random`，`std::math::*` 不命中。
+
+规范依据：`spec/builtins/sandbox.md:40-47` 要求无法静态确定目标时**保守拒绝**，
+或用**能保证同一契约**的运行时 guard 强制执行，并明确禁止“假定允许”。
+当前 guard 按名字匹配，对函数值既不保守也不等价，**不合规**。
 
 ### 1.2 宿主能力直接调用
 
@@ -74,12 +89,14 @@
 | `xulo-std/src/math.rs` | `/dev/urandom`、`SystemTime`、`process::id()`（211–227 行） | `entropy` | 违反 F6 |
 | `xulo-std/src/time.rs` | `SystemTime::now()`、`Instant::now()`（8–26 行） | `clock` | — |
 | `xulo-std/src/os.rs` | `std::env`、`std::fs::read_to_string`、`canonicalize`、`Command`、`available_parallelism` | `os` / `fs` | — |
-| `xulo-std/src/process.rs` | `Instant::now()`（235、395、472 行）、`thread::sleep`（482 行）、`Command` | `process` + `clock` | 时钟属批次 4 |
+| `xulo-std/src/process.rs` | `Instant::now()`（235、395、472 行）、`thread::sleep`（482 行）、`Command` | `process` + `clock` | 时钟归批次 4 |
 | `xulo-std/src/net.rs` | `Instant::now()`（121、135 行）、`thread::sleep`（138 行） | `net` + `clock` | 同上 |
 | `xulo-std/src/http.rs` | `Instant::now()`（275、287 行）、`SystemTime::now()`（998 行，`Date` 头） | `net` + 可选 `clock` | 与清单一致 |
 | `xulo-std/src/fs.rs` | `SystemTime::now()`（102、337 行）、`std::env::temp_dir`（365、371 行） | `fs` | — |
 
-`time.rs` 的 `static START: OnceLock<Instant>` 是 std 内部状态，符合 ADR §8.1，保留。
+`math.rs` 的 PRNG 是 `thread_local` + 惰性播种（`RNG: RefCell<[u64; 4]>`），
+这决定了 D8 的改法。`time.rs` 的 `static START: OnceLock<Instant>` 是 std 内部状态，
+符合 ADR §8.1，保留。
 
 ### 1.3 内核接口
 
@@ -87,11 +104,9 @@
 - `crates/xulo-compiler/src/backend.rs`：约 225 处 `xulo_runtime::runtime::xulo_*`，
   约 60 处 `xulo_std::ffi::xulo_*`；JIT 注册与两个后端的 import 声明各写一份列表。
 - `crates/xulo-std` 目前零依赖 `xulo-runtime`，需要保持。
-- `crates/xulo-runtime/src/runtime/` 与 `xulo-std` 有同名模块（fs/http/io/json/net/os/path/
-  process/regex/time/fmt），职责边界不清。
+- `crates/xulo-runtime/src/runtime/` 与 `xulo-std` 有同名模块，职责边界不清。
 - 依赖拓扑：`xulo-core`（零依赖）← `xulo-semantic`、`xulo-runtime`；`xulo-runtime` ← `xulo-compiler`。
-  **`xulo-runtime` 不能依赖 `xulo-semantic`**（会成环），所以清单派生的禁止表不能直接复用
-  `xulo-semantic` 的实现。
+  **`xulo-runtime` 不能依赖 `xulo-semantic`**（会成环）。
 
 ### 1.4 版本与兼容
 
@@ -108,257 +123,270 @@
   手写只剩静态调用的分模块措辞（`lib.rs:11050+`，`Command`/`Child` 等）与类型 face，
   与 `docs/std-signature-manifest.md` §3.3 的 residual 一致。
 - F7：`E0114` 保留根检查。
-- F8：`xupm --profile host|hostless` 编译前门控（`crates/xupm/src/capabilities.rs`、
-  `crates/xupm/tests/cli.rs:198+`）。
+- F8：`xupm --profile host|hostless` 编译前门控。
+
+### 1.6 其他实测记录
+
+- `ast::call_function("helper", input)` 指向普通函数时得到 `E1005`
+  （“macro call was not expanded”）。规范说这三个入口调用的是**宏**；
+  普通函数目标的正确错误码需要单独确认。与沙箱逃逸无关，记入 §8。
 
 ---
 
-## 2. 评审结论的处置
+## 2. 前置决策
 
-| 评审项 | 结论 | 处置位置 |
-|---|---|---|
-| 1 port 位置违反 §4.3/§4.7 | 采纳 | §3 D1；批次 2 重写 |
-| 2 纯模块扫描会失败 | 采纳（顺序依赖） | §3 D6；批次 2 先行，批次 4a 在其后转绿 |
-| 3 漏了 `call.rs` 第二份表 | 采纳（比评审更严重） | §1.1；批次 1 重写 |
-| 4 未知目标策略不清 | 采纳 | §3 D5；批次 1 不引入静态保守拒绝 |
-| 5 `OnceLock` 测试干扰 | 采纳 | §3 D8；批次 2 改为实例级能力集 |
-| 6 批次 4 过大 | 采纳 | 拆成 4a/4b/4c |
-| 7 `Clock` 范围偏窄 | 采纳 | 批次 2 只做 `time.rs`；其余归批次 4 |
-| 8 内核含 std ABI 表 | 采纳 | §3 D2；批次 3 改为编译器聚合层 |
-| 9 批次 6 第 4 条无对象 | 采纳 | 批次 6 重写 |
-| 10 residual 未核对 | **已核实，原计划正确** | §1.5 |
-| ADR §7.2 与 F1 矛盾 | 采纳，已修 ADR | `docs/stdlib-layering.md` |
-| ADR 头部兼容表说明 | 部分采纳，已修 ADR | 兼容表更新需单独跨仓库变更 |
-| docs/ 分支、drift gate | 采纳 | §9 |
+### D1 能力接口的位置
 
----
+ADR §4.3 第 5 条、§4.7：接口由内核声明，实现由 port 提供。因此：
 
-## 3. 动工前必须拍板的决策
+- `Clock`、`Entropy` 等 trait 放内核侧；
+- `xulo-std` 只依赖接口，不依赖宿主实现；
+- 宿主实现放独立 crate（建议 `xulo-port-host`），由 `xulo-runtime` 链接并注册。
 
-这些是批次 1–6 的前提，不再作为“开放问题”留到实现时。
+**推荐**：`xulo-port-api`（trait + 能力枚举）+ `xulo-port-host`（宿主实现）两个小 crate。
+若不想加 crate，退而求其次把 trait 放 `xulo-core` 的 `port` 模块，但依旧要拆出宿主实现。
 
-**D1 能力接口的位置（批次 2 前提）**
-ADR §4.3 第 5 条与 §4.7：接口由内核声明，实现由 port 提供。因此：
-- `Clock`、`Entropy` 等 trait 放在内核侧（建议新建 `xulo-port-api`，或 `xulo-core` 的 `port` 模块）；
-- `xulo-std` 只依赖该 API，不依赖宿主实现；
-- 宿主实现（`/dev/urandom`、`SystemTime`、`std::env` 等）放独立 crate（建议 `xulo-port-host`），
-  由 `xulo-runtime` 链接并注册。
-推荐：`xulo-port-api` + `xulo-port-host` 两个小 crate，边界最清楚；最小改动方案是
-放到 `xulo-core` 的 `port` 模块 + 一个 `xulo-port-host`。
+### D2 内核接口的位置（有推荐）
 
-**D2 内核接口的位置（批次 3 前提）**
-- 新建 `xulo-kernel` crate，或在 `xulo-core` 划出 `kernel` 模块；
-- **内核接口只含运行时部分**（值/堆/打印/panic/任务）；std 的 ABI 表由编译器作为聚合层持有，
-  不放进内核（ADR §4.3 第 2 条）。
+**推荐：`xulo-core` 内划出 `kernel` 模块，不新建 `xulo-kernel` crate。**
 
-**D3 清单派生表的共享方式（批次 1、2 前提）**
-禁止判定需要“模块 → profile/能力”和“成员 → 能力”两张表，来源是
+理由：
+
+- 编译器为了 JIT 符号注册**必须**链接 `xulo-runtime` 与 `xulo-std`；
+  新建 crate 不会减少这条链接，只会多一层转发。
+- `xulo-core` 已经是 semantic/runtime 的共同叶子，零依赖，放符号表与值 ABI 声明不引入环。
+- 将来若 hostless 需要“链接期隔离”，再把它抽成独立 crate，迁移成本可控。
+
+内容边界（按 ADR §4.3 第 2 条）：
+
+- 内核接口只含运行时部分：值/堆/字符串/打印/panic/任务的符号名与 ABI 类型；
+- **std 的 ABI 表不进内核**，由编译器作为聚合层持有（`backend.rs` 的 std 段）。
+
+### D3 清单派生表的共享方式（有推荐）
+
+禁止判定需要“模块 → profile/能力”“成员 → 能力”两张表，来源是
 `std-spec/signature-manifest.toml`。约束：`xulo-runtime` 不能依赖 `xulo-semantic`。
-推荐在 `xulo-core` 用 `build.rs` 解析清单，生成静态表，`xulo-semantic` 与 `xulo-runtime`
-共同消费；备选方案是由 `xulo-std` 暴露一张 `include_str!` 派生的表（语义类 crate 仍各自解析，
-存在漂移风险）。
 
-**D4 禁止输出**
-确认 `print`/`println` 以及 `std::io` 的写流成员按 `spec/builtins/sandbox.md:13` 禁止。
-已核对：`examples/macros/macros.xulo` 只在 `main` 里打印，宏体不打印，因此不会破坏现有示例。
+**推荐：把现有清单解析器移到共享叶子，在运行时用手写解析 + `OnceLock` 建表。**
 
-**D5 未知调用目标策略**
-按 `spec/builtins/sandbox.md:40-47`，无法静态确定时允许“保守拒绝**或** runtime guard”。
-现实现选 guard，**保持**。静态表只对能静态识别的直接调用做早拒绝，不把闭包/函数值/
-`ast::call_*` 计算名一律判 `E1007`（会误伤合法宏）。只改内在问题，不改语义。
+- 解析器目前就在 `xulo-semantic`，手写、无 `toml` 依赖；移进 `xulo-core`
+  （或新的 `xulo-std-face` 小 crate）即可被 semantic 与 runtime 共用。
+- 不做 `build.rs`：`xulo-core` 目前零依赖，`build.rs` 会引入 build-dependency（TOML 解析），
+  并且子模块未检出时构建直接失败。
+- 子模块依赖不是新增风险：`xulo-semantic` 现在就用
+  `include_str!("../../std-spec/signature-manifest.toml")`，未检出子模块时本来就编译失败。
+  共用后行为不变，但要在文档里写明“构建需要 `std-spec` 子模块”。
+- 若选 `build.rs`，必须回答：清单缺失时是报错还是跳过、生成文件是否提交、
+  是否接受新增 build-dependency。这些成本高于收益，不推荐。
 
-**D6 `Clock` 的接入范围**
+### D4 禁止输出
+
+确认 `print`、`println`、`std::io` 的写流成员按 `spec/builtins/sandbox.md:13` 禁止。
+实测 `print` 在宏内可执行；`std::io::println` 可写真实 stdout。
+`examples/macros/macros.xulo` 只在 `main` 打印，宏体不打印，修复不会破坏示例。
+
+### D5 间接调用：把检查放进被调者（推翻 v2）
+
+**结论：不能保持现状。** 实测已证明函数值/回调逃逸（§1.1）。
+
+**方案**：资源检查从“调用点名字”移到“被调者内部”。
+
+1. 在构造宿主命名空间成员时用 `guarded(resource, f)` 包装：
+   调用时若 `interp.in_sandbox()`（即 `step_quota` 生效），直接返回 `E1007`。
+   - 覆盖范围：直接调用、函数值、`map` 等库回调、跨 module 传递，因为检查发生在
+     被调者执行的那一刻。
+   - 不改 `Value::Native` 的形状（约 176 处构造不动），只改宿主命名空间的构造列表
+     与 prelude `print` 的绑定。
+2. `std::math::random`/`random_int` 用同样的包装，资源标签来自清单（D3）。
+3. 静态表（`macro_system.rs:2634`）保留为**早拒绝 + 更好的 span**，从清单派生；
+   它与运行时检查结论一致，但不再是唯一防线。
+4. 闭包/函数值的“可达集分析”不引入：闭包本身不构成漏洞（内层调用有名字），
+   函数值由第 1 条的包装覆盖，不需要额外的静态可达性。
+
+**测试**（全部转成正式用例，放 `crates/xulo-runtime/tests/macro_system.rs`）：
+
+- 保留 `sandbox_applies_through_helpers`；
+- `let f = std::fs::read; f(...)` → `E1007`；
+- 带函数类型注解的同上 → `E1007`；
+- `["x"].map(std::fs::read)` → `E1007`；
+- `let p = std::io::println; p(...)` → `E1007` 且**无 stdout 输出**；
+- `["x"].map(std::io::println)` → `E1007` 且无 stdout 输出；
+- 宏内直接 `print`/`std::io::println` → `E1007`；
+- `std::math::random()` → `E1007`；`std::math::abs(1.0)` → 允许；
+- 静态表与运行时检查对同一输入一致（表驱动）。
+
+### D6 `Clock` 的接入范围
+
 批次 2 只覆盖 `time.rs`。`process.rs`/`net.rs`/`http.rs`/`fs.rs` 的 `Instant`/`SystemTime`
-随批次 4 的宿主 port 一起接入，避免批次 2 过大。
+随批次 4 的宿主 port 接入。
 
-**D7 批次 6 的范围**
+### D7 批次 6 的范围
+
 只做“清单声明的 kernel 范围不包含当前编译器时报错”，不做多 std 版本冲突检测
-（当前每个编译器固定一个默认 std，不存在多个来源）。第 1 条依赖 `std-spec` 跨仓库提案，
-列为阻塞项。
+（当前每个编译器固定一个默认 std，不存在多个来源）。第 1 条依赖 `std-spec` 跨仓库提案。
 
-**D8 能力集的注入粒度**
-能力集属于**解释器/会话实例**，不是进程级 `OnceLock`；这样测试可以逐实例注入固定种子。
-AOT 产物没有解释器，由入口在启动时注册一次进程级默认实现。
+### D8 能力句柄的贯通方式（有细节）
+
+- 解释器路径：`NativeFn = Rc<dyn Fn(&Interpreter, &[Value]) -> Result<Value, RunError>>`
+  已经拿到 `&Interpreter`，所以给 `Interpreter` 加一个能力集字段即可，
+  **不改 native 函数签名**。
+- `xulo_std::math::random` 目前是“无参 + thread_local PRNG”。要支持逐实例注入，
+  需要：
+  - 新增 `math::Rng`（或 `random_with(&mut Rng)`）入口；
+  - 解释器的 `native_math_random` 改为使用 `interp` 上的 RNG；
+  - `thread_local` 版本保留给 `xulo_std::ffi::*`（AOT/宿主默认路径）。
+- AOT/`ffi`：没有解释器上下文，由入口在启动时注册一次宿主能力（进程级）。
+- 批次 2 的改动清单因此包含：`Interpreter` 字段、`math` 的新入口、`ffi` 保持默认路径。
+  这不是“只改 `math.rs`”，实现前要按此估算工作量。
+- 能力错误在解释器路径映射为 `capability-unavailable`（ADR §9、F8），不占语言诊断码。
 
 ---
 
-## 4. 批次 1：统一沙箱禁止判定（§7.1，F5）
+## 3. 批次 1：沙箱判定（§7.1，F5）
 
-**目标**：消除两份重复前缀表，补齐遗漏，保持现有传递语义不变。
+**目标**：消除 §1.1 的可复现逃逸，统一两份重复表，保持闭包语义不变。
 
 **改动**
 
-1. 把 `call.rs:1796 forbidden_callee` 与 `macro_system.rs:2634 forbidden_resource`
-   合并为一个函数，由 D3 的清单派生表驱动：
-   - `profile = "host"` 的模块整体禁止；
-   - 成员带 `capability` 的（如 `math::random` 的 `entropy`）按能力禁止；
-   - 输出：`print`、`println`、`std::io::*` 写流成员；
-   - 保留 `Time::`、`Task::`、`Math::` 旧名识别，直到语言规范移除它们（ADR §4.3 注）。
-2. **不改变判定模型**：运行时 guard 仍是权威，静态表只做早拒绝（D5）。
-3. 两份表合并后，`macro_system.rs` 与 `interpreter/call.rs` 调用同一个判定函数。
-4. 错误 note 的文案补上 “output”，与 `spec/builtins/sandbox.md:13` 对齐。
-
-**测试**（`crates/xulo-runtime/tests/macro_system.rs`）
-
-- 保持 `sandbox_applies_through_helpers` 为绿（传递性回归）；
-- 宏体内 `print("x")` → `E1007`；
-- 宏体内 `std::io::print("x")` → `E1007`；
-- 宏体内 `std::math::random()` → `E1007`（当前会漏）；
-- 宏体内 `std::math::abs(1.0)` → 允许；
-- 宏体内 `std::json::parse(...)` → 允许；
-- 静态表与运行时 guard 对同一输入给出一致结论（表驱动测试）。
+1. 实现 D5 的 `guarded` 包装，覆盖宿主命名空间与 prelude `print`；
+   `std::math::random*` 一并覆盖。
+2. 合并 `call.rs:1796 forbidden_callee` 与 `macro_system.rs:2634 forbidden_resource`，
+   由 D3 的清单表驱动；运行时检查仍按 D5 放在被调者内部。
+3. 补 `print`/`println`/`std::io::*` 与 `std::math::random*`。
+4. 错误 note 补 “output”，与 `spec/builtins/sandbox.md:13` 对齐。
+5. 保留 `Time::`/`Task::`/`Math::` 旧名识别，直到规范移除它们（ADR §4.3 注）。
 
 **验收**：`cargo test -p xulo-runtime`、`cargo test -p xulo-compiler` 全绿；
-`examples/macros/macros.xulo` 输出不变。
+D5 的测试全部通过；`examples/macros/macros.xylo` 无输出变化。
 
 ---
 
-## 5. 批次 2：能力 port，先做熵与时钟（§4.7，F6）
-
-**目标**：`math::random`/`random_int` 经 `entropy` 取种子，`time` 经 `clock` 读时钟。
+## 4. 批次 2：能力 port，先做熵与时钟（§4.7，F6）
 
 **前置**：D1、D3、D8。
 
 **改动**
 
-1. 新建能力 API（D1），声明：
-   ```text
-   trait Clock { fn wall_nanos(&self) -> i128; fn monotonic_nanos(&self) -> u128; }
-   trait Entropy { fn fill(&self, buf: &mut [u8]) -> Result<(), CapabilityError>; }
-   ```
-2. 宿主实现（D1 的 `xulo-port-host`）：现有 `math.rs:211-227` 的种子逻辑迁入；
-   `time.rs` 的 `SystemTime`/`Instant` 读取迁入。
+1. 能力 API（D1）：`Clock`、`Entropy` 与能力枚举。
+2. 宿主实现（`xulo-port-host`）：`math.rs:211-227` 的种子逻辑、`time.rs` 的时钟读取迁入。
 3. 注入：解释器实例持有能力集（D8）；AOT 入口注册进程级默认实现。
-   内部可用 `OnceLock`，但不暴露为语言级全局（ADR §8.1）。
-4. `Entropy` 缺失时，`random`/`random_int` 返回能力错误，映射为
-   `capability-unavailable`（ADR §9、F8），不占语言诊断码；确定性成员不受影响。
-5. 种子在**首次使用**时取得，注入固定实现时结果可复现。
+4. `Entropy` 缺失时 `random`/`random_int` 报 `capability-unavailable`，确定性成员不受影响。
+5. 种子在首次使用（或注入时）确定，固定实现下可复现。
+6. `xulo_std::math` 增加逐实例入口；`ffi` 保持宿主默认路径（D8）。
 
-**测试**（`crates/xulo-std/tests/`、`crates/xulo-runtime/tests/`）
+**测试**
 
-- 每实例注入固定种子 → `random` 序列可复现，测试互不干扰；
-- 实例不提供 `Entropy` → `random` 报 `capability-unavailable`，`abs`/`floor` 正常；
-- 实例注入假 `Clock` → `time` 成员使用注入值；
+- 每实例注入固定种子 → 序列可复现，测试互不干扰；
+- 不提供 `Entropy` → `capability-unavailable`，`abs`/`floor` 正常；
+- 注入假 `Clock` → `time` 成员使用注入值；
 - `cargo tree -p xulo-std` 不含宿主实现 crate。
 
-**验收**：`xulo-std/src/math.rs` 不再出现 `std::fs`、`SystemTime`、`process::id`；
-`time.rs` 不再直接读时钟。
+**验收**：`math.rs` 不再出现 `std::fs`/`SystemTime`/`process::id`；`time.rs` 不再直接读时钟。
 
 ---
 
-## 6. 批次 3：内核收拢（§10 Phase 1）
-
-**目标**：编译器只通过一个内核接口访问运行时 ABI。
+## 5. 批次 3：内核收拢（§10 Phase 1）
 
 **前置**：D2。
 
 **步骤**
 
-1. 建立内核接口（D2）：值/堆/字符串/打印/panic/任务。
-2. 编译器聚合层持有 std ABI 表；`backend.rs` 的两段 `addr: …` 列表合成一份，
-   JIT 注册与两个后端的 import 声明共用（沿用 `backend.rs:46` 的注释约定）。
-3. 加测试守住 `xulo-std` 不依赖 `xulo-runtime`（`cargo tree` 或元数据测试）。
+1. 在 `xulo-core` 建 `kernel` 模块：值/堆/字符串/打印/panic/任务的符号与 ABI 类型（D2）。
+2. 编译器聚合层持有 std ABI 表；`backend.rs` 的两段 `addr: …` 合并为一份，
+   JIT 注册与两个后端共用。
+3. 加测试守住 `xulo-std` 不依赖 `xulo-runtime`。
 4. 逐模块清理 `xulo-runtime/src/runtime/` 与 `xulo-std` 的重复：ABI 包装留 runtime，
-   std 语义迁到 `xulo-std`。每迁一个模块，对应两侧测试都通过。
+   语义迁到 `xulo-std`。
 5. 漂移门控：`crates/xupm/tests/stage1_build.rs::drift_gate_reconciles_stage0_and_stage1`
-   保持绿色；`xuloc/runtime`（C 运行时）不纳入，差异按 `docs/drift-governance.md` 记入 ledger。
+   保持绿色；`xuloc/runtime` 不纳入，差异按 `docs/drift-governance.md` 记入 ledger。
 
-**验收**：编译器的 `xulo_runtime::`/`xulo_std::` 直接引用只剩内核接口；
-workspace 测试、clippy、drift gate 全绿。
+**验收**：编译器只通过内核接口引用运行时符号；workspace 测试、clippy、drift gate 全绿。
 
 ---
 
-## 7. 批次 4：纯 std 与宿主 std 拆分（§10 Phase 3）
+## 6. 批次 4：纯 std 与宿主 std 拆分（§10 Phase 3）
 
-拆成三个可独立评审的步骤。
+### 4a 纯模块依赖扫描（可在批次 2 后前移）
 
-### 4a 纯模块依赖扫描（可前移至批次 2 之后）
-
-- 扫描 `xulo-std` 的纯模块（`math` 的确定性部分、`json`、`regex`、`fmt`、`path`、`hint`），
-  禁止 `std::fs`、`std::net`、`std::process`、`std::env`、`std::time`、`std::thread`
-  以及宿主 port 实现路径。
-- **粒度按函数**，不是整文件：`math::random` 走 `Entropy` trait 后不再命中，
-  扫描才整体转绿；若批次 2 未完成，先以函数白名单放行 `random`/`random_int`。
-- 注意：纯模块允许使用堆/GC（ADR §4.2）。
+- 扫描纯模块（`math` 的确定性部分、`json`、`regex`、`fmt`、`path`、`hint`），
+  禁止宿主 API 与宿主 port 实现路径。
+- **粒度按函数**：`math::random` 走 `Entropy` 后不再命中；批次 2 未完成前用函数白名单放行。
+- 纯模块允许使用堆/GC（ADR §4.2）。
 
 ### 4b 宿主 port 接口设计（文档先行）
 
-- 为 `fs`、`io`、`net`、`http`、`process`、`os` 各写一份能力 trait 表面积；
-- 明确错误模型、阻塞语义、句柄生命周期（ADR §11.2 第 1 条的触发条件）；
-- 评审通过后再动实现。
+- 为 `fs`、`io`、`net`、`http`、`process`、`os` 各写能力 trait 表面积；
+- 明确错误模型、阻塞语义、句柄生命周期（ADR §11.2 第 1 条）；
+- 评审通过后再实现。
 
 ### 4c 宿主模块迁移
 
-- 按 4b 的接口逐个迁移，`time`/`process`/`net`/`http`/`fs` 的 `Instant`/`SystemTime` 一并接入 `Clock`（D6）；
+- 按 4b 接口迁移；`process`/`net`/`http`/`fs` 的时钟接入 `Clock`（D6）；
 - `http` 的 `Date` 头走可选 `clock`；
-- `os` 的 `{os, fs}` 联合门控保持不变，由清单驱动；
+- `os` 的 `{os, fs}` 联合门控不变；
 - 迁移期允许纯模块保留 Rust 原生实现（ADR §11.1 第 1 条）。
 
-**验收**：4a 扫描绿；宿主模块不再直接出现宿主 API（同一测试的反向断言）。
+**验收**：4a 扫描绿；宿主模块不再直接出现宿主 API。
 
 ---
 
-## 8. 批次 5：清单收尾（F3 残留）
+## 7. 批次 5：清单收尾（F3 残留）
 
-**已核实的内容**（不需要再查）：
-
-- `builtin_member` 已全量来自清单（`lib.rs:1586`）；
-- 手写残留只在静态调用的分模块措辞（`lib.rs:11050+`）与类型 face；
-- 与 `docs/std-signature-manifest.md` §3.3 一致。
+**已核实**：`builtin_member` 已全量来自清单；手写只剩静态调用措辞与类型 face，
+与 `docs/std-signature-manifest.md` §3.3 一致。
 
 **改动**
 
-1. 把上述残留登记为显式 residual 表（或注释块），并加测试：residual 只覆盖
-   `Command`/`Child`/`Response`/`RegExp::compile` 的消息措辞与 `black_box` 的返回类型，
+1. 把残留登记为显式 residual，并加测试：只覆盖
+   `Command`/`Child`/`Response`/`RegExp::compile` 的措辞与 `black_box` 返回类型，
    不静默覆盖清单成员。
-2. 核对清单 `capability` 与 `std-spec/modules/README.md` §1.1 一致，重点：
+2. 核对清单 `capability` 与 `std-spec/modules/README.md` §1.1：
    `std::http` 可选 `clock`、`std::os` 的 `{os, fs}`。
-3. 更新 `docs/std-signature-manifest.md` 的状态行，列出 residual。
+3. 更新 `docs/std-signature-manifest.md` 状态行。
 
 **验收**：`cargo test -p xulo-semantic` 与清单一致性脚本通过。
 
 ---
 
-## 9. 批次 6：兼容矩阵（§5.2–§5.5，Phase 4）
+## 8. 批次 6：兼容矩阵（§5.2–§5.5，Phase 4）
 
-**范围**（按 §5.5）：只做兼容矩阵与 release 固定。
+**阻塞项**：`std-spec` 清单加入 `kernel` 兼容范围（跨仓库 `changes/` 提案）。
+未落地前不排期。
 
-1. **阻塞项**：`std-spec` 的清单加入 `kernel = ">=0.1, <0.2"` 之类的范围字段。
-   这是跨仓库改动，需在 `std-spec` 的 `changes/` 下提案，未落地前批次 6 不排期。
-2. 编译器 release 内固定默认 std 版本（构建时常量）。
-3. `xupm` 读取当前编译器的 kernel 版本与清单范围；范围不包含时报 `xupm` 错误
+1. 编译器 release 固定默认 std 版本（构建时常量）。
+2. `xupm` 读取 kernel 版本与清单范围；范围不含当前编译器时报 `xupm` 错误
    （不占语言诊断码，§5.5、§9）。
-4. 删除 v1 的“多条 std 兼容线冲突”检查：当前没有多个来源，无输入对象。
+3. 不做多 std 版本冲突检查（无输入对象）。
 
-**不做**：依赖解析、lockfile、多 std 共存（§5.5 明确延后）。
-
-**验收**：范围内构建成功；范围外报 `xupm` 错误；`crates/xupm/tests/` 有集成测试。
+**验收**：范围内构建成功；范围外报错；`crates/xupm/tests/` 有集成测试。
 
 ---
 
-## 10. 跨仓库与 ADR 修正项
+## 9. 跨仓库与 ADR 修正项
 
 已完成（本分支）：
 
-- ADR §7.2 的“本地分支，待合并”改为已合并并归档，与 §13 F1 一致；
+- ADR §7.2 的“本地分支，待合并”改为已合并并归档；
 - ADR 头部兼容表说明改为“仍列 0.1.x，更新需单独的 `std-spec` 变更，F4 只覆盖 platform profiles”。
 
-未完成（需在对应独立仓库推进）：
+未完成：
 
 - `std-spec`：清单加 kernel 兼容范围（批次 6 阻塞项）；
-- `std-spec`：§2 兼容表更新到当前编译器版本；
-- `spec`：`Time::`/`Task::`/`Math::` 旧名移除后，清理沙箱表的旧名识别。
+- `std-spec`：§2 兼容表更新；
+- `spec`：`Time::`/`Task::`/`Math::` 旧名移除后清理沙箱表。
 
-另记：ADR §7.2 的宏缓存键（可达定义哈希）在本仓库**没有实现**。它是规范已接受的机制，
-但不在 stdlib 分层的代码范围内，建议单独立项。
+另记：
+
+- ADR §7.2 的宏缓存键（可达定义哈希）在本仓库**没有实现**，建议单独立项。
+- `ast::call_function` 指向普通函数时返回 `E1005`，正确错误码待确认（§1.6）。
 
 ---
 
-## 11. 执行约定
+## 10. 执行约定
 
-- 分支（按 AGENTS.md 的类型前缀）：
-  - 本计划文档：`docs/stdlib-layering-impl-plan`（本分支）
-  - 批次 1：`fix/macro-sandbox-capability-table`
+- 分支：
+  - 本计划文档：`docs/stdlib-layering-impl-plan`
+  - 批次 1：`fix/macro-sandbox-indirect`
   - 批次 2：`feat/std-port-entropy-clock`
   - 批次 3：`refactor/kernel-facade`
   - 批次 4a：`test/std-pure-module-scan`
@@ -367,10 +395,10 @@ workspace 测试、clippy、drift gate 全绿。
   - 批次 5：`chore/signature-manifest-residual`
   - 批次 6：`feat/std-compat-matrix`（等跨仓库提案）
 - 从最新 `master` 切出；合并前 `git rebase origin/master` 并在该分支跑验证。
-- 每批验证清单：
+- 每批验证：
   1. `cargo test --workspace`
   2. `cargo clippy --workspace --all-targets -- -D warnings`
-  3. `crates/xupm/tests/stage1_build.rs` 的 drift gate（批次 3、4c 必须；其余批次若触及
+  3. `crates/xupm/tests/stage1_build.rs` 的 drift gate（批次 3、4c 必须；其余若触及
      runtime/std 行为也跑）
 - 测试放各 crate 的 `tests/`，不在 `src/` 写 `#[cfg(test)]`（AGENTS.md）。
 - 跨仓库改动在对应独立仓库的 `changes/` 提案，本仓库只更新子模块指针与跟踪条目。
