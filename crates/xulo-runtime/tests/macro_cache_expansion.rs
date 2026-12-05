@@ -8,7 +8,7 @@ use std::rc::Rc;
 use xulo_core::ast::Program;
 use xulo_parser::parse_program;
 use xulo_runtime::macro_cache::{ExpansionWorld, MacroCache, ModuleProgram};
-use xulo_runtime::macro_system::{ExpansionContext, expand_program_in};
+use xulo_runtime::macro_system::{ExpansionContext, MacroDef, collect_macros, expand_program_in};
 
 fn expand(src: &str, cache: &Rc<RefCell<MacroCache>>) -> Program {
     let mut program = parse_program(src).expect("parse");
@@ -28,6 +28,44 @@ fn expand(src: &str, cache: &Rc<RefCell<MacroCache>>) -> Program {
         cache,
     };
     expand_program_in(&mut program, src, "test.xulo", &ctx).expect("expand");
+    program
+}
+
+type Defs = (Rc<Program>, Vec<(String, MacroDef)>);
+
+fn defs_module(src: &str) -> Defs {
+    let program = Rc::new(parse_program(src).expect("parse defs"));
+    let registry = collect_macros(&program).expect("collect macros");
+    let imports = registry
+        .defs
+        .into_iter()
+        .map(|(name, mut def)| {
+            def.module = "defs".to_string();
+            def.exec_base = Some(program.clone());
+            (name, def)
+        })
+        .collect();
+    (program, imports)
+}
+
+fn expand_in_world(
+    src: &str,
+    world: &ExpansionWorld,
+    imports: &[(String, MacroDef)],
+    cache: &Rc<RefCell<MacroCache>>,
+) -> Program {
+    let mut program = parse_program(src).expect("parse app");
+    let qualified = Vec::new();
+    let private = HashSet::new();
+    let ctx = ExpansionContext {
+        module: "app",
+        imports,
+        qualified: &qualified,
+        private_qualified: &private,
+        world,
+        cache,
+    };
+    expand_program_in(&mut program, src, "app", &ctx).expect("expand app");
     program
 }
 
@@ -127,5 +165,74 @@ fn a_disabled_cache_produces_the_same_ast() {
     assert_eq!(
         format!("{:?}", first.statements),
         format!("{:?}", again.statements)
+    );
+}
+
+const DEFS: &str = r#"
+#[macro]
+pub fn answer(input: ast::FunctionInput): Result<ast::FunctionOutput, ast::MacroFailure> {
+  return Result::Ok(ast::FunctionOutput(expr: (ast::quote! { 40 + 2 })[0]))
+}
+"#;
+
+const APP: &str = r#"
+fn main() { print(answer!()) }
+"#;
+
+fn app_world(defs: Rc<Program>, app: Rc<Program>, extra: &str) -> ExpansionWorld {
+    ExpansionWorld::new(vec![
+        ModuleProgram {
+            path: "defs".to_string(),
+            program: defs,
+        },
+        ModuleProgram {
+            path: "app".to_string(),
+            program: app,
+        },
+        ModuleProgram {
+            path: "extra".to_string(),
+            program: Rc::new(parse_program(extra).expect("parse extra")),
+        },
+    ])
+}
+
+#[test]
+fn an_unrelated_module_does_not_invalidate_an_imported_macro() {
+    let cache = Rc::new(RefCell::new(MacroCache::enabled()));
+    let (defs, imports) = defs_module(DEFS);
+    let app = Rc::new(parse_program(APP).expect("parse app"));
+
+    let first_world = app_world(defs.clone(), app.clone(), "fn extra(): int { 1 }");
+    let first = expand_in_world(APP, &first_world, &imports, &cache);
+    let second_world = app_world(defs, app, "fn extra(): int { 2 }");
+    let second = expand_in_world(APP, &second_world, &imports, &cache);
+
+    assert_eq!(cache.borrow().stats().hits, 1);
+    assert_eq!(
+        format!("{:?}", first.statements),
+        format!("{:?}", second.statements)
+    );
+}
+
+#[test]
+fn a_defining_module_change_invalidates_an_imported_macro() {
+    let cache = Rc::new(RefCell::new(MacroCache::enabled()));
+    let (defs, imports) = defs_module(DEFS);
+    let app = Rc::new(parse_program(APP).expect("parse app"));
+    let first_world = app_world(defs, app.clone(), "fn extra(): int { 1 }");
+    let _ = expand_in_world(APP, &first_world, &imports, &cache);
+
+    // The defining module's macro body changes: the key must change even
+    // though the app module and the unrelated module are untouched.
+    let changed = DEFS.replace("40 + 2", "40 + 3");
+    let (changed_defs, changed_imports) = defs_module(&changed);
+    let second_world = app_world(changed_defs, app, "fn extra(): int { 1 }");
+    let expanded = expand_in_world(APP, &second_world, &changed_imports, &cache);
+
+    assert_eq!(cache.borrow().stats().hits, 0);
+    let dump = format!("{:?}", expanded.statements);
+    assert!(
+        dump.contains("Int(3)"),
+        "changed macro output missing: {dump}"
     );
 }

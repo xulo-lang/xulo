@@ -22,7 +22,7 @@ use xulo_core::error::{ErrorKind, XuloError};
 use crate::interpreter::{Interpreter, RunError};
 use crate::macro_cache::{
     CacheUsage, ExpansionWorld, MacroCache, ModuleProgram, Observation, QueryKind, QuotaBudget,
-    encode_value, structurally_equal,
+    combine_impl_hash, encode_value, structurally_equal,
 };
 use crate::value::{AstNodeRepr, AstNodeValue, SpanValue, Value};
 
@@ -426,9 +426,16 @@ struct MacroCtx {
     /// The per-compilation cache and the pre-expansion world it was keyed
     /// against (`docs/macro-cache-proposal.md` §4).
     cache: Rc<RefCell<MacroCache>>,
+    /// The full-world fingerprint, used only as a conservative fallback when a
+    /// defining module is missing from the map.
     world_hash: u128,
-    /// What the current top-level invocation did; shared with nested calls so
-    /// a query made through `ast::call_*` marks the root uncacheable.
+    /// Fingerprints of every parsed module, keyed by qualified module path.
+    module_hashes: Rc<HashMap<String, u128>>,
+    /// `module_hashes[module]` (or the world fallback); the context-query half
+    /// of the implementation hash.
+    current_module_hash: u128,
+    /// Observation record and flags for the current invocation (top-level or
+    /// nested); replaced at the start of each `invoke_macro`.
     tracking: RefCell<Rc<Tracking>>,
 }
 
@@ -503,6 +510,8 @@ impl MacroCtx {
             tracking,
             cache: self.cache.clone(),
             world_hash: self.world_hash,
+            module_hashes: self.module_hashes.clone(),
+            current_module_hash: self.current_module_hash,
         }
     }
 }
@@ -602,21 +611,31 @@ pub fn expand_program_in(
             .entry(path.clone())
             .or_insert_with(|| def.clone());
     }
+    let module_hashes = ctx.world.module_hashes();
+    let current_module_hash = ctx
+        .world
+        .module_hash(ctx.module)
+        .unwrap_or_else(|| ctx.world.fingerprint());
     expand_with_registry(
         program,
         source,
         file,
         registry,
+        module_hashes,
+        current_module_hash,
         ctx.world.fingerprint(),
         ctx.cache.clone(),
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn expand_with_registry(
     program: &mut Program,
     source: &str,
     file: &str,
     registry: MacroRegistry,
+    module_hashes: Rc<HashMap<String, u128>>,
+    current_module_hash: u128,
     world_hash: u128,
     cache: Rc<RefCell<MacroCache>>,
 ) -> Result<(), XuloError> {
@@ -638,6 +657,8 @@ fn expand_with_registry(
         quota: Rc::new(RefCell::new(None)),
         cache,
         world_hash,
+        module_hashes,
+        current_module_hash,
         tracking: RefCell::new(Rc::new(Tracking::default())),
     };
     for _round in 0..100 {
@@ -1179,13 +1200,19 @@ fn invoke_macro(ctx: &MacroCtx, def: &MacroDef, input: Value) -> Result<Value, X
 
     let qualified = qualified_macro_name(def);
     let input_bytes = encode_value(&input);
+    let defining_hash = ctx
+        .module_hashes
+        .get(&def.module)
+        .copied()
+        .unwrap_or(ctx.world_hash);
+    let impl_hash = combine_impl_hash(defining_hash, ctx.current_module_hash);
     if ctx.cache.borrow().is_enabled()
         && let Some(bytes) = &input_bytes
     {
         let key = ctx.cache.borrow().key(
             &qualified,
             bytes,
-            ctx.world_hash,
+            impl_hash,
             [def.max_steps, def.max_memory, def.max_depth],
         );
         let budget = QuotaBudget {
@@ -1233,7 +1260,7 @@ fn invoke_macro(ctx: &MacroCtx, def: &MacroDef, input: Value) -> Result<Value, X
                 let key = ctx.cache.borrow().key(
                     &qualified,
                     input_bytes,
-                    ctx.world_hash,
+                    impl_hash,
                     [def.max_steps, def.max_memory, def.max_depth],
                 );
                 let usage = CacheUsage {
@@ -2311,6 +2338,8 @@ struct MacroCtxView {
     tracking: Rc<Tracking>,
     cache: Rc<RefCell<MacroCache>>,
     world_hash: u128,
+    module_hashes: Rc<HashMap<String, u128>>,
+    current_module_hash: u128,
 }
 
 impl MacroCtxView {
@@ -2361,6 +2390,8 @@ impl MacroCtxView {
             quota: self.quota.clone(),
             cache: self.cache.clone(),
             world_hash: self.world_hash,
+            module_hashes: self.module_hashes.clone(),
+            current_module_hash: self.current_module_hash,
             tracking: RefCell::new(self.tracking.clone()),
         };
         let def = def.clone();
@@ -2521,6 +2552,8 @@ impl MacroCtxView {
             quota: self.quota.clone(),
             cache: self.cache.clone(),
             world_hash: self.world_hash,
+            module_hashes: self.module_hashes.clone(),
+            current_module_hash: self.current_module_hash,
             tracking: RefCell::new(self.tracking.clone()),
         }
     }

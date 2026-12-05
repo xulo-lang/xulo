@@ -1,11 +1,15 @@
-# 宏展开缓存：实现提案（v8）
+# 宏展开缓存：实现提案（v9）
 
-**状态**：相位 B 已实现
+**状态**：相位 B + 可达实现哈希已实现
 **日期**：2026-12-05
 **关联**：`spec/builtins/cache.md`（规范已接受）、`spec/builtins/execution.md`、
 `docs/stdlib-layering.md` §5.4、§7.2
 **范围**：`xulo-runtime` 的宏展开器（`crates/xulo-runtime/src/macro_system.rs`）及其
 在 `xulo-compiler` 的调用方
+
+> **v9 修订（可达实现哈希）**：实现哈希从“全部模块”收紧为“定义模块 + 导入/当前
+> 模块”：`exec_base` 只注册定义模块，`ast::lookup_*` 只读 `ctx.base`，`use` 在运行时
+> 是 no-op。无关模块变化不再使条目失效；定义模块缺失时回退到 world 指纹。
 
 > **v8 修订（相位 B）**：加入上下文观察记录/重放/结构比较，查询过上下文的宏现在可
 > 命中；嵌套 `ast::call_*` 的子宏可独立缓存（父宏因依赖调用结果仍不可缓存）；缓存
@@ -35,22 +39,22 @@
 
 ## 1. 现状
 
-- 每次宏调用都由 `invoke_macro`（`macro_system.rs:1154`）在解释器里重新执行：
+- 每次宏调用都由 `invoke_macro`（`macro_system.rs:1175`）在解释器里重新执行：
   没有缓存、没有键、没有失效逻辑。
-- 入口是 `expand_program`（`macro_system.rs:523`）与
-  `expand_program_with_imports`（`:550`）；`xulo-compiler` 在装载每个模块时调用。
+- 入口是 `expand_program`（`macro_system.rs:532`）与
+  `expand_program_with_imports`（`:559`）；`xulo-compiler` 在装载每个模块时调用。
 - 上下文查询（`ast::lookup_type`/`lookup_function`/`lookup_variable`/`fields_of`、
-  `ast::current_span`/`span_of`）在 `MacroCtxView`（`:2303`）里实现，查询是只读的。
+  `ast::current_span`/`span_of`）在 `MacroCtxView`（`:2330`）里实现，查询是只读的。
 - `MacroDef`（`:52`）有 `exec_base: Option<Rc<Program>>`，**只指向定义模块**；
   跨 module 的 helper 程序目前拿不到——这是本提案要补的前置能力。
-- `QuotaState`（`:458`）记录 step/memory/depth 用量；`compile_date()` 在
+- `QuotaState`（`:465`）记录 step/memory/depth 用量；`compile_date()` 在
   `macro_cache.rs`。
 - **装载顺序**：`load_with_capabilities` 先 `walk` 完整个模块树（`module.rs:127-164`），
   再调用 `expand_macros`（`module.rs:174`）。因此展开开始时 `ExpansionWorld` 可以
   包含**全部**模块；此时模块是**已解析、未做类型检查**的 AST（检查在 `analyze` 里，
   晚于展开）。
 - **快照一致性**：执行与哈希都必须取**展开前**快照。`expand_with_registry` 在模块
-  展开前用 `prepare_exec_program(program)` 克隆（`macro_system.rs:685`）；导入宏的
+  展开前用 `prepare_exec_program(program)` 克隆（`macro_system.rs:706`）；导入宏的
   `exec_base` 来自 `module.rs:455` 的 `raw` 快照。实现时**只保留这一份快照**：
   `ExpansionWorld` 直接复用这些 `Rc<Program>`，`exec_base` 也指向它，不再另克隆。
 - 规范要求缓存对语言透明；一个包树的一次编译内可以复用，跨编译不要求持久化。
@@ -139,8 +143,8 @@ pub fn expand_program_in(
 
 - `expand_program`：单文件入口，构造 `ExpansionWorld { modules: vec![本模块] }` 和一次性
   `MacroCache`（不共享，等价于“不缓存”）；
-- `expand_program_with_imports`：构造同样的空 world/cache，内部调用
-  `expand_program_in`，行为与现状一致。
+- `expand_program_with_imports`：构造单模块 world + **禁用缓存**的一次性实例，内部调用
+  `expand_program_in`（它看不到导入模块的完整 world），行为与现状一致。
 
 `ExpansionWorld` 由 `xulo-compiler::module::expand_macros` 创建一次，并且**复用**
 现有 `ModuleMacros.raw`（`module.rs:425` 的类型、`:455` 的 `module.program.clone()`）：
@@ -181,22 +185,28 @@ pub fn expand_program_in(
    - **比较规则**：结果按 `ast::Value` 的**结构相等**比较（节点 kind/字段/span、
      列表/映射/集合按内容），不使用 `Rc::ptr_eq`；若某个结果含无法结构比较的
      身份型值（函数、宿主句柄、`Ptr`），该宏标记为不可缓存。
-4. **实现哈希**：在 `expand_macros` 开始时对 `ExpansionWorld` 的**全部模块**做一次规范化
-   编码并哈希——这是“传递可达 module”的超集，因此跨 module 的 helper 改动一定失效。
+4. **实现哈希**：对**定义模块**与**导入（当前）模块**的解析程序各算一次指纹，再合并
+   成实现哈希。原因是宏执行只会注册 `exec_base`（定义模块的快照），而 `ast::lookup_*`
+   只查询 `ctx.base`（当前模块的快照）；这两份程序就是展开结果能到达的全部代码。
+   其他模块的改动不再使条目失效。
    - **完整性前提**：`load` 在展开前已 `walk` 完整个模块树（`module.rs:127-164`），
-     随后在 `:174` 调用展开；所以 `ExpansionWorld` 是可达 module 的超集；模块此时是
-     **已解析** AST（类型检查在展开之后）。world 含依赖包、**不含 std**（std 是 Rust
-     实现，见 §4.1）；std 的实现随编译器发布，由键里的编译器版本覆盖。实现哈希基于
-     语法树而不是 checked body：规范说的 “checked definition” 在此架构下用解析 AST
-     近似——任何改变函数体的编辑都会改变解析 AST（只改空白/注释才可能共享，与规范
-     的输入规则一致）。
-   - **不可解析的可达目标**：相位 A 不静态解析调用图；只要顶层展开实际执行了
-     `ast::call_*`，该次展开就不可缓存（见 §4.4）。这条覆盖“展开生成代码”的边角，
-     避免哈希漏掉实际执行的 body。
-   - **成本**：相位 A 在 `ExpansionWorld::new` 时对每个模块的 `Debug` AST 计算一次并
-     合并成 world 指纹；每次 `invoke_macro` 只读指纹，不重新编码整个 world。相位 B
-     可把 `Debug` 换成与输入共享的结构化编码。
-   - 编码内容：所有模块的声明与函数体（含 span 与字符串）；宏定义属性名、宏名/
+     随后在 `:174` 调用展开；模块此时是**已解析** AST（类型检查在展开之后）。
+     world 含依赖包、**不含 std**（std 是 Rust 实现，见 §4.1）；std 的实现随编译器
+     发布，由键里的编译器版本覆盖。实现哈希基于语法树而不是 checked body：规范说的
+     “checked definition” 在此架构下用解析 AST 近似——任何改变函数体的编辑都会改变
+     解析 AST（只改空白/注释才可能共享，与规范的输入规则一致）。
+   - **可达性依据**：当前宏执行器不解析 `use`（运行时是 no-op），跨 module helper 不
+     参与执行；`exec_base` 只注册定义模块，查询只看当前模块。因此“定义 + 当前”是
+     精确可达集合。若将来支持跨 module helper，需要把那些模块也加入实现哈希（或记录
+     实际执行的模块）。
+   - **保守回退**：若定义模块不在 world 中（例如旧 API 或测试构造的 `MacroDef`），
+     使用整个 world 指纹，宁可更早失效。
+   - **不可解析的可达目标**：只要展开实际执行了 `ast::call_*`，该次父展开就不可缓存
+     （见 §4.4）；子宏按自己的定义/当前模块独立计价。
+   - **成本**：`ExpansionWorld::new` 对每个模块的 `Debug` AST 计算一次模块指纹并保存；
+     `invoke_macro` 只做一次合并哈希，不重新编码模块。后续可把 `Debug` 换成与输入
+     共享的结构化编码。
+   - 编码内容：模块的声明与函数体（含 span 与字符串）；宏定义属性名、宏名/
      `Target`、quota 键（`max_steps`/`max_memory`/`max_depth`）；字面量
      `ast::call_*` 目标（已在函数体中，重复包含无害）。
 5. **编译器版本**：`env!("CARGO_PKG_VERSION")`。
@@ -292,7 +302,7 @@ Entry {
   哈希；
 - world 指纹在 `expand_macros` 开始时合并一次，所有模块共享同一份展开前快照；
 - 输入规范编码 + 逐字节比较；
-- 实现哈希取“全部已装载模块”的超集；
+- 实现哈希（相位 A 取“全部已装载模块”的超集；v9 收紧为定义模块 + 导入/当前模块）；
 - 可缓存性与 quota（三维）；相位 A 只缓存不查询上下文、也不经 `ast::call_*` 的顶层
   展开；其余成功展开标记为不可缓存，仍然执行且结果正确；
 - 旧 API 包装保持行为（`expand_program` 单模块 world；带 imports 的兼容入口禁用缓存，
@@ -306,9 +316,8 @@ Entry {
 - 缓存条目 4096 / 64 MiB 上限与 FIFO 淘汰；
 - 统计 `hits`/`misses`/`uncacheable`/`evictions`。
 
-**后续（可选）：收紧与磁盘缓存**
+**后续（可选）：度量与磁盘缓存**
 
-- 按静态调用图/import 闭包收紧实现哈希的 module 集合；
 - 跨模块/跨构建的命中率与耗时度量；
 - **相位 C：磁盘缓存**：稳定哈希 + 强构建标识（git 提交哈希或构建 ID，**不能只用
   crate version**）、编译日期、可达 module 哈希；缓存目录、并发写、损坏恢复；单独的
@@ -325,8 +334,9 @@ Entry {
 2. **输入变化**：字段改名/改顺序/改 span/改字符串 → miss；规范字节不同。
 3. **实现变化**：
    - 改宏体 → miss；
-   - 改**同一 module** 的 helper → miss；
-   - 改**另一个 module** 的 helper → miss（新增用例，验证 `ExpansionWorld` 覆盖）；
+   - 改**定义 module** 的 helper → miss；
+   - 改**导入 module**（`ctx.base`）→ miss；
+   - 改**无关 module** → 仍命中（证明实现哈希只覆盖可达的定义/导入模块）；
    - 改 `ast::call_*` 字面量目标 → miss；
    - 改 `#[macro]`/`#[macro_attr]`/`#[macro_derive]` 属性名、宏名/`Target`、
      quota 键 → miss。
@@ -344,7 +354,7 @@ Entry {
 11. **展开顺序与快照**：模块 B 先于 A 展开（B 的宏生成一个声明）；A 的宏调用
     B 中**生成的**名字时，必须按展开前快照解析——即得到确定的“找不到/未定义”
     结果（与现状一致），而不是因为在 B 展开后执行才发现。缓存开/关结果相同；
-    若实现误用展开后的程序，这个测试会失败。A 的宏调用 B 的**原有** helper 时，
+    若实现误用展开后的程序，这个测试会失败。A 的宏在**定义模块**内调用 helper 时，
     结果正常，且 helper 改动仍使 A 的条目失效（与测试 3 联动）。
 12. **观察重放**：缓存候选的观察序列与当前上下文不一致时不得命中；相同结果的
     不同 `Rc` 实例视为一致。
@@ -355,15 +365,17 @@ Entry {
 
 ## 8. 风险与度量
 
-- **正确性**：键漏项会导致错误复用；因此相位 A 的实现哈希取“全部模块”的超集，
-  观察结果必须重放并结构比较。评审时应逐项对照 `cache.md` §Key/§Invalidation。
+- **正确性**：键漏项会导致错误复用；实现哈希取“定义模块 + 当前模块”，依据是执行器
+  只注册 `exec_base`、查询只读 `ctx.base`（`use` 运行时不解析）。若将来支持跨 module
+  helper，必须同步扩大哈希范围。观察结果必须重放并结构比较。评审时应逐项对照
+  `cache.md` §Key/§Invalidation。
 - **实现哈希碰撞**：128 位碰撞会产生**无声的错误复用**（不是像输入那样退化成
   miss）。接受该残余风险（~2^-128）；若相位 B/C 需要更强保证，可保存实现编码的
   完整字节做命中比较，或升到 256 位。
-- **性能**：哈希整棵包树可能比执行更贵；但每模块只哈希一次、world 指纹在展开期
-  只合并一次，单次 `invoke_macro` 不重算。相位 A 仍先测量命中率/耗时，再决定默认
-  开关。
-- **内存**：条目保存 AST 与输入字节；相位 B 加上限。
+- **性能**：每个模块只哈希一次；`invoke_macro` 只合并两个 u128（定义模块 + 当前
+  模块），不重新编码模块。命中率/耗时数据用于评估后续是否进入磁盘缓存。
+- **内存**：条目保存 AST、输入字节与观察结果；已有 4096 条目 / 64 MiB 上限与 FIFO
+  淘汰。
 - **并发**：`Rc<RefCell<MacroCache>>` 只适用于单线程解释器；若将来并行编译，
   需改成 `Arc` + 锁或线程本地缓存。
 
@@ -377,9 +389,11 @@ Entry {
    `DefaultHasher`。
 2. **跨 module 程序来源**：`ExpansionWorld` 由编译器在包树装载时提供；`MacroDef` 增加
    `module` 字段。`exec_base` 只能覆盖定义模块，不足以解决跨 module 可达。
-3. **完整性**：`load` 在 `expand_macros` 之前已解析整棵模块树，所以 world 是可达
-   module 的超集；实现哈希基于解析 AST（展开早于类型检查），无法解析的可达调用目标
-   使宏不可缓存。
+3. **完整性**：`load` 在 `expand_macros` 之前已解析整棵模块树；宏执行只注册定义
+   模块的 `exec_base`，上下文查询只看当前模块的 `ctx.base`（`use` 在运行时是 no-op），
+   所以实现哈希取“定义模块 + 当前模块”即可，无关模块变化不失效。定义模块缺失时回退
+   到整个 world 指纹。执行了 `ast::call_*` 的父宏不缓存；子宏按自己的定义/当前模块
+   独立计价。
 4. **碰撞**：输入保存完整规范字节并逐字节比较；实现哈希接受 128 位残余风险
    （会表现为无声的错误复用，见 §8）。
 5. **参数收拢**：`ExpansionContext` 持有 imports/qualified/private/world/cache；旧
@@ -415,12 +429,12 @@ Entry {
 
 ## 10. 验收
 
-- 相位 A/B 的测试全绿，包含**跨 module helper 改动**的失效用例（证明 world 在展开
-  前已覆盖全部模块）；
+- 相位 A/B 与可达实现哈希的测试全绿：改定义模块 → 失效；改无关模块 → 仍命中；
+  改导入模块 → 失效；
 - 命中与未命中的 AST/诊断一致；输入碰撞不会误命中（逐字节比较）；观察不匹配不会
   误命中（重放 + 结构比较）；
 - 嵌套子宏可独立命中，父宏不因缓存改变结果；
 - 容量上限生效，淘汰后可继续正确展开；
 - 缓存禁用时行为与现状一致；
 - 不改变宏沙箱、quota、诊断码或 std 分层；
-- 有命中率/淘汰数据，足以评估后续是否收紧 world 哈希或进入磁盘缓存。
+- 有命中率/淘汰数据，足以评估后续是否进入磁盘缓存。

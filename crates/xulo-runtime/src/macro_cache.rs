@@ -33,37 +33,69 @@ pub struct ModuleProgram {
 /// The pre-expansion program snapshot handed to the expander.
 ///
 /// One instance per package-tree compilation; it contains every loaded module
-/// (dependencies first, no `std`). The fingerprint is computed once so every
-/// invocation in the tree uses the same implementation hash.
+/// (dependencies first, no `std`). Per-module fingerprints are computed once;
+/// a cacheable expansion keys on its defining module plus the module it is
+/// expanded in, which is the exact code its implementation can reach.
 pub struct ExpansionWorld {
     pub modules: Vec<ModuleProgram>,
     fingerprint: u128,
+    module_hashes: HashMap<String, u128>,
 }
 
 impl ExpansionWorld {
     pub fn new(modules: Vec<ModuleProgram>) -> Self {
-        let mut hasher = MacroHasher::new();
+        let mut world = MacroHasher::new();
+        let mut module_hashes = HashMap::new();
         for module in &modules {
-            hasher.write(module.path.as_bytes());
-            hasher.write(b"\0");
-            // Phase A hashes the parsed AST's debug form. A later phase can
-            // replace this with a structural encoder shared with the input;
-            // the in-process cache only needs stability within one run.
+            let mut hasher = MacroHasher::new();
+            // The parsed AST's debug form is stable within one compilation.
+            // A later phase can replace it with a structural encoder shared
+            // with the input encoding.
             hasher.write(format!("{:?}", module.program).as_bytes());
-            hasher.write(b"\0");
+            let hash = hasher.finish();
+            module_hashes.insert(module.path.clone(), hash);
+            world.write(module.path.as_bytes());
+            world.write(b"\0");
+            world.write(&hash.to_le_bytes());
         }
         Self {
             modules,
-            fingerprint: hasher.finish(),
+            fingerprint: world.finish(),
+            module_hashes,
         }
     }
 
-    /// A 128-bit fingerprint of every module's parsed program. Hashing the
-    /// whole world is a superset of the macro's transitive reachable modules;
-    /// the spec permits over-approximation.
+    /// A 128-bit fingerprint of every module's parsed program (diagnostics and
+    /// the conservative fallback when a defining module is unknown).
     pub fn fingerprint(&self) -> u128 {
         self.fingerprint
     }
+
+    /// The parsed-program fingerprint of one module.
+    pub fn module_hash(&self, path: &str) -> Option<u128> {
+        self.module_hashes.get(path).copied()
+    }
+
+    /// A shared copy of the per-module fingerprints, threaded into the
+    /// expander so `invoke_macro` does not rebuild it per module.
+    pub fn module_hashes(&self) -> Rc<HashMap<String, u128>> {
+        Rc::new(self.module_hashes.clone())
+    }
+}
+
+/// Combine the fingerprints of the defining module and the module being
+/// expanded into the implementation component of a cache key.
+///
+/// A macro body executes against its defining module's snapshot
+/// (`exec_base`), while `ast::lookup_*` queries the importing module's
+/// snapshot (`ctx.base`); those two programs are the complete code its
+/// expansion can reach. Other modules are deliberately excluded, so editing an
+/// unrelated module does not invalidate the entry.
+pub fn combine_impl_hash(defining: u128, importing: u128) -> u128 {
+    let mut hasher = MacroHasher::new();
+    hasher.write(&defining.to_le_bytes());
+    hasher.write(&importing.to_le_bytes());
+    hasher.finish()
 }
 
 /// The cache's public counters.
@@ -263,13 +295,13 @@ impl MacroCache {
         &self,
         qualified: &str,
         input: &[u8],
-        world_hash: u128,
+        impl_hash: u128,
         quota: [Option<u64>; 3],
     ) -> Vec<u8> {
         let mut out = Vec::new();
         write_bytes(&mut out, qualified.as_bytes());
         write_bytes(&mut out, input);
-        out.extend_from_slice(&world_hash.to_le_bytes());
+        out.extend_from_slice(&impl_hash.to_le_bytes());
         write_bytes(&mut out, COMPILER_VERSION.as_bytes());
         write_bytes(&mut out, self.compile_date.as_bytes());
         for value in quota {

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use xulo_parser::parse_program;
 use xulo_runtime::macro_cache::{
     CacheUsage, ExpansionWorld, MacroCache, ModuleProgram, Observation, QueryKind, QuotaBudget,
-    encode_value, hash_bytes, structurally_equal,
+    combine_impl_hash, encode_value, hash_bytes, structurally_equal,
 };
 use xulo_runtime::value::{PtrValue, Value};
 
@@ -104,6 +104,44 @@ fn a_helper_change_in_another_module_changes_the_world() {
         },
     ]);
     assert_ne!(with_helper.fingerprint(), changed_helper.fingerprint());
+}
+
+#[test]
+fn per_module_hashes_track_only_their_own_program() {
+    let base = ExpansionWorld::new(vec![
+        ModuleProgram {
+            path: "app".to_string(),
+            program: Rc::new(parse_program("fn main() {}\n").unwrap()),
+        },
+        ModuleProgram {
+            path: "helpers".to_string(),
+            program: Rc::new(parse_program("pub fn seven(): int { 7 }\n").unwrap()),
+        },
+    ]);
+    let changed_helper = ExpansionWorld::new(vec![
+        ModuleProgram {
+            path: "app".to_string(),
+            program: Rc::new(parse_program("fn main() {}\n").unwrap()),
+        },
+        ModuleProgram {
+            path: "helpers".to_string(),
+            program: Rc::new(parse_program("pub fn seven(): int { 8 }\n").unwrap()),
+        },
+    ]);
+    assert_eq!(base.module_hash("app"), changed_helper.module_hash("app"));
+    assert_ne!(
+        base.module_hash("helpers"),
+        changed_helper.module_hash("helpers")
+    );
+    assert_eq!(base.module_hash("missing"), None);
+}
+
+#[test]
+fn the_combined_implementation_hash_tracks_both_modules() {
+    assert_eq!(combine_impl_hash(1, 2), combine_impl_hash(1, 2));
+    assert_ne!(combine_impl_hash(1, 2), combine_impl_hash(2, 1));
+    assert_ne!(combine_impl_hash(1, 2), combine_impl_hash(1, 3));
+    assert_ne!(combine_impl_hash(1, 2), combine_impl_hash(3, 2));
 }
 
 #[test]
