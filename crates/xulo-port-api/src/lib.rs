@@ -245,6 +245,14 @@ pub trait Net {
     /// Up to `max` bytes decoded lossily; `None` at end of stream.
     fn read(&self, handle: i64, max: usize, timeout_ms: Option<u64>)
         -> PortResult<Option<String>>;
+    /// Up to `max` raw bytes; `None` at end of stream. `std::http` reads the
+    /// wire byte-exactly through this (headers and framed bodies).
+    fn read_bytes(
+        &self,
+        handle: i64,
+        max: usize,
+        timeout_ms: Option<u64>,
+    ) -> PortResult<Option<Vec<u8>>>;
     /// Write every byte; returns the byte count.
     fn write(&self, handle: i64, text: &str, timeout_ms: Option<u64>) -> PortResult<i64>;
     fn shutdown(&self, handle: i64) -> PortResult<()>;

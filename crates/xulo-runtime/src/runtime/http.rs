@@ -1,5 +1,10 @@
 use super::*;
 
+/// The host TCP capability for the AOT path.
+fn host_net() -> std::rc::Rc<dyn xulo_port_api::Net> {
+    xulo_port_host::net()
+}
+
 // `std::http` 客户端的 AOT 落地：`Result` 枚举沿用 `fs_ok`/`fs_err`。
 // `fetch`/`request` 的可选 headers/body 以 NULL 指针/空指针表达，timeout
 // 是 f64 毫秒预算（缺席时编译器补 -1 → 不限时）。响应载荷是
@@ -16,7 +21,7 @@ pub extern "C" fn xulo_http_fetch(url: *const c_char, timeout: f64) -> *mut Xulo
     } else {
         unsafe { CStr::from_ptr(url).to_str().unwrap_or("").to_string() }
     };
-    match xulo_std::http::fetch(&url, opt_timeout(timeout)) {
+    match xulo_std::http::fetch(&*host_net(), &url, opt_timeout(timeout)) {
         Ok(res) => response_object(res),
         Err(message) => fs_err(message),
     }
@@ -56,7 +61,7 @@ pub extern "C" fn xulo_http_request(
     } else {
         Some(unsafe { CStr::from_ptr(body).to_str().unwrap_or("").to_string() })
     };
-    match xulo_std::http::request(
+    match xulo_std::http::request(&*host_net(), 
         &method,
         &url,
         headers,
@@ -384,7 +389,7 @@ pub extern "C" fn xulo_http_listen(addr: *const c_char) -> *mut XuloEnum {
     } else {
         unsafe { CStr::from_ptr(addr).to_str().unwrap_or("").to_string() }
     };
-    match xulo_std::http::listen(&addr) {
+    match xulo_std::http::listen(&*host_net(), &addr) {
         Ok(server) => {
             let obj = xulo_alloc_object(1);
             let handle = Box::into_raw(Box::new(server));
@@ -409,7 +414,7 @@ pub extern "C" fn xulo_http_server_serve(server: *mut XuloObject, handler: i64) 
     let Some(server) = server_handle(server) else {
         return fs_err("`Server::serve` runs on a Server value".to_string());
     };
-    let result = server.serve(|req| {
+    let result = server.serve(&*host_net(), |req| {
         let request = request_object(req);
         match call_closure_one(handler, request as i64) {
             Some(answer) => response_from_object(answer as *const XuloObject)

@@ -2562,7 +2562,8 @@ fn http_server_value(server: xulo_std::http::Server) -> Value {
                 };
                 // The handler runs on the serving task; its own failures and
                 // malformed answers become the 500 the client sees.
-                let result = serve_srv.serve(|req| {
+                let net = net_capability(interp, "Server::serve")?;
+                let result = serve_srv.serve(net, |req| {
                     let req_value = http_request_value(interp, req.clone());
                     match interp.call_value_with_values(&handler, &[req_value]) {
                         Ok(value) => match http_response_from_value(&value) {
@@ -2582,8 +2583,9 @@ fn http_server_value(server: xulo_std::http::Server) -> Value {
 pub(super) fn native_http_fetch(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let url = builtin_str_arg(args, 0, "std::http::fetch")?;
     let timeout = builtin_opt_timeout_ms(args, 1, "std::http::fetch")?;
+    let net = net_capability(interp, "std::http::fetch")?;
     Ok(std_result(
-        xulo_std::http::fetch(&url, timeout).map(|r| http_response_value(interp, r)),
+        xulo_std::http::fetch(net, &url, timeout).map(|r| http_response_value(interp, r)),
     ))
 }
 
@@ -2610,18 +2612,20 @@ pub(super) fn native_http_request(interp: &Interpreter, args: &[Value]) -> Resul
         }
     };
     let timeout = builtin_opt_timeout_ms(args, 4, "std::http::request")?;
+    let net = net_capability(interp, "std::http::request")?;
     Ok(std_result(
-        xulo_std::http::request(&method, &url, headers, body.as_deref(), timeout)
+        xulo_std::http::request(net, &method, &url, headers, body.as_deref(), timeout)
             .map(|r| http_response_value(interp, r)),
     ))
 }
 
 /// `std::http::listen(addr)`: bind and listen — `Result::Ok` of the opaque
 /// `Server` handle.
-pub(super) fn native_http_listen(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_http_listen(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     let addr = builtin_str_arg(args, 0, "std::http::listen")?;
+    let net = net_capability(interp, "std::http::listen")?;
     Ok(std_result(
-        xulo_std::http::listen(&addr).map(http_server_value),
+        xulo_std::http::listen(net, &addr).map(http_server_value),
     ))
 }
 

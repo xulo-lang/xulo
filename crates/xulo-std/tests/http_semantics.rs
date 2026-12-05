@@ -8,6 +8,7 @@ use std::net::{TcpListener, TcpStream};
 use std::thread;
 use std::time::Duration;
 
+use xulo_port_host::HostNet;
 use xulo_std::http::{self, Header, Request, Response};
 
 /// Start a server on an ephemeral port with `handler`, detached in its own
@@ -16,10 +17,10 @@ fn serve<F>(handler: F) -> String
 where
     F: Fn(&Request) -> Response + Send + 'static,
 {
-    let server = http::listen("127.0.0.1:0").expect("bind");
+    let server = http::listen(&HostNet, "127.0.0.1:0").expect("bind");
     let addr = server.addr().expect("addr");
     thread::spawn(move || {
-        let _ = server.serve(handler);
+        let _ = server.serve(&HostNet, handler);
     });
     addr
 }
@@ -27,7 +28,7 @@ where
 #[test]
 fn fetch_gets_the_whole_answer() {
     let addr = serve(|_req| Response::text("ok", 200));
-    let res = http::fetch(&format!("http://{addr}/health"), Some(5000)).expect("fetch");
+    let res = http::fetch(&HostNet, &format!("http://{addr}/health"), Some(5000)).expect("fetch");
     assert_eq!(res.status, 200);
     assert_eq!(res.body, "ok");
     assert_eq!(
@@ -47,7 +48,7 @@ fn request_carries_method_headers_and_body_both_ways() {
             201,
         )
     });
-    let res = http::request(
+    let res = http::request(&HostNet, 
         "POST",
         &format!("http://{addr}/greet?who=server"),
         Some(vec![Header {
@@ -70,7 +71,7 @@ fn query_and_path_decode_percent_escapes_but_keep_plus() {
             200,
         )
     });
-    let res = http::fetch(&format!("http://{addr}/a%20b?q=x%2By"), Some(5000)).expect("fetch");
+    let res = http::fetch(&HostNet, &format!("http://{addr}/a%20b?q=x%2By"), Some(5000)).expect("fetch");
     assert_eq!(res.body, "/a b|x+y");
 }
 
@@ -91,7 +92,7 @@ fn hand_built_responses_write_exactly_their_headers() {
         ],
         body: "made".to_string(),
     });
-    let res = http::fetch(&format!("http://{addr}/"), Some(5000)).expect("fetch");
+    let res = http::fetch(&HostNet, &format!("http://{addr}/"), Some(5000)).expect("fetch");
     assert_eq!(res.body, "made");
     assert_eq!(res.header("x-opaque").as_deref(), Some("yes"));
     assert_eq!(res.header("content-length").as_deref(), Some("4"));
@@ -118,7 +119,7 @@ fn urls_outside_the_contract_are_errors() {
         ("http://example.com:0/", "port 0"),
         ("http://exa mple.com/", "space, a control character"),
     ] {
-        let err = http::fetch(url, Some(5000)).expect_err(url);
+        let err = http::fetch(&HostNet, url, Some(5000)).expect_err(url);
         assert!(err.contains(needle), "{url}: {err}");
     }
     // The happy parse: default port and path, fragment dropped.
@@ -138,7 +139,7 @@ fn an_expired_budget_is_an_error_class_of_its_own() {
         let _conn = listener.accept();
         thread::sleep(Duration::from_secs(5));
     });
-    let err = http::fetch(&format!("http://{addr}/"), Some(300)).expect_err("budget");
+    let err = http::fetch(&HostNet, &format!("http://{addr}/"), Some(300)).expect_err("budget");
     assert!(err.contains("timed out after 300 ms"), "{err}");
 }
 
@@ -205,7 +206,7 @@ fn head_and_no_body_statuses_carry_no_body() {
         }
     });
     let head =
-        http::request("HEAD", &format!("http://{addr}/x"), None, None, Some(5000)).expect("head");
+        http::request(&HostNet, "HEAD", &format!("http://{addr}/x"), None, None, Some(5000)).expect("head");
     assert_eq!(head.status, 200);
     assert_eq!(head.body, "", "a HEAD answer carries no body");
     assert_eq!(
@@ -213,7 +214,7 @@ fn head_and_no_body_statuses_carry_no_body() {
         Some("6"),
         "the headers and Content-Length still arrive"
     );
-    let no_body = http::fetch(&format!("http://{addr}/empty"), Some(5000)).expect("fetch");
+    let no_body = http::fetch(&HostNet, &format!("http://{addr}/empty"), Some(5000)).expect("fetch");
     assert_eq!(no_body.status, 204);
     assert_eq!(no_body.body, "");
     assert_eq!(

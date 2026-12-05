@@ -9,9 +9,61 @@
 //! there is `None` (the language sees `null`). Caps: the header block is
 //! 64 KiB and a body 16 MiB on both sides.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use xulo_port_api::Net;
+
+/// One socket handle as a byte stream: `Read`/`Write` over the `net`
+/// capability. Per-call timeouts replace the old socket-level settings.
+struct Conn<'a> {
+    net: &'a dyn Net,
+    handle: i64,
+    timeout_ms: Option<u64>,
+}
+
+impl Read for Conn<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        match self.net.read_bytes(self.handle, buf.len(), self.timeout_ms) {
+            Ok(None) => Ok(0),
+            Ok(Some(bytes)) => {
+                let n = bytes.len().min(buf.len());
+                buf[..n].copy_from_slice(&bytes[..n]);
+                Ok(n)
+            }
+            Err(e) => Err(io_error(e.message)),
+        }
+    }
+}
+
+impl Write for Conn<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let text = std::str::from_utf8(buf)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        self.net
+            .write(self.handle, text, self.timeout_ms)
+            .map(|n| n as usize)
+            .map_err(|e| io_error(e.message))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A port failure as an `io::Error`; a received timeout keeps its kind so the
+/// HTTP layer reports the budget class rather than a generic I/O failure.
+fn io_error(message: String) -> io::Error {
+    let kind = if message.contains("timed out") {
+        io::ErrorKind::TimedOut
+    } else {
+        io::ErrorKind::Other
+    };
+    io::Error::new(kind, message)
+}
 
 /// One `{ name, value }` record — a header, a query pair, or a form part,
 /// kept in wire order with duplicates preserved.
@@ -294,15 +346,23 @@ impl Budget {
         }
     }
 
-    fn io_timeout(&self) -> Result<Option<Duration>, String> {
-        self.remaining().map(Some)
+    /// The remaining budget in milliseconds (`1` floor), for a `Net` call.
+    fn remaining_ms(&self) -> Result<u64, String> {
+        match self.deadline {
+            None => Ok(3_600_000),
+            Some(_) => Ok(self.remaining()?.as_millis().max(1) as u64),
+        }
     }
 }
 
 /// `std::http::fetch(url[, timeout])`: `GET` and read the whole answer —
 /// exactly `request("GET", url, null, null, timeout)`.
-pub fn fetch(url: &str, timeout: Option<u64>) -> Result<Response, String> {
-    request("GET", url, None, None, timeout)
+pub fn fetch(
+    net: &dyn Net,
+    url: &str,
+    timeout: Option<u64>,
+) -> Result<Response, String> {
+    request(net, "GET", url, None, None, timeout)
 }
 
 /// `std::http::request(method, url[, headers[, body[, timeout]]])`: any
@@ -310,6 +370,7 @@ pub fn fetch(url: &str, timeout: Option<u64>) -> Result<Response, String> {
 /// `Content-Length`, and `Transfer-Encoding` are dropped — framing is
 /// always the client's — and redirects are not followed.
 pub fn request(
+    net: &dyn Net,
     method: &str,
     url: &str,
     headers: Option<Vec<Header>>,
@@ -345,7 +406,13 @@ pub fn request(
         })
         .collect();
     let has_host = caller.iter().any(|h| h.name.eq_ignore_ascii_case("host"));
-    let mut stream = connect(&url_parts.connect_host, url_parts.port, &budget)?;
+    let handle = connect(net, &url_parts, &budget)?;
+    let timeout_ms = budget.remaining_ms()?;
+    let mut stream = Conn {
+        net,
+        handle,
+        timeout_ms: Some(timeout_ms),
+    };
     let mut head = format!("{} {} HTTP/1.1\r\n", method, url_parts.target);
     if !has_host {
         head.push_str(&format!("Host: {}\r\n", url_parts.host));
@@ -359,12 +426,6 @@ pub fn request(
     }
     head.push_str("\r\n");
     stream
-        .set_write_timeout(budget.io_timeout()?)
-        .map_err(|e| e.to_string())?;
-    stream
-        .set_read_timeout(budget.io_timeout()?)
-        .map_err(|e| e.to_string())?;
-    stream
         .write_all(head.as_bytes())
         .map_err(|e| map_io(e, &budget))?;
     if let Some(b) = body {
@@ -374,35 +435,33 @@ pub fn request(
     }
     stream.flush().map_err(|e| map_io(e, &budget))?;
     let is_head = method.eq_ignore_ascii_case("HEAD");
-    read_response(stream, is_head, &budget)
+    let result = read_response(stream, is_head, &budget);
+    let _ = net.close(handle);
+    result
 }
 
-fn connect(host: &str, port: u16, budget: &Budget) -> Result<TcpStream, String> {
-    let addrs: Vec<SocketAddr> = (host, port)
-        .to_socket_addrs()
-        .map_err(|e| format!("cannot resolve `{host}`: {e}"))?
-        .collect();
-    let mut last = format!("cannot connect to `{host}:{port}`");
-    for addr in addrs {
-        let attempt = match budget.deadline {
-            Some(_) => {
-                let rem = budget.remaining()?;
-                TcpStream::connect_timeout(&addr, rem)
-            }
-            None => TcpStream::connect(addr),
-        };
-        match attempt {
-            Ok(s) => return Ok(s),
-            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
-                return Err(format!(
+/// Open the client connection through the `net` capability.
+fn connect(net: &dyn Net, url: &Url, budget: &Budget) -> Result<i64, String> {
+    let host = if url.connect_host.contains(':') {
+        format!("[{}]", url.connect_host)
+    } else {
+        url.connect_host.clone()
+    };
+    let addr = format!("{host}:{}", url.port);
+    let timeout = budget.remaining_ms()?;
+    match net.tcp_connect(&addr, Some(timeout)) {
+        Ok(handle) => Ok(handle),
+        Err(e) => {
+            if budget.remaining().is_err() {
+                Err(format!(
                     "`{}` timed out after {} ms",
                     budget.what, budget.ms
-                ));
+                ))
+            } else {
+                Err(e.message)
             }
-            Err(e) => last = format!("cannot connect to `{host}:{port}`: {e}"),
         }
     }
-    Err(last)
 }
 
 /// An I/O failure that may just be the budget running out.
@@ -568,7 +627,7 @@ fn parse_header_lines(lines: &[String]) -> Result<Vec<Header>, String> {
 }
 
 /// Read one whole response (client side).
-fn read_response(stream: TcpStream, is_head: bool, budget: &Budget) -> Result<Response, String> {
+fn read_response(stream: Conn<'_>, is_head: bool, budget: &Budget) -> Result<Response, String> {
     let mut reader = BufReader::new(stream);
     let status_line = read_line(&mut reader, budget)?;
     let mut parts = status_line.splitn(3, ' ');
@@ -631,60 +690,22 @@ fn read_response(stream: TcpStream, is_head: bool, budget: &Budget) -> Result<Re
 // ──────────────────────────────────────────────────────────────────
 
 /// A bound, listening server (spec, "Server"): opaque — only `listen` issues
-/// one. `serve` runs the whole server until accepting fails.
+/// one. The listener handle belongs to the `net` capability; `serve` runs the
+/// server until accepting fails.
 pub struct Server {
-    listener: TcpListener,
+    handle: i64,
     addr: String,
 }
 
 /// `std::http::listen(addr)`: bind and listen on the `host:port` grammar of
 /// `net.md`, port `0` asking for an ephemeral port.
-pub fn listen(addr: &str) -> Result<Server, String> {
-    let (host, port) = split_host_port(addr)?;
-    let listener = TcpListener::bind((host.as_str(), port))
-        .map_err(|e| format!("cannot bind `{addr}`: {e}"))?;
-    let local = listener
-        .local_addr()
-        .map_err(|e| format!("cannot read the bound address of `{addr}`: {e}"))?;
+pub fn listen(net: &dyn Net, addr: &str) -> Result<Server, String> {
+    let handle = net.tcp_listen(addr).map_err(|e| e.message)?;
+    let local = net.local_addr(handle).map_err(|e| e.message)?;
     Ok(Server {
-        listener,
-        addr: local.to_string(),
+        handle,
+        addr: local,
     })
-}
-
-/// Split `"host:port"` (bracketed IPv6 allowed), port decimal.
-fn split_host_port(addr: &str) -> Result<(String, u16), String> {
-    let (host, port_text) = if let Some(inner) = addr.strip_prefix('[') {
-        let Some(close) = inner.find(']') else {
-            return Err(format!("malformed IPv6 literal in `{addr}`"));
-        };
-        let host = &addr[..close + 2];
-        let tail = &addr[close + 2..];
-        let port = tail
-            .strip_prefix(':')
-            .ok_or_else(|| format!("`{addr}` is missing a port"))?;
-        (host.to_string(), port.to_string())
-    } else {
-        let (host, port) = addr
-            .rsplit_once(':')
-            .ok_or_else(|| format!("`{addr}` is missing a port"))?;
-        (host.to_string(), port.to_string())
-    };
-    if host
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .is_empty()
-    {
-        return Err(format!("`{addr}` has an empty host"));
-    }
-    if port_text.is_empty() || !port_text.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(format!("malformed port in `{addr}`"));
-    }
-    let port: u32 = port_text
-        .parse()
-        .map_err(|_| format!("malformed port in `{addr}`"))?;
-    let port = u16::try_from(port).map_err(|_| format!("malformed port in `{addr}`"))?;
-    Ok((host, port))
 }
 
 impl Server {
@@ -697,13 +718,19 @@ impl Server {
     /// connection, in order. It blocks and returns only when accepting
     /// fails — as `Err`. A client that disconnects mid-response closes that
     /// connection; serving goes on.
-    pub fn serve<F: Fn(&Request) -> Response>(&self, handler: F) -> Result<(), String> {
+    pub fn serve<F: Fn(&Request) -> Response>(
+        &self,
+        net: &dyn Net,
+        handler: F,
+    ) -> Result<(), String> {
         loop {
-            let (stream, peer) = match self.listener.accept() {
-                Ok(pair) => pair,
-                Err(e) => return Err(format!("cannot accept: {e}")),
+            let conn = match net.tcp_accept(self.handle, None) {
+                Ok(handle) => handle,
+                Err(e) => return Err(e.message),
             };
-            let _ = handle_connection(stream, peer, &handler);
+            let peer = net.peer_addr(conn).unwrap_or_default();
+            let _ = handle_connection(net, conn, &peer, &handler);
+            let _ = net.close(conn);
         }
     }
 }
@@ -712,15 +739,19 @@ impl Server {
 /// answers of "Server" close the connection, the handler is not called.
 /// Any request bytes still unread are drained first: closing over them would
 /// reset the connection out from under the answer.
-fn write_status_only(writer: &mut TcpStream, status: i64) {
+fn write_status_only(writer: &mut Conn<'_>, net: &dyn Net, handle: i64, status: i64) {
     let _ = writer
         .write_all(format!("HTTP/1.1 {} {}\r\n\r\n", status, reason_phrase(status)).as_bytes());
     let _ = writer.flush();
-    let _ = writer.shutdown(std::net::Shutdown::Write);
-    let _ = writer.set_read_timeout(Some(Duration::from_millis(100)));
+    let _ = net.shutdown_write(handle);
+    let mut drain = Conn {
+        net,
+        handle,
+        timeout_ms: Some(100),
+    };
     let mut sink = [0u8; 1024];
     loop {
-        match writer.read(&mut sink) {
+        match drain.read(&mut sink) {
             Ok(0) => break,
             Ok(_) => {}
             Err(_) => break,
@@ -730,32 +761,36 @@ fn write_status_only(writer: &mut TcpStream, status: i64) {
 
 /// One inbound request on one connection.
 fn handle_connection<F: Fn(&Request) -> Response>(
-    stream: TcpStream,
-    peer: SocketAddr,
+    net: &dyn Net,
+    handle: i64,
+    peer: &str,
     handler: &F,
 ) -> Result<(), String> {
-    stream
-        .set_read_timeout(Some(Duration::from_secs(300)))
-        .map_err(|e| e.to_string())?;
-    let mut writer = stream
-        .try_clone()
-        .map_err(|e| format!("cannot clone connection: {e}"))?;
+    let mut writer = Conn {
+        net,
+        handle,
+        timeout_ms: None,
+    };
     let budget = Budget::new(None, peer.to_string());
-    let mut reader = BufReader::new(stream);
+    let mut reader = BufReader::new(Conn {
+        net,
+        handle,
+        timeout_ms: Some(300_000),
+    });
     let head = match read_head_lines(&mut reader, &budget) {
         Ok(head) => head,
         Err(e) => {
             if e.contains("64 KiB") {
-                write_status_only(&mut writer, 431);
+                write_status_only(&mut writer, net, handle, 431);
             } else {
-                write_status_only(&mut writer, 400);
+                write_status_only(&mut writer, net, handle, 400);
             }
             return Ok(());
         }
     };
     let mut lines = head.into_iter();
     let Some(request_line) = lines.next() else {
-        write_status_only(&mut writer, 400);
+        write_status_only(&mut writer, net, handle, 400);
         return Ok(());
     };
     // The request line is `METHOD SP target SP HTTP/1.1`.
@@ -764,21 +799,21 @@ fn handle_connection<F: Fn(&Request) -> Response>(
     let target = parts.next().unwrap_or("").to_string();
     let version = parts.next().unwrap_or("").to_string();
     if method.is_empty() || target.is_empty() || version.is_empty() {
-        write_status_only(&mut writer, 400);
+        write_status_only(&mut writer, net, handle, 400);
         return Ok(());
     }
     if !version.starts_with("HTTP/") {
-        write_status_only(&mut writer, 400);
+        write_status_only(&mut writer, net, handle, 400);
         return Ok(());
     }
     if version != "HTTP/1.1" {
-        write_status_only(&mut writer, 505);
+        write_status_only(&mut writer, net, handle, 505);
         return Ok(());
     }
     let headers = match parse_header_lines(&lines.collect::<Vec<_>>()) {
         Ok(h) => h,
         Err(_) => {
-            write_status_only(&mut writer, 400);
+            write_status_only(&mut writer, net, handle, 400);
             return Ok(());
         }
     };
@@ -789,13 +824,13 @@ fn handle_connection<F: Fn(&Request) -> Response>(
         .filter(|h| h.name.eq_ignore_ascii_case("host"))
         .collect();
     if hosts.len() != 1 || hosts[0].value.is_empty() || hosts[0].value.contains(' ') {
-        write_status_only(&mut writer, 400);
+        write_status_only(&mut writer, net, handle, 400);
         return Ok(());
     }
     // `Expect: 100-continue` gets the interim answer before the body; any
     // other Expect is refused. `Transfer-Encoding` is unsupported.
     if find_header(&headers, "transfer-encoding").is_some() {
-        write_status_only(&mut writer, 501);
+        write_status_only(&mut writer, net, handle, 501);
         return Ok(());
     }
     let content_length = {
@@ -808,24 +843,24 @@ fn handle_connection<F: Fn(&Request) -> Response>(
             1 => {
                 let text = cls[0].value.trim();
                 if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
-                    write_status_only(&mut writer, 400);
+                    write_status_only(&mut writer, net, handle, 400);
                     return Ok(());
                 }
                 match text.parse::<usize>() {
                     Ok(n) if n <= MAX_BODY_BYTES => Some(n),
                     Ok(_) => {
-                        write_status_only(&mut writer, 413);
+                        write_status_only(&mut writer, net, handle, 413);
                         return Ok(());
                     }
                     Err(_) => {
-                        write_status_only(&mut writer, 400);
+                        write_status_only(&mut writer, net, handle, 400);
                         return Ok(());
                     }
                 }
             }
             _ => {
                 // Repeated or conflicting lengths are malformed.
-                write_status_only(&mut writer, 400);
+                write_status_only(&mut writer, net, handle, 400);
                 return Ok(());
             }
         }
@@ -837,7 +872,7 @@ fn handle_connection<F: Fn(&Request) -> Response>(
                 let _ = writer.flush();
             }
         } else {
-            write_status_only(&mut writer, 417);
+            write_status_only(&mut writer, net, handle, 417);
             return Ok(());
         }
     }
@@ -846,7 +881,7 @@ fn handle_connection<F: Fn(&Request) -> Response>(
         Some(n) => match read_exact_bytes(&mut reader, n, &budget) {
             Ok(b) => b,
             Err(_) => {
-                write_status_only(&mut writer, 400);
+                write_status_only(&mut writer, net, handle, 400);
                 return Ok(());
             }
         },
@@ -866,7 +901,7 @@ fn handle_connection<F: Fn(&Request) -> Response>(
             match decode_form(&body) {
                 Ok(form) => form,
                 Err(_) => {
-                    write_status_only(&mut writer, 400);
+                    write_status_only(&mut writer, net, handle, 400);
                     return Ok(());
                 }
             }
@@ -877,7 +912,7 @@ fn handle_connection<F: Fn(&Request) -> Response>(
     // `path` and `query` split at the first `?`; the target must start with
     // `/`, and percent escapes decode as the URL section describes.
     if !target.starts_with('/') {
-        write_status_only(&mut writer, 400);
+        write_status_only(&mut writer, net, handle, 400);
         return Ok(());
     }
     let (raw_path, raw_query) = match target.split_once('?') {
@@ -887,7 +922,7 @@ fn handle_connection<F: Fn(&Request) -> Response>(
     let path = match percent_decode(raw_path, false) {
         Ok(p) => p,
         Err(_) => {
-            write_status_only(&mut writer, 400);
+            write_status_only(&mut writer, net, handle, 400);
             return Ok(());
         }
     };
@@ -896,7 +931,7 @@ fn handle_connection<F: Fn(&Request) -> Response>(
         Some(q) => match decode_query(q) {
             Ok(pairs) => pairs,
             Err(_) => {
-                write_status_only(&mut writer, 400);
+                write_status_only(&mut writer, net, handle, 400);
                 return Ok(());
             }
         },
@@ -976,7 +1011,7 @@ fn decode_query(raw: &str) -> Result<Vec<Header>, String> {
 /// supplies unless the handler did. `HEAD` gets the headers but no body;
 /// `204`/`304` write no body and no `Content-Length`.
 fn write_response(
-    writer: &mut TcpStream,
+    writer: &mut Conn<'_>,
     request: &Request,
     status: i64,
     headers: &[Header],

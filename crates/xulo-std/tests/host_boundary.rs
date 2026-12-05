@@ -132,6 +132,19 @@ fn migrated_host_modules_use_only_the_port() {
             "net.rs must not reference `{needle}`; it goes through the `net` capability"
         );
     }
+    let http = source("http.rs");
+    for needle in [
+        "TcpListener",
+        "TcpStream",
+        "ToSocketAddrs",
+        "SocketAddr",
+        "xulo_port_host",
+    ] {
+        assert!(
+            !http.contains(needle),
+            "http.rs must not reference `{needle}`; it goes through the `net` capability"
+        );
+    }
 }
 
 #[test]

@@ -1209,10 +1209,10 @@ fn main() {
 /// 与解释器同构；可选 timeout 的 IR 补齐（-1 → 不限时）。
 #[test]
 fn test_std_http_fetch_reads_the_answer_fields() {
-    let server = xulo_std::http::listen("127.0.0.1:0").expect("bind");
+    let server = xulo_std::http::listen(&xulo_port_host::HostNet, "127.0.0.1:0").expect("bind");
     let addr = server.addr().expect("addr");
     std::thread::spawn(move || {
-        let _ = server.serve(|_req| xulo_std::http::Response::text("from aot", 200));
+        let _ = server.serve(&xulo_port_host::HostNet, |_req| xulo_std::http::Response::text("from aot", 200));
     });
     let out = compile_and_run(&format!(
         r#"
@@ -1246,10 +1246,10 @@ fn main() {{
 /// 与载荷往返。
 #[test]
 fn test_std_http_request_roundtrip_in_the_aot_path() {
-    let server = xulo_std::http::listen("127.0.0.1:0").expect("bind");
+    let server = xulo_std::http::listen(&xulo_port_host::HostNet, "127.0.0.1:0").expect("bind");
     let addr = server.addr().expect("addr");
     std::thread::spawn(move || {
-        let _ = server.serve(|req| {
+        let _ = server.serve(&xulo_port_host::HostNet, |req| {
             let who = req.form_value("name").unwrap_or("stranger".to_string());
             xulo_std::http::Response::text(&format!("{} {}", req.method, who), 201)
         });

@@ -646,6 +646,15 @@ impl Net for FakeNet {
         Ok(Some("fake data".to_string()))
     }
 
+    fn read_bytes(
+        &self,
+        _handle: i64,
+        _max: usize,
+        _timeout_ms: Option<u64>,
+    ) -> PortResult<Option<Vec<u8>>> {
+        Ok(Some(b"fake data".to_vec()))
+    }
+
     fn write(&self, _handle: i64, text: &str, _timeout_ms: Option<u64>) -> PortResult<i64> {
         Ok(text.len() as i64)
     }
@@ -719,6 +728,122 @@ fn main() {
     assert!(
         err.message
             .contains("capability-unavailable: std::net::tcp_listen requires the net capability"),
+        "{}",
+        err.message
+    );
+}
+
+/// A net double that answers one canned HTTP response, so the client can be
+/// tested without opening a socket.
+struct FakeHttpNet {
+    chunks: RefCell<VecDeque<Vec<u8>>>,
+}
+
+impl FakeHttpNet {
+    fn new(response: &[u8]) -> Self {
+        let mut chunks = VecDeque::new();
+        chunks.push_back(response.to_vec());
+        Self {
+            chunks: RefCell::new(chunks),
+        }
+    }
+}
+
+impl Net for FakeHttpNet {
+    fn tcp_listen(&self, _addr: &str) -> PortResult<i64> {
+        Ok(1)
+    }
+
+    fn tcp_accept(&self, _listener: i64, _timeout_ms: Option<u64>) -> PortResult<i64> {
+        Ok(2)
+    }
+
+    fn tcp_connect(&self, _addr: &str, _timeout_ms: Option<u64>) -> PortResult<i64> {
+        Ok(1)
+    }
+
+    fn read(
+        &self,
+        _handle: i64,
+        _max: usize,
+        _timeout_ms: Option<u64>,
+    ) -> PortResult<Option<String>> {
+        unimplemented!("the client uses read_bytes")
+    }
+
+    fn read_bytes(
+        &self,
+        _handle: i64,
+        _max: usize,
+        _timeout_ms: Option<u64>,
+    ) -> PortResult<Option<Vec<u8>>> {
+        Ok(self.chunks.borrow_mut().pop_front())
+    }
+
+    fn write(&self, _handle: i64, text: &str, _timeout_ms: Option<u64>) -> PortResult<i64> {
+        Ok(text.len() as i64)
+    }
+
+    fn shutdown(&self, _handle: i64) -> PortResult<()> {
+        Ok(())
+    }
+
+    fn shutdown_write(&self, _handle: i64) -> PortResult<()> {
+        Ok(())
+    }
+
+    fn close(&self, _handle: i64) -> PortResult<()> {
+        Ok(())
+    }
+
+    fn local_addr(&self, _handle: i64) -> PortResult<String> {
+        Ok("127.0.0.1:80".to_string())
+    }
+
+    fn peer_addr(&self, _handle: i64) -> PortResult<String> {
+        Ok("127.0.0.1:12345".to_string())
+    }
+}
+
+#[test]
+fn std_http_uses_the_net_capability() {
+    let response = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello";
+    let out = run(
+        r#"
+fn main() {
+  match std::http::fetch("http://fake/x") {
+    Result::Ok(res) => {
+      print(res.status)
+      print(res.body)
+    },
+    Result::Err(e) => print(e.message),
+  }
+}
+"#,
+        Capabilities::empty().with_net(Rc::new(FakeHttpNet::new(response))),
+    )
+    .expect("run");
+    assert_eq!(out, vec!["200".to_string(), "hello".to_string()]);
+}
+
+#[test]
+fn missing_net_blocks_std_http() {
+    let err = run(
+        r#"
+fn main() {
+  match std::http::fetch("http://fake/x") {
+    Result::Ok(_) => print("ok"),
+    Result::Err(e) => print(e.message),
+  }
+}
+"#,
+        Capabilities::empty(),
+    )
+    .expect_err("net is missing");
+    assert_eq!(err.code(), "");
+    assert!(
+        err.message
+            .contains("capability-unavailable: std::http::fetch requires the net capability"),
         "{}",
         err.message
     );

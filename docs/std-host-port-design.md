@@ -227,43 +227,17 @@ pub struct CommandSpec {
 
 ### 5.6 `Http`
 
-`Http` 组合 `Net`，不重复 socket 原语：
+**实现方式（2026-12-05）**：不新增 `http` 能力。`std::http` 按
+`signature-manifest.toml` 的声明只依赖 `net`，实现上通过 `&dyn Net` 打开 TCP、
+读写原始字节（`Net::read_bytes`）；HTTP 的解析与序列化仍留在 `xulo-std`。
+这与清单一致，也避免把协议层拆成第二个 socket 端口。
 
-```rust
-pub trait Http {
-    fn fetch(&self, url: &str, timeout_ms: Option<u64>) -> PortResult<HttpResponse>;
-    fn request(
-        &self,
-        method: &str,
-        url: &str,
-        headers: &[(String, String)],
-        body: Option<&str>,
-        timeout_ms: Option<u64>,
-    ) -> PortResult<HttpResponse>;
-    fn listen(&self, addr: &str) -> PortResult<u64>;
-    fn accept(&self, listener: u64) -> PortResult<(u64, HttpRequest)>;
-    fn respond(&self, conn: u64, response: &HttpResponse) -> PortResult<()>;
-}
+`Server` 在 `xulo-std` 中只是 `net` 监听器句柄 + 绑定地址；`serve` 循环
+`tcp_accept`，把请求交给语言 handler，写回响应后关闭连接。`Date` 头仍由宿主
+时钟生成（`std::http` 的可选 `clock` 能力），缺失时不写该头。
 
-pub struct HttpRequest {
-    pub method: String,
-    pub path: String,
-    pub query: String,
-    pub form: String,
-    pub headers: Vec<(String, String)>,
-    pub body: String,
-    pub version: String,
-    pub remote_addr: String,
-}
-
-pub struct HttpResponse {
-    pub status: i64,
-    pub headers: Vec<(String, String)>,
-    pub body: String,
-}
-```
-
-`Date` 头由 `Clock` 提供（可选能力）；缺失时不写该头，与 `std-spec` 的可选 `clock` 一致。
+原先设想的 `Http` trait（`fetch`/`request`/`accept`/`respond`）**不引入**：
+它会把 HTTP 协议拆到 port，与清单的能力划分不一致。
 
 ---
 

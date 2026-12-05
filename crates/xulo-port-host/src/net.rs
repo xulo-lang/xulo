@@ -1,51 +1,49 @@
 //! The host TCP socket capability (`std::net`): opaque numeric handles over
-//! a thread-local socket registry.
+//! one process-wide socket registry.
 
-use std::cell::Cell;
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream, ToSocketAddrs};
-use std::rc::Rc;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use xulo_port_api::{Net, PortError, PortResult};
 
-/// The host TCP capability. Every instance shares the thread-local registry.
+/// The host TCP capability. Every instance shares the process-wide registry.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct HostNet;
 
 enum Socket {
     Listener(TcpListener),
-    Stream(Rc<RefCell<TcpStream>>),
+    Stream(Arc<Mutex<TcpStream>>),
 }
 
-thread_local! {
-    static REGISTRY: RefCell<HashMap<i64, Socket>> = RefCell::new(HashMap::new());
-    static NEXT_HANDLE: Cell<i64> = const { Cell::new(1) };
+/// Handles are process-wide: a listener opened on one thread serves on
+/// another (Rust tests and future host threads), exactly like child handles.
+fn registry() -> &'static Mutex<HashMap<i64, Socket>> {
+    static REGISTRY: OnceLock<Mutex<HashMap<i64, Socket>>> = OnceLock::new();
+    REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
 }
+
+static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
 
 fn fail(message: impl Into<String>) -> PortError {
     PortError::new(message)
 }
 
 fn lookup(handle: i64) -> PortResult<()> {
-    REGISTRY.with(|reg| {
-        if reg.borrow().contains_key(&handle) {
-            Ok(())
-        } else {
-            Err(fail(format!("socket handle {handle} is not open")))
-        }
-    })
+    if registry().lock().unwrap().contains_key(&handle) {
+        Ok(())
+    } else {
+        Err(fail(format!("socket handle {handle} is not open")))
+    }
 }
 
 fn register(socket: Socket) -> i64 {
-    NEXT_HANDLE.with(|next| {
-        let handle = next.get();
-        next.set(handle + 1);
-        REGISTRY.with(|reg| reg.borrow_mut().insert(handle, socket));
-        handle
-    })
+    let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+    registry().lock().unwrap().insert(handle, socket);
+    handle
 }
 
 fn resolve(addr: &str) -> PortResult<Vec<std::net::SocketAddr>> {
@@ -58,15 +56,15 @@ fn budget(timeout_ms: Option<u64>) -> Option<Duration> {
     timeout_ms.map(Duration::from_millis)
 }
 
-fn stream_of(handle: i64) -> PortResult<Rc<RefCell<TcpStream>>> {
+fn stream_of(handle: i64) -> PortResult<Arc<Mutex<TcpStream>>> {
     lookup(handle)?;
-    REGISTRY.with(|reg| match reg.borrow().get(&handle) {
-        Some(Socket::Stream(s)) => Ok(s.clone()),
+    match registry().lock().unwrap().get(&handle) {
+        Some(Socket::Stream(s)) => Ok(Arc::clone(s)),
         Some(Socket::Listener(_)) => Err(fail(format!(
             "socket handle {handle} is a listener, not a stream"
         ))),
         None => Err(fail(format!("socket handle {handle} is not open"))),
-    })
+    }
 }
 
 impl Net for HostNet {
@@ -87,14 +85,14 @@ impl Net for HostNet {
 
     fn tcp_accept(&self, listener: i64, timeout_ms: Option<u64>) -> PortResult<i64> {
         lookup(listener)?;
-        let taken = REGISTRY.with(|reg| reg.borrow_mut().remove(&listener));
+        let taken = registry().lock().unwrap().remove(&listener);
         let Some(socket) = taken else {
             return Err(fail(format!("socket handle {listener} is not open")));
         };
         let l = match socket {
             Socket::Listener(l) => l,
             other => {
-                REGISTRY.with(|reg| reg.borrow_mut().insert(listener, other));
+                registry().lock().unwrap().insert(listener, other);
                 return Err(fail(format!(
                     "socket handle {listener} is a stream, not a listener"
                 )));
@@ -136,11 +134,11 @@ impl Net for HostNet {
                 result
             }
         };
-        REGISTRY.with(|reg| reg.borrow_mut().insert(listener, Socket::Listener(l)));
+        registry().lock().unwrap().insert(listener, Socket::Listener(l));
         match accepted {
             Ok((stream, _peer)) => {
                 let _ = stream.set_nonblocking(false);
-                Ok(register(Socket::Stream(Rc::new(RefCell::new(stream)))))
+                Ok(register(Socket::Stream(Arc::new(Mutex::new(stream)))))
             }
             Err(e) => Err(e),
         }
@@ -157,7 +155,7 @@ impl Net for HostNet {
             match connected {
                 Ok(stream) => {
                     let _ = stream.set_nonblocking(false);
-                    return Ok(register(Socket::Stream(Rc::new(RefCell::new(stream)))));
+                    return Ok(register(Socket::Stream(Arc::new(Mutex::new(stream)))));
                 }
                 Err(e) => last = format!("cannot connect to `{addr}`: {e}"),
             }
@@ -171,15 +169,26 @@ impl Net for HostNet {
         max: usize,
         timeout_ms: Option<u64>,
     ) -> PortResult<Option<String>> {
+        Ok(self
+            .read_bytes(handle, max, timeout_ms)?
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
+    }
+
+    fn read_bytes(
+        &self,
+        handle: i64,
+        max: usize,
+        timeout_ms: Option<u64>,
+    ) -> PortResult<Option<Vec<u8>>> {
         let stream = stream_of(handle)?;
-        let mut s = stream.borrow_mut();
+        let mut s = stream.lock().unwrap();
         let applied = s.set_read_timeout(budget(timeout_ms));
         let mut buf = vec![0u8; max];
         let out = match s.read(&mut buf) {
             Ok(0) => Ok(None),
             Ok(n) => {
                 buf.truncate(n);
-                Ok(Some(String::from_utf8_lossy(&buf).into_owned()))
+                Ok(Some(buf))
             }
             Err(e)
                 if matches!(
@@ -201,7 +210,7 @@ impl Net for HostNet {
 
     fn write(&self, handle: i64, text: &str, timeout_ms: Option<u64>) -> PortResult<i64> {
         let stream = stream_of(handle)?;
-        let mut s = stream.borrow_mut();
+        let mut s = stream.lock().unwrap();
         let applied = s.set_write_timeout(budget(timeout_ms));
         let out = match s.write_all(text.as_bytes()) {
             Ok(()) => Ok(text.len() as i64),
@@ -223,7 +232,7 @@ impl Net for HostNet {
 
     fn shutdown(&self, handle: i64) -> PortResult<()> {
         let stream = stream_of(handle)?;
-        match stream.borrow().shutdown(Shutdown::Both) {
+        match stream.lock().unwrap().shutdown(Shutdown::Both) {
             Ok(()) => Ok(()),
             Err(e) => Err(fail(format!("shutdown failed: {e}"))),
         }
@@ -231,7 +240,7 @@ impl Net for HostNet {
 
     fn shutdown_write(&self, handle: i64) -> PortResult<()> {
         let stream = stream_of(handle)?;
-        match stream.borrow().shutdown(Shutdown::Write) {
+        match stream.lock().unwrap().shutdown(Shutdown::Write) {
             Ok(()) => Ok(()),
             Err(e) => Err(fail(format!("shutdown failed: {e}"))),
         }
@@ -239,30 +248,32 @@ impl Net for HostNet {
 
     fn close(&self, handle: i64) -> PortResult<()> {
         lookup(handle)?;
-        REGISTRY.with(|reg| reg.borrow_mut().remove(&handle));
+        registry().lock().unwrap().remove(&handle);
         Ok(())
     }
 
     fn local_addr(&self, handle: i64) -> PortResult<String> {
         lookup(handle)?;
-        REGISTRY.with(|reg| match reg.borrow().get(&handle) {
+        match registry().lock().unwrap().get(&handle) {
             Some(Socket::Listener(l)) => l
                 .local_addr()
                 .map(|a| a.to_string())
                 .map_err(|e| fail(format!("local_addr failed: {e}"))),
             Some(Socket::Stream(s)) => s
-                .borrow()
+                .lock()
+                .unwrap()
                 .local_addr()
                 .map(|a| a.to_string())
                 .map_err(|e| fail(format!("local_addr failed: {e}"))),
             None => Err(fail(format!("socket handle {handle} is not open"))),
-        })
+        }
     }
 
     fn peer_addr(&self, handle: i64) -> PortResult<String> {
         let stream = stream_of(handle)?;
         stream
-            .borrow()
+            .lock()
+            .unwrap()
             .peer_addr()
             .map(|a| a.to_string())
             .map_err(|e| fail(format!("peer_addr failed: {e}")))

@@ -33,10 +33,10 @@ fn free_port() -> u16 {
 
 #[test]
 fn fetch_reads_status_headers_and_body() {
-    let server = xulo_std::http::listen("127.0.0.1:0").expect("bind");
+    let server = xulo_std::http::listen(&xulo_port_host::HostNet, "127.0.0.1:0").expect("bind");
     let addr = server.addr().expect("addr");
     thread::spawn(move || {
-        let _ = server.serve(|_req| xulo_std::http::Response::text("from rust", 200));
+        let _ = server.serve(&xulo_port_host::HostNet, |_req| xulo_std::http::Response::text("from rust", 200));
     });
     let out = run_ok(&format!(
         r#"
@@ -65,10 +65,10 @@ fn fetch_reads_status_headers_and_body() {
 
 #[test]
 fn request_carries_the_form_and_reads_the_answer() {
-    let server = xulo_std::http::listen("127.0.0.1:0").expect("bind");
+    let server = xulo_std::http::listen(&xulo_port_host::HostNet, "127.0.0.1:0").expect("bind");
     let addr = server.addr().expect("addr");
     thread::spawn(move || {
-        let _ = server.serve(|req| {
+        let _ = server.serve(&xulo_port_host::HostNet, |req| {
             let greeting = req.form_value("name").unwrap_or("stranger".to_string());
             let who = req.query_value("who").unwrap_or("nobody".to_string());
             xulo_std::http::Response::text(&format!("{} {}", who, greeting), 200)
@@ -139,7 +139,7 @@ fn a_xulo_server_answers_a_xulo_client() {
         let mut bound = false;
         for _ in 0..40 {
             if let Ok(res) =
-                xulo_std::http::fetch(&format!("http://127.0.0.1:{port}/token"), Some(500))
+                xulo_std::http::fetch(&xulo_port_host::HostNet, &format!("http://127.0.0.1:{port}/token"), Some(500))
                 && res.body == marker
             {
                 bound = true;
@@ -308,10 +308,10 @@ fn fetch_budget_expiry_is_an_error_value() {
 
 #[test]
 fn head_requests_carry_no_body() {
-    let server = xulo_std::http::listen("127.0.0.1:0").expect("bind");
+    let server = xulo_std::http::listen(&xulo_port_host::HostNet, "127.0.0.1:0").expect("bind");
     let addr = server.addr().expect("addr");
     thread::spawn(move || {
-        let _ = server.serve(|_req| xulo_std::http::Response::text("hidden", 200));
+        let _ = server.serve(&xulo_port_host::HostNet, |_req| xulo_std::http::Response::text("hidden", 200));
     });
     let out = run_ok(&format!(
         r#"

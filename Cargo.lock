@@ -1388,6 +1388,7 @@ dependencies = [
  "xulo-examples",
  "xulo-kernel",
  "xulo-parser",
+ "xulo-port-host",
  "xulo-runtime",
  "xulo-semantic",
  "xulo-std",
