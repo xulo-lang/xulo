@@ -142,7 +142,7 @@ edition 是**语言规则的日历年快照**：`edition 2029` 表示“按 2029
 
 ```text
 error: edition-unsupported: demo requires edition 2030; xulo 0.3.1 supports 2027-2029
-  = note: run `xupm toolchain install` to get a newer xulo
+  = note: run `xupm xulo upgrade` to get a newer xulo
 ```
 
 ### 4.6 与 1.0 的关系
@@ -197,18 +197,40 @@ source = "path+../utils"
 ## 6. 命令面（规划）
 
 ```console
+# 日常
+xupm build | run | check | test
+
+# 依赖
+xupm update                     # 在 manifest 范围内更新依赖
+
+# xulo 实现
+xupm xulo upgrade               # 升级本项目的 [impl]；项目外升级全局默认
+xupm xulo upgrade --to <ver>
+xupm xulo list                  # 已安装版本，以及各自被哪些项目使用
+xupm xulo default <ver>         # 设置全局默认
+xupm xulo remove <ver>          # 清理
+
+# xupm 自身
+xupm upgrade
+
+# 新建、edition 与临时版本
 xupm new <path>                 # 写入当前最新 edition
-xupm build|run|check|test       # 解析 toolchain 后调用
+xupm +<ver> build               # 临时指定实现版本，不写 lock
 xupm edition                    # 显示 current / available，及缺省解析结果
 xupm edition diff <a> <b>       # 列出破坏性变更
 xupm edition set <year>         # 显式迁移
-xupm toolchain list
-xupm toolchain install <ver> [--from-source]
-xupm toolchain pin <ver>
-xupm component add <name>
-xupm doctor
-xupm self update
 ```
+
+规则：
+
+- **不带名词的 `upgrade` 指 xupm 自己；带名词的指那个组件**，与
+  `deno upgrade`、`brew upgrade` 一致。
+- **安装是隐式的**：缺少所需版本时自动安装，`--offline` 下改为报
+  `toolchain-not-installed`；没有单独的 `install` 命令。
+- 通过系统包管理器安装的 xupm，`xupm upgrade` 打印对应包管理器的升级命令，
+  不自行替换二进制。
+- `xupm xulo upgrade` 写入当前项目的 `[impl]`；`xupm +<ver> build` 只覆盖本次
+  调用，不写 lock。
 
 ---
 
