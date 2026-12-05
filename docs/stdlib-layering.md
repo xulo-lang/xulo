@@ -3,7 +3,8 @@
 **状态**：已定稿 v1.0（架构决策记录，非规范）
 **日期**：2026-12-04
 **目标**：稳定的内核契约 + 独立演进的 std + 可替换的平台端口
-**基线**：`spec` 0.2.0、`std-spec` 0.1.0（`std-spec` §2 的兼容表仍写 0.1.x，待更新，见 F4）
+**基线**：`spec` 0.2.0、`std-spec` 0.1.0（`std-spec` §2 的兼容表仍列 0.1.x；更新它需要
+单独的 `std-spec` 变更，F4 只覆盖 platform profiles）
 **影响范围**：语言内核、std、工具链、包管理
 **读者**：编译器、运行时、工具链与包管理维护者
 **修订**：v1.0（2026-12-04）定稿；v0.2 统一 kernel/std 分层并修正术语；v0.1 为初版
@@ -370,8 +371,8 @@ hostless 不是“去掉堆/GC”：prelude、`List`/`Map`/`string` 仍然存在
   若将来可达，通用可达哈希也会覆盖其定义。
 - 宏可以使用内核的 `List`/`Map`/`string`，不因它们在堆上而禁止。
 - 若宏调用确定性纯 std，其**可达定义**已由宏缓存键的 “macro implementation”
-  组件覆盖：`spec/builtins/cache.md` 的 `change-macro-cache-key` 已接受
-  （本地分支，待合并），key 哈希实现**可传递到达**的函数体（在任意 module，
+  组件覆盖：`spec/builtins/cache.md` 的 `change-macro-cache-key` 已接受并合并
+  （归档见 §13 的 F1），key 哈希实现**可传递到达**的函数体（在任意 module，
   含纯 std），Invalidation 也改为“任何可达 module 变化都失效”。规范层
   **不引入 std 专用的版本/实现组件**；若将来 std 版本化进入规范，由可达
   定义哈希覆盖。见 §13 的 F1。
