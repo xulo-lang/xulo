@@ -9,7 +9,7 @@
 //! host environment.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -20,6 +20,9 @@ use xulo_core::ast::{
 use xulo_core::error::{ErrorKind, XuloError};
 
 use crate::interpreter::{Interpreter, RunError};
+use crate::macro_cache::{
+    CacheUsage, ExpansionWorld, MacroCache, ModuleProgram, QuotaBudget, encode_value,
+};
 use crate::value::{AstNodeRepr, AstNodeValue, SpanValue, Value};
 
 /// The boxed callable a native `ast` member installs.
@@ -49,6 +52,9 @@ pub struct MacroDef {
     pub kind: MacroKind,
     /// The macro name (`target` for derive, `name` otherwise).
     pub name: String,
+    /// The defining module's qualified path (filled by the loader); the
+    /// qualified macro name is `module::name`.
+    pub module: String,
     /// The implementation function's identifier.
     pub fn_name: String,
     pub span: Range<usize>,
@@ -369,6 +375,7 @@ fn validate_macro_def(f: &FnDef, attr: &Attribute) -> Result<MacroDef, XuloError
         max_memory,
         max_depth,
         exec_base: None,
+        module: String::new(),
     })
 }
 
@@ -415,6 +422,22 @@ struct MacroCtx {
     /// Budget shared by one top-level expansion and its `ast::call_*` tree
     /// (spec `builtins/quota.md`); empty between invocation sites.
     quota: Rc<RefCell<Option<Rc<QuotaState>>>>,
+    /// The per-compilation cache and the pre-expansion world it was keyed
+    /// against (`docs/macro-cache-proposal.md` §4).
+    cache: Rc<RefCell<MacroCache>>,
+    world_hash: u128,
+    /// What the current top-level invocation did; shared with nested calls so
+    /// a query made through `ast::call_*` marks the root uncacheable.
+    tracking: RefCell<Rc<Tracking>>,
+}
+
+/// Cacheability flags for one top-level invocation.
+#[derive(Default)]
+struct Tracking {
+    /// A context query (`ast::lookup_*`, `ast::fields_of`) ran.
+    queried: Cell<bool>,
+    /// The macro called another macro through `ast::call_*`.
+    nested_call: Cell<bool>,
 }
 
 /// The counters of one top-level expansion. Nested macro calls share these
@@ -456,27 +479,86 @@ impl MacroCtx {
     }
 }
 
+/// The inputs of one module expansion, collected so callers do not pass eight
+/// positional arguments.
+pub struct ExpansionContext<'a> {
+    pub module: &'a str,
+    pub imports: &'a [(String, MacroDef)],
+    pub qualified: &'a [(String, MacroDef)],
+    pub private_qualified: &'a HashSet<String>,
+    pub world: &'a ExpansionWorld,
+    pub cache: &'a Rc<RefCell<MacroCache>>,
+}
+
 /// Expand every macro invocation in `program` in place (spec
 /// `type-system/checking-rules.md`, "Expansion pass").
 pub fn expand_program(program: &mut Program, source: &str, file: &str) -> Result<(), XuloError> {
-    let registry = collect_macros(program)?;
-    expand_with_registry(program, source, file, registry)
+    let world = ExpansionWorld::new(vec![ModuleProgram {
+        path: file.to_string(),
+        program: Rc::new(program.clone()),
+    }]);
+    let cache = Rc::new(RefCell::new(MacroCache::from_env()));
+    let imports: Vec<(String, MacroDef)> = Vec::new();
+    let qualified: Vec<(String, MacroDef)> = Vec::new();
+    let private = HashSet::new();
+    let ctx = ExpansionContext {
+        module: file,
+        imports: &imports,
+        qualified: &qualified,
+        private_qualified: &private,
+        world: &world,
+        cache: &cache,
+    };
+    expand_program_in(program, source, file, &ctx)
 }
 
 /// Expand a module that imports macro names from already-loaded modules
 /// (spec `modules/import-export.md`): `imports` maps each local macro name to
 /// its definition in the defining module.
+///
+/// This compatibility entry point has no package-wide world (the imported
+/// definitions may come from modules it cannot see), so it disables the cache.
+/// The compiler uses [`expand_program_in`] with the complete world instead.
 pub fn expand_program_with_imports(
     program: &mut Program,
     source: &str,
     file: &str,
     imports: &[(String, MacroDef)],
     qualified: &[(String, MacroDef)],
-    private_qualified: &std::collections::HashSet<String>,
+    private_qualified: &HashSet<String>,
+) -> Result<(), XuloError> {
+    let world = ExpansionWorld::new(vec![ModuleProgram {
+        path: file.to_string(),
+        program: Rc::new(program.clone()),
+    }]);
+    let cache = Rc::new(RefCell::new(MacroCache::disabled()));
+    let ctx = ExpansionContext {
+        module: file,
+        imports,
+        qualified,
+        private_qualified,
+        world: &world,
+        cache: &cache,
+    };
+    expand_program_in(program, source, file, &ctx)
+}
+
+/// Expand one module against a package-wide pre-expansion world and a cache
+/// shared by every module of the compilation.
+pub fn expand_program_in(
+    program: &mut Program,
+    source: &str,
+    file: &str,
+    ctx: &ExpansionContext<'_>,
 ) -> Result<(), XuloError> {
     let mut registry = collect_macros(program)?;
-    registry.private.extend(private_qualified.iter().cloned());
-    for (local, def) in imports {
+    for def in registry.defs.values_mut() {
+        def.module = ctx.module.to_string();
+    }
+    registry
+        .private
+        .extend(ctx.private_qualified.iter().cloned());
+    for (local, def) in ctx.imports {
         if registry.defs.contains_key(local) {
             return Err(error(
                 "E0104",
@@ -486,13 +568,20 @@ pub fn expand_program_with_imports(
         }
         registry.defs.insert(local.clone(), def.clone());
     }
-    for (path, def) in qualified {
+    for (path, def) in ctx.qualified {
         registry
             .defs
             .entry(path.clone())
             .or_insert_with(|| def.clone());
     }
-    expand_with_registry(program, source, file, registry)
+    expand_with_registry(
+        program,
+        source,
+        file,
+        registry,
+        ctx.world.fingerprint(),
+        ctx.cache.clone(),
+    )
 }
 
 fn expand_with_registry(
@@ -500,6 +589,8 @@ fn expand_with_registry(
     source: &str,
     file: &str,
     registry: MacroRegistry,
+    world_hash: u128,
+    cache: Rc<RefCell<MacroCache>>,
 ) -> Result<(), XuloError> {
     if registry.defs.is_empty() && !program_has_macro_usage(program) {
         return Ok(());
@@ -517,6 +608,9 @@ fn expand_with_registry(
             ..SpanValue::empty()
         }),
         quota: Rc::new(RefCell::new(None)),
+        cache,
+        world_hash,
+        tracking: RefCell::new(Rc::new(Tracking::default())),
     };
     for _round in 0..100 {
         let mut changed = false;
@@ -1021,6 +1115,14 @@ fn unbound_name(
     found
 }
 
+fn qualified_macro_name(def: &MacroDef) -> String {
+    if def.module.is_empty() {
+        def.name.clone()
+    } else {
+        format!("{}::{}", def.module, def.name)
+    }
+}
+
 fn invoke_macro(ctx: &MacroCtx, def: &MacroDef, input: Value) -> Result<Value, XuloError> {
     if ctx.chain.borrow().iter().any(|n| n == &def.name) {
         let mut chain = ctx.chain.borrow().clone();
@@ -1041,10 +1143,74 @@ fn invoke_macro(ctx: &MacroCtx, def: &MacroDef, input: Value) -> Result<Value, X
             quota
         }
     };
+    // Only a top-level invocation participates in the cache. Nested calls
+    // share the root's budget and observations, so their result is covered by
+    // the root's entry (which is marked uncacheable when `ast::call_*` runs).
+    let tracking = if fresh {
+        let tracking = Rc::new(Tracking::default());
+        *ctx.tracking.borrow_mut() = tracking.clone();
+        tracking
+    } else {
+        ctx.tracking.borrow().clone()
+    };
+
+    let qualified = qualified_macro_name(def);
+    let input_bytes = encode_value(&input);
+    if fresh
+        && ctx.cache.borrow().is_enabled()
+        && let Some(bytes) = &input_bytes
+    {
+        let key = ctx.cache.borrow().key(
+            &qualified,
+            bytes,
+            ctx.world_hash,
+            [def.max_steps, def.max_memory, def.max_depth],
+        );
+        let budget = QuotaBudget {
+            step_limit: quota.step_limit.get(),
+            step_used: quota.step_used.get(),
+            mem_limit: quota.mem_limit.get(),
+            mem_used: quota.mem_used.get(),
+            depth_limit: quota.depth_limit.get(),
+        };
+        if let Some(hit) = ctx.cache.borrow_mut().lookup(&key, bytes, budget) {
+            quota
+                .step_used
+                .set(quota.step_used.get().saturating_add(hit.steps));
+            quota
+                .mem_used
+                .set(quota.mem_used.get().saturating_add(hit.memory));
+            *ctx.quota.borrow_mut() = None;
+            return Ok(hit.output);
+        }
+    }
+
     ctx.chain.borrow_mut().push(def.name.clone());
     let result = run_macro(ctx, def, input, &quota);
     ctx.chain.borrow_mut().pop();
     if fresh {
+        if let Ok(output) = &result {
+            let cacheable = !tracking.queried.get() && !tracking.nested_call.get();
+            match (&input_bytes, cacheable, encode_value(output)) {
+                (Some(input_bytes), true, Some(_)) => {
+                    let key = ctx.cache.borrow().key(
+                        &qualified,
+                        input_bytes,
+                        ctx.world_hash,
+                        [def.max_steps, def.max_memory, def.max_depth],
+                    );
+                    let usage = CacheUsage {
+                        steps: quota.step_used.get(),
+                        memory: quota.mem_used.get(),
+                        depth: ctx.chain.borrow().len().max(1),
+                    };
+                    ctx.cache
+                        .borrow_mut()
+                        .store(key, input_bytes.clone(), output.clone(), usage);
+                }
+                _ => ctx.cache.borrow_mut().note_uncacheable(),
+            }
+        }
         *ctx.quota.borrow_mut() = None;
     }
     result
@@ -1948,7 +2114,7 @@ pub fn install_runtime_ast(interp: &Interpreter) {
         (
             "compile_date".to_string(),
             native(Box::new(|_i, _args| {
-                Ok(Value::String(compile_date().into()))
+                Ok(Value::String(crate::macro_cache::compile_date().into()))
             })),
         ),
         (
@@ -2006,6 +2172,9 @@ fn install_ast(interp: &Interpreter, ctx: &MacroCtx) {
         span: ctx.current_span.borrow().clone(),
         chain: ctx.chain.clone(),
         quota: ctx.quota.clone(),
+        tracking: ctx.tracking.borrow().clone(),
+        cache: ctx.cache.clone(),
+        world_hash: ctx.world_hash,
     });
     let mut members: Vec<(String, Value)> = Vec::new();
     let native = |f: Box<NativeImpl>| Value::Native(Rc::from(f));
@@ -2061,7 +2230,7 @@ fn install_ast(interp: &Interpreter, ctx: &MacroCtx) {
     members.push((
         "compile_date".to_string(),
         native(Box::new(|_i, _args| {
-            Ok(Value::String(compile_date().into()))
+            Ok(Value::String(crate::macro_cache::compile_date().into()))
         })),
     ));
     {
@@ -2108,6 +2277,9 @@ struct MacroCtxView {
     span: SpanValue,
     chain: Rc<RefCell<Vec<String>>>,
     quota: Rc<RefCell<Option<Rc<QuotaState>>>>,
+    tracking: Rc<Tracking>,
+    cache: Rc<RefCell<MacroCache>>,
+    world_hash: u128,
 }
 
 impl MacroCtxView {
@@ -2147,6 +2319,7 @@ impl MacroCtxView {
                 0..0,
             )));
         }
+        self.tracking.nested_call.set(true);
         let ctx = MacroCtx {
             registry: self.registry.clone(),
             base: self.base.clone(),
@@ -2155,6 +2328,9 @@ impl MacroCtxView {
             chain: self.chain.clone(),
             current_span: RefCell::new(self.span.clone()),
             quota: self.quota.clone(),
+            cache: self.cache.clone(),
+            world_hash: self.world_hash,
+            tracking: RefCell::new(self.tracking.clone()),
         };
         let def = def.clone();
         let input = match &args[1] {
@@ -2224,6 +2400,7 @@ impl MacroCtxView {
     }
 
     fn lookup_type(&self, args: &[Value]) -> Result<Value, RunError> {
+        self.tracking.queried.set(true);
         let name = match args.first() {
             Some(Value::String(s)) => s.to_string(),
             _ => return Ok(Value::Null),
@@ -2246,6 +2423,7 @@ impl MacroCtxView {
     }
 
     fn lookup_function(&self, args: &[Value]) -> Result<Value, RunError> {
+        self.tracking.queried.set(true);
         let name = match args.first() {
             Some(Value::String(s)) => s.to_string(),
             _ => return Ok(Value::Null),
@@ -2261,6 +2439,7 @@ impl MacroCtxView {
     }
 
     fn lookup_variable(&self, args: &[Value]) -> Result<Value, RunError> {
+        self.tracking.queried.set(true);
         let name = match args.first() {
             Some(Value::String(s)) => s.to_string(),
             _ => return Ok(Value::Null),
@@ -2282,6 +2461,7 @@ impl MacroCtxView {
     }
 
     fn fields_of(&self, args: &[Value]) -> Result<Value, RunError> {
+        self.tracking.queried.set(true);
         let name = match args.first() {
             Some(Value::String(s)) => s.to_string(),
             _ => return Ok(value_list(Vec::new())),
@@ -2311,6 +2491,9 @@ impl MacroCtxView {
             chain: self.chain.clone(),
             current_span: RefCell::new(self.span.clone()),
             quota: self.quota.clone(),
+            cache: self.cache.clone(),
+            world_hash: self.world_hash,
+            tracking: RefCell::new(self.tracking.clone()),
         }
     }
 }
@@ -2364,27 +2547,6 @@ fn function_signature(f: &FnDef) -> String {
         .map(|t| format!(": {}", declared_type(t)))
         .unwrap_or_default();
     format!("fn {}({}){}", f.name, params.join(", "), ret)
-}
-
-fn compile_date() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let days = (secs / 86_400) as i64;
-    // Civil-from-days (Howard Hinnant's algorithm).
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
-    format!("{y:04}-{m:02}-{d:02}")
 }
 
 // ---------------------------------------------------------------------------

@@ -10,13 +10,15 @@
 //! packages rooted at `@path_name`; a version-only dependency gets an
 //! external face its members resolve against opaquely.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use xulo_core::ast::{ExportItem, PathHead, Program, Statement, UseDecl, UseTarget};
 use xulo_core::error::{ErrorKind, XuloError};
-use xulo_kernel::macro_system::{MacroDef, collect_macros, expand_program_with_imports};
+use xulo_kernel::macro_cache::{ExpansionWorld, MacroCache, ModuleProgram};
+use xulo_kernel::macro_system::{ExpansionContext, MacroDef, collect_macros, expand_program_in};
 use xulo_semantic::{
     AnalysisResult, Capabilities, FaceKind, FaceName, ModuleFace, ModuleWorld, UseBinding,
     analyze_module_with, child_module_id, module_face,
@@ -420,7 +422,7 @@ struct ModuleMacros {
     exports: HashMap<String, MacroDef>,
     /// A raw snapshot, so an imported implementation registers its defining
     /// module's functions (spec `builtins/execution.md`).
-    raw: Program,
+    raw: Rc<Program>,
 }
 
 /// Expand every module's macros, importing macro names through `use`
@@ -433,21 +435,41 @@ fn expand_macros(loader: &mut Loader, world: &ModuleWorld) -> Result<(), XuloErr
         let registry =
             collect_macros(&module.program).map_err(|e| e.with_file(module.file.clone()))?;
         let exported_fns = pub_macro_fn_names(&module.program);
-        let own = registry.defs;
-        let exports = own
+        let mut own = registry.defs;
+        let mut exports: HashMap<String, MacroDef> = own
             .iter()
             .filter(|(_, def)| exported_fns.contains(&def.fn_name))
             .map(|(name, def)| (name.clone(), def.clone()))
             .collect();
+        for def in own.values_mut() {
+            def.module = module.id.clone();
+        }
+        for def in exports.values_mut() {
+            def.module = module.id.clone();
+        }
         macros.insert(
             module.id.clone(),
             ModuleMacros {
                 own,
                 exports,
-                raw: module.program.clone(),
+                raw: Rc::new(module.program.clone()),
             },
         );
     }
+
+    // One pre-expansion snapshot for the whole package tree, shared with the
+    // `raw` programs that imported macros execute against.
+    let expansion_world = ExpansionWorld::new(
+        loader
+            .modules
+            .iter()
+            .map(|module| ModuleProgram {
+                path: module.id.clone(),
+                program: Rc::clone(&macros[&module.id].raw),
+            })
+            .collect(),
+    );
+    let macro_cache = Rc::new(RefCell::new(MacroCache::from_env()));
 
     for idx in 0..loader.modules.len() {
         let id = loader.modules[idx].id.clone();
@@ -499,7 +521,7 @@ fn expand_macros(loader: &mut Loader, world: &ModuleWorld) -> Result<(), XuloErr
                 };
                 let mut def = def.clone();
                 if target != id && def.exec_base.is_none() {
-                    def.exec_base = Some(Rc::new(source_info.raw.clone()));
+                    def.exec_base = Some(Rc::clone(&source_info.raw));
                 }
                 if !seen.insert(local.clone()) {
                     return Err(XuloError::new(
@@ -522,7 +544,7 @@ fn expand_macros(loader: &mut Loader, world: &ModuleWorld) -> Result<(), XuloErr
                 for (name, def) in &source_info.exports {
                     let mut def = def.clone();
                     if def.exec_base.is_none() {
-                        def.exec_base = Some(Rc::new(source_info.raw.clone()));
+                        def.exec_base = Some(Rc::clone(&source_info.raw));
                     }
                     if !seen.insert(name.clone()) {
                         continue;
@@ -565,10 +587,10 @@ fn expand_macros(loader: &mut Loader, world: &ModuleWorld) -> Result<(), XuloErr
         // visible module path; a private macro is simply absent.
         let mut qualified: Vec<(String, MacroDef)> = Vec::new();
         let mut private_qualified: HashSet<String> = HashSet::new();
-        let mut push_qualified = |path: String, def: &MacroDef, raw: &Program| {
+        let mut push_qualified = |path: String, def: &MacroDef, raw: &Rc<Program>| {
             let mut def = def.clone();
             if def.exec_base.is_none() {
-                def.exec_base = Some(Rc::new(raw.clone()));
+                def.exec_base = Some(Rc::clone(raw));
             }
             qualified.push((path, def));
         };
@@ -609,13 +631,19 @@ fn expand_macros(loader: &mut Loader, world: &ModuleWorld) -> Result<(), XuloErr
             }
         }
 
-        expand_program_with_imports(
+        let expansion = ExpansionContext {
+            module: &id,
+            imports: &imports,
+            qualified: &qualified,
+            private_qualified: &private_qualified,
+            world: &expansion_world,
+            cache: &macro_cache,
+        };
+        expand_program_in(
             &mut loader.modules[idx].program,
             &source,
             &file.display().to_string(),
-            &imports,
-            &qualified,
-            &private_qualified,
+            &expansion,
         )
         .map_err(|e| e.with_file(file))?;
     }

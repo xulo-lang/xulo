@@ -12,9 +12,14 @@ pub mod abi {
     pub use xulo_runtime::runtime::*;
 }
 
-/// The compile-time macro machinery (expansion, collection, cache inputs).
+/// The compile-time macro machinery (expansion, collection, cache).
 pub mod macro_system {
     pub use xulo_runtime::macro_system::*;
+}
+
+/// The macro cache's key material and per-compilation store.
+pub mod macro_cache {
+    pub use xulo_runtime::macro_cache::*;
 }
 
 /// The value model shared by the interpreter and the ABI.
