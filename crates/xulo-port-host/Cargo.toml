@@ -1,0 +1,7 @@
+[package]
+name = "xulo-port-host"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+xulo-port-api = { workspace = true }

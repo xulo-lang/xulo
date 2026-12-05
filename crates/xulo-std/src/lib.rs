@@ -17,6 +17,7 @@ pub mod ffi;
 pub mod fmt;
 pub mod format;
 pub mod fs;
+pub mod host;
 pub mod http;
 pub mod io;
 pub mod json;

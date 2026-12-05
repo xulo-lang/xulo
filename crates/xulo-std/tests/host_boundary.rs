@@ -1,0 +1,60 @@
+//! Batch 2 boundary: pure modules take capability parameters instead of
+//! reaching the host, and only the AOT shim (`src/host.rs`) depends on the
+//! host platform port.
+
+use std::path::{Path, PathBuf};
+
+fn source(name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()))
+}
+
+fn source_files() -> Vec<PathBuf> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    std::fs::read_dir(&dir)
+        .expect("src directory")
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            (path.extension()? == "rs").then_some(path)
+        })
+        .collect()
+}
+
+#[test]
+fn pure_modules_do_not_reach_the_host() {
+    for file in [
+        "math.rs", "time.rs", "json.rs", "regex.rs", "fmt.rs", "path.rs", "format.rs",
+    ] {
+        let text = source(file);
+        for needle in [
+            "std::fs::",
+            "std::time::SystemTime",
+            "std::time::Instant",
+            "std::process::",
+            "std::env::",
+            "xulo_port_host",
+        ] {
+            assert!(
+                !text.contains(needle),
+                "{file} must not reference `{needle}`; take a capability parameter instead"
+            );
+        }
+    }
+}
+
+#[test]
+fn only_the_host_shim_depends_on_the_host_port() {
+    for path in source_files() {
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap();
+        if name == "host.rs" {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("read source");
+        assert!(
+            !text.contains("xulo_port_host"),
+            "{name} must not reach the host port; only `host.rs` (the AOT shim) may"
+        );
+    }
+}

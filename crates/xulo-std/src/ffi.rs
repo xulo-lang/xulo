@@ -230,7 +230,7 @@ pub extern "C" fn xulo_math_random_int(lo: i64, hi: i64) -> i64 {
         eprintln!("`Math::random_int` range is empty: lo {lo} is greater than hi {hi}");
         std::process::exit(1);
     }
-    math::random_int(lo, hi)
+    crate::host::random_int(lo, hi)
 }
 
 /// `Math::to_fixed` compiled entry point: `digits` outside `0..=15` is a
@@ -248,28 +248,28 @@ pub extern "C" fn xulo_math_to_fixed(x: f64, digits: i64) -> *const c_char {
 /// `Time::now` compiled entry point: milliseconds since the Unix epoch.
 #[unsafe(no_mangle)]
 pub extern "C" fn xulo_time_now() -> i64 {
-    time::now_millis()
+    crate::host::now_millis()
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn xulo_time_now_nanos() -> i64 {
-    time::now_nanos()
+    crate::host::now_nanos()
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn xulo_time_monotonic() -> i64 {
-    time::monotonic_millis()
+    crate::host::monotonic_millis()
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn xulo_time_monotonic_nanos() -> i64 {
-    time::monotonic_nanos()
+    crate::host::monotonic_nanos()
 }
 
 /// `Math::random` compiled entry point: a pseudo-random float in `[0.0, 1.0)`.
 #[unsafe(no_mangle)]
 pub extern "C" fn xulo_math_random() -> f64 {
-    math::random()
+    crate::host::random()
 }
 
 /// `Path::join(a, b)` compiled entry point: the joined path as a kept C

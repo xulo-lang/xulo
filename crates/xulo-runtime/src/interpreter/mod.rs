@@ -73,6 +73,22 @@ impl RunError {
     }
 }
 
+/// A std member that needs a capability this target does not supply (F8).
+///
+/// Toolchain errors carry no language diagnostic code: the toolchain reports
+/// `capability-unavailable` with a stable name and a note naming the target's
+/// missing capability (ADR §9).
+pub(crate) fn capability_unavailable(member: &str, capability: &str) -> RunError {
+    RunError::Err(
+        XuloError::toolchain(format!(
+            "capability-unavailable: {member} requires the {capability} capability"
+        ))
+        .with_note(format!(
+            "this target does not provide the {capability} capability"
+        )),
+    )
+}
+
 /// How a test body's run ended (spec testing.md, "Running"). The declared
 /// expectation decides which outcome passes.
 #[derive(Debug, Clone, PartialEq)]
@@ -198,6 +214,13 @@ pub struct Interpreter {
     /// a service is not bound to the block that started it (spec
     /// `concurrency.md`, service lifetime).
     services: RefCell<Vec<Rc<ServiceInstance>>>,
+    /// The target's platform capabilities (ADR §4.7). Sub-interpreters share
+    /// the same `Rc`; macro expansion uses the host set (D8).
+    capabilities: Rc<xulo_port_api::Capabilities>,
+    /// This interpreter's pseudo-random stream, seeded at construction from
+    /// the `entropy` capability. `None` when this target supplies no entropy:
+    /// `std::math::random` then reports `capability-unavailable`.
+    rng: RefCell<Option<xulo_std::math::Rng>>,
 }
 
 /// Pointer-identity side table for constructor-built instances: object ptr ->
@@ -259,6 +282,20 @@ impl Interpreter {
     /// A fresh interpreter with `print`/`str` builtins registered in the global
     /// scope (user declarations of the same name shadow them).
     pub fn new() -> Self {
+        Self::build(Rc::new(xulo_port_host::capabilities()))
+    }
+
+    /// A fresh interpreter with an explicit capability set (D8). Tests inject
+    /// a fixed `Entropy`/`Clock`; a program on a hostless target passes
+    /// [`xulo_port_api::Capabilities::empty`].
+    pub fn with_capabilities(capabilities: xulo_port_api::Capabilities) -> Self {
+        Self::build(Rc::new(capabilities))
+    }
+
+    fn build(capabilities: Rc<xulo_port_api::Capabilities>) -> Self {
+        let rng = capabilities
+            .entropy()
+            .and_then(|entropy| xulo_std::math::Rng::from_entropy(entropy).ok());
         let global = Env::root();
         global.borrow_mut().define(
             "print",
@@ -970,6 +1007,8 @@ impl Interpreter {
             instance_types: RefCell::new(std::collections::HashMap::new()),
             value_lists: RefCell::new(std::collections::HashSet::new()),
             services: RefCell::new(Vec::new()),
+            capabilities,
+            rng: RefCell::new(rng),
         };
         // The built-in data types construct with named fields like a struct
         // literal (spec `modules/http.md`, "Types"): the constructor metadata
@@ -1550,6 +1589,22 @@ impl Interpreter {
     /// callee (`interpreter/sandbox.rs`); ordinary runs never do.
     pub(crate) fn in_sandbox(&self) -> bool {
         self.step_quota.get().is_some()
+    }
+
+    /// The target's platform capabilities (ADR §4.7).
+    pub fn capabilities(&self) -> &xulo_port_api::Capabilities {
+        &self.capabilities
+    }
+
+    /// One draw from this interpreter's `Math::random` stream, or `None` when
+    /// the target supplies no `entropy` capability.
+    pub(crate) fn next_random_f64(&self) -> Option<f64> {
+        self.rng.borrow_mut().as_mut().map(|rng| rng.next_f64())
+    }
+
+    /// One integer draw from this interpreter's `Math::random_int` stream.
+    pub(crate) fn next_random_int(&self, lo: i64, hi: i64) -> Option<i64> {
+        self.rng.borrow_mut().as_mut().map(|rng| rng.next_int(lo, hi))
     }
 
     /// Adopt a shared step/memory/depth budget for a nested macro call. The

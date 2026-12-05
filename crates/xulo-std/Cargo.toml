@@ -6,3 +6,5 @@ edition.workspace = true
 [dependencies]
 regex.workspace = true
 serde_json.workspace = true
+xulo-port-api = { workspace = true }
+xulo-port-host = { workspace = true }

@@ -1426,6 +1426,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "xulo-port-api"
+version = "0.1.0"
+
+[[package]]
+name = "xulo-port-host"
+version = "0.1.0"
+dependencies = [
+ "xulo-port-api",
+]
+
+[[package]]
 name = "xulo-runtime"
 version = "0.1.0"
 dependencies = [
@@ -1434,6 +1445,8 @@ dependencies = [
  "xulo-core",
  "xulo-examples",
  "xulo-parser",
+ "xulo-port-api",
+ "xulo-port-host",
  "xulo-semantic",
  "xulo-std",
  "xulo-std-face",
@@ -1454,6 +1467,8 @@ version = "0.1.0"
 dependencies = [
  "regex",
  "serde_json",
+ "xulo-port-api",
+ "xulo-port-host",
 ]
 
 [[package]]

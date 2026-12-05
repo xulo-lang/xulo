@@ -278,7 +278,10 @@ ADR §4.3 第 5 条、§4.7：接口由内核声明，实现由 port 提供。�
   - 新增 `math::Rng`（或 `random_with(&mut Rng)`）入口；
   - 解释器的 `native_math_random` 改为使用 `interp` 上的 RNG；
   - `thread_local` 版本保留给 `xulo_std::ffi::*`（AOT/宿主默认路径）。
-- AOT/`ffi`：没有解释器上下文，由入口在启动时注册一次宿主能力（进程级）。
+- AOT/`ffi`：没有解释器上下文，`xulo-std/src/host.rs`（AOT shim）在首次使用时按线程
+  从宿主 port 播种并读取时钟；批次 3 若把 `ffi` 上移到内核接口，可改为显式注册。
+  宿主 port 因此是 `xulo-std` 的依赖，但只有 `host.rs` 引用它；`math`/`time` 与纯模块
+  不出现宿主调用，由源扫描测试守住（批次 2 验收）。
 - 批次 2 的改动清单因此包含：`Interpreter` 字段、`math` 的新入口、`ffi` 保持默认路径。
   这不是“只改 `math.rs`”，实现前要按此估算工作量。
 - 能力错误在解释器路径映射为 `capability-unavailable`（ADR §9、F8），不占语言诊断码。
@@ -344,7 +347,10 @@ D5 的测试全部通过；`examples/macros/macros.xulo` 无输出变化。
 - 注入假 `Clock` → `time` 成员使用注入值；
 - `cargo tree -p xulo-std` 不含宿主实现 crate。
 
-**验收**：`math.rs` 不再出现 `std::fs`/`SystemTime`/`process::id`；`time.rs` 不再直接读时钟。
+**验收**：`math.rs`/`time.rs` 不出现宿主调用（`std::fs`、`std::time::SystemTime`、
+`xulo_port_host`）；纯模块同样不出现；宿主默认路径只在 `src/host.rs`。源扫描测试守住这一条。
+（`xulo-std` 的依赖图里仍会看到 `xulo-port-host`，这是 AOT shim 的依赖；彻底移除随批次 3/4a
+把 `ffi` 上移到内核接口时完成。）
 
 ---
 

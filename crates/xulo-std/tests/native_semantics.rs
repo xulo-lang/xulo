@@ -93,19 +93,21 @@ fn math_constants_match_std() {
 
 #[test]
 fn clocks_are_non_negative_and_monotonic_moves_forward() {
-    assert!(time::now_millis() >= 0);
-    assert!(time::now_nanos() > 0);
-    let first = time::monotonic_millis();
-    let first_nanos = time::monotonic_nanos();
-    let second = time::monotonic_millis();
+    let clock = xulo_port_host::HostClock;
+    assert!(time::now_millis(&clock) >= 0);
+    assert!(time::now_nanos(&clock) > 0);
+    let first = time::monotonic_millis(&clock);
+    let first_nanos = time::monotonic_nanos(&clock);
+    let second = time::monotonic_millis(&clock);
     assert!(second >= first);
-    assert!(time::monotonic_nanos() >= first_nanos);
+    assert!(time::monotonic_nanos(&clock) >= first_nanos);
 }
 
 #[test]
 fn random_stays_in_half_open_unit_interval() {
+    let mut rng = math::Rng::from_seed(0x5EED);
     for _ in 0..1000 {
-        let x = math::random();
+        let x = rng.next_f64();
         assert!((0.0..1.0).contains(&x), "out of [0,1): {x}");
         assert!(!x.is_nan());
     }
@@ -115,9 +117,20 @@ fn random_stays_in_half_open_unit_interval() {
 fn random_draws_are_not_constant() {
     // A stuck generator fails this immediately; a healthy one fails to pass
     // with probability 2^-53 per repeated draw.
-    let first = math::random();
+    let mut rng = math::Rng::from_seed(0x5EED);
+    let first = rng.next_f64();
     assert!(
-        (0..32).any(|_| math::random() != first),
+        (0..32).any(|_| rng.next_f64() != first),
         "generator produced only {first}"
     );
+}
+
+#[test]
+fn a_fixed_seed_reproduces_the_stream() {
+    let draw = |seed: u64| {
+        let mut rng = math::Rng::from_seed(seed);
+        (0..8).map(|_| rng.next_f64()).collect::<Vec<_>>()
+    };
+    assert_eq!(draw(0x5EED), draw(0x5EED));
+    assert_ne!(draw(0x5EED), draw(0x5EEE));
 }

@@ -323,9 +323,15 @@ pub(super) fn native_math_sqrt(_interp: &Interpreter, args: &[Value]) -> Result<
 /// `std::math::random()`: a pseudo-random float in `[0.0, 1.0)` (spec
 /// `builtins/intrinsic-functions.md`) — the `Math` table's only stateful
 /// member.
-pub(super) fn native_math_random(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_math_random(
+    interp: &Interpreter,
+    args: &[Value],
+) -> Result<Value, RunError> {
     no_arg_guard(args, "std::math::random")?;
-    Ok(Value::Float(xulo_std::math::random()))
+    interp
+        .next_random_f64()
+        .map(Value::Float)
+        .ok_or_else(|| capability_unavailable("std::math::random", "entropy"))
 }
 
 /// `std::math::sign(x)`, `log1p`, `expm1`: unary float operations.
@@ -369,7 +375,7 @@ pub(super) fn native_math_expm1(_interp: &Interpreter, args: &[Value]) -> Result
 /// `std::math::random_int(lo, hi)`: a uniform integer in `lo …= hi`; `lo > hi`
 /// is a runtime failure (spec `builtins/intrinsic-functions.md`).
 pub(super) fn native_math_random_int(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     let lo = builtin_int_arg(args, 0, "std::math::random_int")?;
@@ -380,7 +386,10 @@ pub(super) fn native_math_random_int(
             0..0,
         ));
     }
-    Ok(Value::Int(xulo_std::math::random_int(lo, hi)))
+    interp
+        .next_random_int(lo, hi)
+        .map(Value::Int)
+        .ok_or_else(|| capability_unavailable("std::math::random_int", "entropy"))
 }
 
 /// `std::math::cbrt(x)`: the cube root, defined for every `float`.
@@ -581,37 +590,51 @@ pub(super) fn no_arg_guard(args: &[Value], name: &str) -> Result<(), RunError> {
 }
 
 /// `std::time::now`: milliseconds since the Unix epoch (wall clock).
-pub(super) fn native_time_now(_interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
+pub(super) fn native_time_now(interp: &Interpreter, args: &[Value]) -> Result<Value, RunError> {
     no_arg_guard(args, "std::time::now")?;
-    Ok(Value::Int(xulo_std::time::now_millis()))
+    let Some(clock) = interp.capabilities().clock() else {
+        return Err(capability_unavailable("std::time::now", "clock"));
+    };
+    Ok(Value::Int(xulo_std::time::now_millis(clock)))
 }
 
 /// `std::time::now_nanos`: nanoseconds since the Unix epoch (wall clock).
 pub(super) fn native_time_now_nanos(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     no_arg_guard(args, "std::time::now_nanos")?;
-    Ok(Value::Int(xulo_std::time::now_nanos()))
+    let Some(clock) = interp.capabilities().clock() else {
+        return Err(capability_unavailable("std::time::now_nanos", "clock"));
+    };
+    Ok(Value::Int(xulo_std::time::now_nanos(clock)))
 }
 
-/// `std::time::monotonic`: milliseconds on the monotonic clock, measured from the
-/// process-wide baseline `xulo-std` fixes at first use.
+/// `std::time::monotonic`: milliseconds on the monotonic clock.
 pub(super) fn native_time_monotonic(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     no_arg_guard(args, "std::time::monotonic")?;
-    Ok(Value::Int(xulo_std::time::monotonic_millis()))
+    let Some(clock) = interp.capabilities().clock() else {
+        return Err(capability_unavailable("std::time::monotonic", "clock"));
+    };
+    Ok(Value::Int(xulo_std::time::monotonic_millis(clock)))
 }
 
 /// `std::time::monotonic_nanos`: nanoseconds on the monotonic clock.
 pub(super) fn native_time_monotonic_nanos(
-    _interp: &Interpreter,
+    interp: &Interpreter,
     args: &[Value],
 ) -> Result<Value, RunError> {
     no_arg_guard(args, "std::time::monotonic_nanos")?;
-    Ok(Value::Int(xulo_std::time::monotonic_nanos()))
+    let Some(clock) = interp.capabilities().clock() else {
+        return Err(capability_unavailable(
+            "std::time::monotonic_nanos",
+            "clock",
+        ));
+    };
+    Ok(Value::Int(xulo_std::time::monotonic_nanos(clock)))
 }
 
 /// `std::time::sleep(ms)`: a `Task<unit>` that settles at least `ms` milliseconds

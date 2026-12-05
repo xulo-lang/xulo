@@ -3,9 +3,8 @@
 //! adapters and the compiled path's [`crate::ffi`] entry points — except
 //! [`random`], the one member with state (a seeded PRNG stream).
 
-use std::cell::RefCell;
-
 use crate::format::format_number;
+use xulo_port_api::{Entropy, MissingCapability};
 
 /// `Math::PI`.
 pub const PI: f64 = std::f64::consts::PI;
@@ -201,36 +200,15 @@ pub fn to_fixed(x: f64, digits: usize) -> String {
     }
 }
 
-// The per-process PRNG stream (xoshiro256**), seeded once from system
-// entropy. State is per-thread: Xulo's single interpreter thread shares one
-// stream, tests running in parallel threads each get their own.
-thread_local! {
-    static RNG: RefCell<[u64; 4]> = RefCell::new(seed_rng());
-}
+// The pseudo-random stream (xoshiro256**). One [`Rng`] belongs to one
+// interpreter (D8), seeded from the `entropy` capability at construction, so
+// a test can inject a fixed source and a sub-interpreter cannot reseed.
+// `xulo-std`'s `host` shim keeps a thread-local default for AOT entry points.
 
-/// System entropy for seeding: `/dev/urandom` where it exists, otherwise a
-/// mix of the wall clock, the process id, and the address this fn runs at
-/// (unpredictable enough to be non-repeating; this path is a last resort).
-fn entropy() -> u64 {
-    use std::io::Read;
-    let mut buf = [0u8; 8];
-    if let Ok(mut file) = std::fs::File::open("/dev/urandom")
-        && file.read_exact(&mut buf).is_ok()
-    {
-        return u64::from_le_bytes(buf);
-    }
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0x9E37_79B9_7F4A_7C15);
-    let local = &nanos as *const u64 as u64;
-    nanos ^ (u64::from(std::process::id()) << 32) ^ local.rotate_left(17)
-}
-
-/// splitmix64 expansion of one entropy word into the four xoshiro lanes
-/// (the standard companion seeder; every lane starts nonzero).
-fn seed_rng() -> [u64; 4] {
-    let mut state = entropy() | 1;
+/// splitmix64 expansion of one seed word into the four xoshiro lanes (the
+/// standard companion seeder; every lane starts nonzero).
+fn seed_rng(seed: u64) -> [u64; 4] {
+    let mut state = seed | 1;
     let mut mix = || {
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = state;
@@ -255,35 +233,52 @@ fn xoshiro_next(state: &mut [u64; 4]) -> u64 {
     result
 }
 
-/// `Math::random()`: a pseudo-random `float` in `[0.0, 1.0)` — 53 random
-/// bits scaled by `2^-53`, the same construction as `f64`'s own uniform
-/// draws (spec `builtins/intrinsic-functions.md`). Not suitable for
-/// cryptography: the stream is deterministic once seeded.
-pub fn random() -> f64 {
-    RNG.with(|rng| {
-        let bits = xoshiro_next(&mut rng.borrow_mut()) >> 11;
-        bits as f64 * (1.0 / ((1u64 << 53) as f64))
-    })
+/// One pseudo-random stream (`Math::random`/`random_int`), seeded once.
+#[derive(Clone, Debug)]
+pub struct Rng {
+    state: [u64; 4],
 }
 
-/// `Math::random_int(lo, hi)`: a pseudo-random integer in `lo …= hi`, drawn
-/// uniformly from the same stream as [`random`]. The caller guarantees
-/// `lo <= hi` (an empty range is a runtime failure).
-pub fn random_int(lo: i64, hi: i64) -> i64 {
-    RNG.with(|rng| {
+impl Rng {
+    /// A stream from a fixed seed: reproducible by construction.
+    pub fn from_seed(seed: u64) -> Self {
+        Self {
+            state: seed_rng(seed),
+        }
+    }
+
+    /// A stream seeded from the `entropy` capability. Missing entropy is a
+    /// capability error, so the caller can report `capability-unavailable`
+    /// (F8) instead of silently reusing a deterministic seed.
+    pub fn from_entropy(entropy: &dyn Entropy) -> Result<Self, MissingCapability> {
+        let mut seed = [0u8; 8];
+        entropy.fill(&mut seed)?;
+        Ok(Self::from_seed(u64::from_le_bytes(seed)))
+    }
+
+    /// A pseudo-random `float` in `[0.0, 1.0)` — 53 random bits scaled by
+    /// `2^-53`, the same construction as `f64`'s own uniform draws (spec
+    /// `builtins/intrinsic-functions.md`).
+    pub fn next_f64(&mut self) -> f64 {
+        let bits = xoshiro_next(&mut self.state) >> 11;
+        bits as f64 * (1.0 / ((1u64 << 53) as f64))
+    }
+
+    /// A pseudo-random integer in `lo …= hi`, drawn uniformly from the same
+    /// stream as [`Rng::next_f64`]. The caller guarantees `lo <= hi`.
+    pub fn next_int(&mut self, lo: i64, hi: i64) -> i64 {
         let span = (hi as i128 - lo as i128 + 1) as u128;
-        let mut state = rng.borrow_mut();
         if span == 1u128 << 64 {
-            return xoshiro_next(&mut state) as i64;
+            return xoshiro_next(&mut self.state) as i64;
         }
         let limit = (1u128 << 64) - ((1u128 << 64) % span);
         loop {
-            let draw = xoshiro_next(&mut state) as u128;
+            let draw = xoshiro_next(&mut self.state) as u128;
             if draw < limit {
                 return (lo as i128 + (draw % span) as i128) as i64;
             }
         }
-    })
+    }
 }
 
 /// `Math::wrapping_add(a, b)`: the two's-complement `int` result of `a + b`

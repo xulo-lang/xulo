@@ -18,6 +18,8 @@ serde_json = "1"
 regex = "1"
 xulo-core = { path = "crates/xulo-core" }
 xulo-std-face = { path = "crates/xulo-std-face" }
+xulo-port-api = { path = "crates/xulo-port-api" }
+xulo-port-host = { path = "crates/xulo-port-host" }
 xulo-lexer = { path = "crates/xulo-lexer" }
 xulo-parser = { path = "crates/xulo-parser" }
 xulo-semantic = { path = "crates/xulo-semantic" }
