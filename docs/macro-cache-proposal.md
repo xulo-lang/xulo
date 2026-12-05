@@ -8,7 +8,7 @@
 在 `xulo-compiler` 的调用方
 
 > **v6 修订**：写清 `ModuleMacros.raw` 从 `Program` 改为 `Rc<Program>` 的所有构造点
-> （`module.rs:423`、`:446`、`:502`、`:525`、`:571`）；更正 `ModuleWorld` 的描述
+> （`module.rs:422`、`:446`、`:502`、`:525`、`:571`）；更正 `ModuleWorld` 的描述
 > ——它同样在展开前构建并被 `expand_macros` 使用（`module.rs:171`、`:470`），与
 > `ExpansionWorld` 用途不同、保持分离。
 
@@ -41,7 +41,7 @@
   晚于展开）。
 - **快照一致性**：执行与哈希都必须取**展开前**快照。`expand_with_registry` 在模块
   展开前用 `prepare_exec_program(program)` 克隆（`macro_system.rs:508`）；导入宏的
-  `exec_base` 来自 `module.rs:447` 的 `raw` 快照。实现时**只保留这一份快照**：
+  `exec_base` 来自 `module.rs:446` 的 `raw` 快照。实现时**只保留这一份快照**：
   `ExpansionWorld` 直接复用这些 `Rc<Program>`，`exec_base` 也指向它，不再另克隆。
 - 规范要求缓存对语言透明；一个包树的一次编译内可以复用，跨编译不要求持久化。
 
