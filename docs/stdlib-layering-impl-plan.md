@@ -1,11 +1,17 @@
 # 标准库分层：代码实现计划
 
-**状态**：计划 v3（已按第二轮评审修订）
+**状态**：计划 v4（已按第三轮评审修订）
 **日期**：2026-12-05
 **关联**：`docs/stdlib-layering.md`（架构决策记录，下称“ADR”）、`docs/std-signature-manifest.md`（F3）
 **范围**：ADR 中尚未落地的**代码**部分（§10 Phase 1、3、4，以及 §7.1/§7.2 的宏沙箱与缓存键）
 **不在范围**：语言规范与 std 规范的改动（在 `spec/`、`std-spec` 独立仓库推进）；Phase 5 hostless 运行时
 
+> **v4 修订**
+> 1. D5 补构造点清单与反向测试；批次 1 增加“清单字段核对”和“构造点穷举”两个前置/验收项。
+> 2. D8 补能力生命周期：子解释器共享 `Rc`，宏展开用宿主能力集。
+> 3. 批次 2 的种子时机收敛为“实例构造时确定”。
+> 4. 修正 `macros.xylo` 笔误。
+>
 > **v3 修订**
 > 1. **D5 推翻 v2 的“保持现状”**。实测证明沙箱可被函数值逃逸：
 >    `let f = std::fs::read; f("Cargo.toml")` 在宏里成功读取了文件，
@@ -203,6 +209,37 @@ ADR §4.3 第 5 条、§4.7：接口由内核声明，实现由 port 提供。�
 4. 闭包/函数值的“可达集分析”不引入：闭包本身不构成漏洞（内层调用有名字），
    函数值由第 1 条的包装覆盖，不需要额外的静态可达性。
 
+**构造点清单（实施时必须逐条确认覆盖）**
+
+| 位置 | 内容 | 处置 |
+|---|---|---|
+| `interpreter/mod.rs:264-281` | prelude `print`、`println`、`str`、`assert`、`Error` | `print`/`println` 包装；其余允许 |
+| `interpreter/mod.rs:309-317` | `Task` 命名空间 | 包装（concurrency） |
+| `interpreter/mod.rs:337-470` | `Math` | 仅 `random`/`random_int` 包装 |
+| `interpreter/mod.rs:476-513` | `Time` | 整模块包装（clock） |
+| `interpreter/mod.rs:522-595` | `Fs` | 整模块包装（fs） |
+| `interpreter/mod.rs:606-635` | `Io` | 整模块包装（output/io） |
+| `interpreter/mod.rs:647-699` | `Os` | 整模块包装（os/fs） |
+| `interpreter/mod.rs:708-737` | `Path` | 不包装（pure） |
+| `interpreter/mod.rs:749-785` | `Net` | 整模块包装（net） |
+| `interpreter/mod.rs:797-813` | `Process` | 整模块包装（process） |
+| `interpreter/mod.rs:824-849` | `Json`、`Fmt`、`Regex` | 不包装（pure） |
+| `interpreter/mod.rs:861-869` | `Http` | 整模块包装（net） |
+| `interpreter/mod.rs:894-903` | `Hint` | 不包装（pure） |
+| `interpreter/mod.rs:815`、`872-887`、`978` | `Command`、`Response`、`Server` 类型对象 | `Command`/`Server` 的静态/实例成员包装；`Response`/`Request` 的构造与纯方法不包装 |
+| `interpreter/native.rs:1663-1732` | `Command::*`、`Child::*` 实例成员 | 包装（process） |
+| `interpreter/native.rs:2391-2398` | `Server::serve` | 包装（net） |
+| `interpreter/native.rs:2640-2668` | `Request`/`Response` 成员 | 不包装（纯数据） |
+| `interpreter/native.rs:1901`、`1997`、`2693` | `RegExp`、`Span`、`StringBuilder` | 不包装（pure / 宏上下文 / kernel） |
+| `interpreter/decl.rs:364,430`、`expr.rs:326,376`、`task.rs:109` | service 的 `test`/`find`/`send`/`stop`/`reply` | 已有 `Spawn` 守卫（`expr.rs:284`）；确认无法绕过 `Spawn` |
+| `macro_system.rs` 的 `ast` 命名空间 | `ast::*` | 允许 |
+
+`spawn`/`lock` 已经在操作点检查 `step_quota`（`interpreter/expr.rs:284,409`），
+与 D5 的“在被调者/操作处检查”是同一模型，可作为实现参照。
+
+**验收项**：对 `crates/xulo-runtime/src` 全量 grep `Value::Native(Rc::new`，
+逐个对照上表；表外新增的构造点必须在 PR 中说明为什么不需要包装。
+
 **测试**（全部转成正式用例，放 `crates/xulo-runtime/tests/macro_system.rs`）：
 
 - 保留 `sandbox_applies_through_helpers`；
@@ -213,6 +250,9 @@ ADR §4.3 第 5 条、§4.7：接口由内核声明，实现由 port 提供。�
 - `["x"].map(std::io::println)` → `E1007` 且无 stdout 输出；
 - 宏内直接 `print`/`std::io::println` → `E1007`；
 - `std::math::random()` → `E1007`；`std::math::abs(1.0)` → 允许；
+- **反向用例**：非宏上下文（`step_quota` 为空）里 `std::fs::read` 仍能读文件、
+  `std::io::println` 仍写 stdout、`std::math::random()` 仍返回数值——guard 不能变成
+  全局禁用；
 - 静态表与运行时检查对同一输入一致（表驱动）。
 
 ### D6 `Clock` 的接入范围
@@ -225,7 +265,7 @@ ADR §4.3 第 5 条、§4.7：接口由内核声明，实现由 port 提供。�
 只做“清单声明的 kernel 范围不包含当前编译器时报错”，不做多 std 版本冲突检测
 （当前每个编译器固定一个默认 std，不存在多个来源）。第 1 条依赖 `std-spec` 跨仓库提案。
 
-### D8 能力句柄的贯通方式（有细节）
+### D8 能力句柄的贯通方式与生命周期
 
 - 解释器路径：`NativeFn = Rc<dyn Fn(&Interpreter, &[Value]) -> Result<Value, RunError>>`
   已经拿到 `&Interpreter`，所以给 `Interpreter` 加一个能力集字段即可，
@@ -239,6 +279,16 @@ ADR §4.3 第 5 条、§4.7：接口由内核声明，实现由 port 提供。�
 - 批次 2 的改动清单因此包含：`Interpreter` 字段、`math` 的新入口、`ffi` 保持默认路径。
   这不是“只改 `math.rs`”，实现前要按此估算工作量。
 - 能力错误在解释器路径映射为 `capability-unavailable`（ADR §9、F8），不占语言诊断码。
+
+**生命周期规则（必须实现为这一条，避免歧义）**
+
+- 能力集用 `Rc<Capabilities>` 保存。`Interpreter::new()` 取宿主默认；
+  `Interpreter::with_caps(caps)` 供测试注入。
+- **子解释器/任务共享父解释器的 `Rc`**，不复制、不重新播种。
+- **宏展开的临时解释器**显式使用宿主能力集（与编译器进程一致）。因为沙箱禁止
+  `entropy`/`clock`，宏无法观察到该能力集，所以不影响可复现性。
+- 同一 `Interpreter` 上的 `random`/`random_int` 共享一个 `Rng`，
+  种子在实例构造时确定（见批次 2 第 5 条）。
 
 ---
 
@@ -255,9 +305,16 @@ ADR §4.3 第 5 条、§4.7：接口由内核声明，实现由 port 提供。�
 3. 补 `print`/`println`/`std::io::*` 与 `std::math::random*`。
 4. 错误 note 补 “output”，与 `spec/builtins/sandbox.md:13` 对齐。
 5. 保留 `Time::`/`Task::`/`Math::` 旧名识别，直到规范移除它们（ADR §4.3 注）。
+6. **前置检查**：确认清单字段足以派生资源标签。已核实：模块有
+   `profile`、`capabilities`、`optional_capabilities`，成员有 `capability`
+   （`std-spec/signature-manifest.toml:257-259`、`:171-182`、`:765-768` 等）。
+   `print`/`println` 与 `Task` 属内核 prelude，不在 std-spec，标签由内核侧固定。
+   若后续发现某个宿主成员缺少 `capability` 标签，先在 `std-spec` 提变更，不在这里硬编码。
+7. **构造点穷举**：按 D5 的构造点清单逐条覆盖；PR 里附上
+   `Value::Native(Rc::new` 的 grep 结果与逐项对照。
 
 **验收**：`cargo test -p xulo-runtime`、`cargo test -p xulo-compiler` 全绿；
-D5 的测试全部通过；`examples/macros/macros.xylo` 无输出变化。
+D5 的测试全部通过；`examples/macros/macros.xulo` 无输出变化。
 
 ---
 
@@ -271,12 +328,15 @@ D5 的测试全部通过；`examples/macros/macros.xylo` 无输出变化。
 2. 宿主实现（`xulo-port-host`）：`math.rs:211-227` 的种子逻辑、`time.rs` 的时钟读取迁入。
 3. 注入：解释器实例持有能力集（D8）；AOT 入口注册进程级默认实现。
 4. `Entropy` 缺失时 `random`/`random_int` 报 `capability-unavailable`，确定性成员不受影响。
-5. 种子在首次使用（或注入时）确定，固定实现下可复现。
+5. **种子时机唯一规则**：种子在**实例构造时**从注入的 `Entropy` 取得；
+   首次及之后的 `random`/`random_int` 只消费已确定的流，不再读取熵源。
+   这样序列只由注入决定，与调用顺序、测试并发无关。
 6. `xulo_std::math` 增加逐实例入口；`ffi` 保持宿主默认路径（D8）。
 
 **测试**
 
-- 每实例注入固定种子 → 序列可复现，测试互不干扰；
+- 每实例注入固定种子 → 序列可复现；改变调用顺序不改变序列；
+- 构造后立即调用与先做其他工作再调用，第一个值相同（种子在构造时确定）；
 - 不提供 `Entropy` → `capability-unavailable`，`abs`/`floor` 正常；
 - 注入假 `Clock` → `time` 成员使用注入值；
 - `cargo tree -p xulo-std` 不含宿主实现 crate。
@@ -373,7 +433,13 @@ D5 的测试全部通过；`examples/macros/macros.xylo` 无输出变化。
 
 - `std-spec`：清单加 kernel 兼容范围（批次 6 阻塞项）；
 - `std-spec`：§2 兼容表更新；
-- `spec`：`Time::`/`Task::`/`Math::` 旧名移除后清理沙箱表。
+- `spec`：`Time::`/`Task::`/`Math::` 旧名移除后清理沙箱表；
+- **清单资源标签核对（批次 1 前置）**：已核对模块字段
+  `profile`/`capabilities`/`optional_capabilities` 与成员字段 `capability`
+  （`signature-manifest.toml:257-259`、`:171-182`、`:765-768`）；
+  缺标签的宿主成员目前没有发现。`print`/`println`/`Task` 不在 std-spec，
+  标签由内核侧固定。若后续新增宿主成员而未带 `capability`，先在 `std-spec`
+  提变更，不在实现里补硬编码。
 
 另记：
 
