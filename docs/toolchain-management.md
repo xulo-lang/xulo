@@ -122,7 +122,7 @@ edition 是**语言规则的日历年快照**：`edition 2029` 表示“按 2029
 
   ```text
   warning: `xupm.toml` does not declare `edition`
-    = note: assuming edition 2029 (the latest xulo 0.3.1 supports)
+    = note: assuming edition 2029 (the latest supported edition)
     = help: add `edition = "2029"` under `[package]`
   ```
 
@@ -237,7 +237,7 @@ xupm self update
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
-| 0 | `edition` 字段解析与校验；缺省提醒骨架 | 本文档同批实现 |
+| 0 | `edition` 字段解析与校验；缺省提醒骨架 | 已实现（`edition::SUPPORTED` 为空，提醒未激活） |
 | 1 | `xupm.lock` v1；`--locked` / `--offline` | 规划 |
 | 2 | toolchain 安装/切换（本地目录与压缩包） | 规划 |
 | 3 | release index、平台探测、下载与校验 | 规划 |

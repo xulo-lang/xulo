@@ -75,13 +75,28 @@ fn new_creates_a_manifest_and_entry() {
     let manifest = std::fs::read_to_string(project.join("xupm.toml")).unwrap();
     assert!(manifest.contains("name = \"demo\""));
     assert!(manifest.contains("entry = \"main.xulo\""));
-    // `edition` is a Rust-ism with no meaning in Xulo; the spec does not define
-    // it and xupm does not read it, so new packages must not grow the field.
+    // No edition has been published yet, so `xupm new` must not invent one.
+    // The field appears only once the first stable release names a year
+    // (docs/toolchain-management.md).
     assert!(
         !manifest.contains("edition"),
-        "a Xulo package manifest should not declare an edition:\n{manifest}"
+        "a manifest must not declare an edition before the first one exists:\n{manifest}"
     );
     assert!(project.join("main.xulo").is_file());
+}
+
+#[test]
+fn an_invalid_edition_is_reported_when_loading_the_manifest() {
+    let dir = temp_dir();
+    write_project(
+        &dir,
+        "[package]\nname = \"demo\"\nentry = \"main.xulo\"\nedition = \"26\"\n",
+        "fn main() {}\n",
+    );
+    let out = run(&["check"], &dir);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("four-digit year"), "{stderr}");
 }
 
 #[test]

@@ -8,4 +8,5 @@ compile_error!("`distribution` builds must enable the `llvm` feature");
 
 pub mod capabilities;
 pub mod cli;
+pub mod edition;
 pub mod manifest;

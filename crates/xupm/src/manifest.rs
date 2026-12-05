@@ -13,6 +13,10 @@ pub const DEFAULT_ENTRY: &str = "main.xulo";
 pub struct Manifest {
     pub name: String,
     pub version: String,
+    /// `[package].edition`: the language edition the package targets, a
+    /// four-digit year. `None` means "the latest the toolchain supports"
+    /// (docs/toolchain-management.md).
+    pub edition: Option<String>,
     pub entry: PathBuf,
     /// `[workspace].members`, or `None` when this is not a workspace root.
     pub workspace_members: Option<Vec<String>>,
@@ -134,13 +138,37 @@ fn read_manifest(path: &Path, root: &Path) -> Result<Manifest, String> {
             })
             .unwrap_or_default()
     });
+    let edition = match package.and_then(|package| package.get("edition")) {
+        None => None,
+        Some(toml::Value::String(value)) => Some(validate_edition(value, path)?),
+        Some(_) => {
+            return Err(format!(
+                "{}: `edition` must be a quoted four-digit year, e.g. `edition = \"2029\"`",
+                path.display()
+            ));
+        }
+    };
     Ok(Manifest {
         name: field("name").unwrap_or(default_name),
         version: field("version").unwrap_or_else(|| "0.1.0".to_string()),
+        edition,
         entry: PathBuf::from(field("entry").unwrap_or_else(|| DEFAULT_ENTRY.to_string())),
         workspace_members,
         has_package: package.is_some(),
     })
+}
+
+/// The language edition a package targets is a four-digit year. The first
+/// edition's year is decided when the first stable release ships, so only the
+/// shape is checked here (docs/toolchain-management.md).
+fn validate_edition(value: &str, path: &Path) -> Result<String, String> {
+    if value.len() == 4 && value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Ok(value.to_string());
+    }
+    Err(format!(
+        "{}: `edition` must be a four-digit year, got `{value}`",
+        path.display()
+    ))
 }
 
 /// The dependency path names a manifest maps (spec `modules/import-export.md`,

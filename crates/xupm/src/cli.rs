@@ -6,6 +6,7 @@ use xulo_compiler::aot::{AotBackend, BuildProfile};
 use xulo_core::error::XuloError;
 
 use crate::capabilities;
+use crate::edition;
 use crate::manifest;
 
 #[derive(Parser)]
@@ -163,6 +164,11 @@ struct Target {
     root: PathBuf,
     name: String,
     entry: PathBuf,
+    /// The package's declared edition; `None` means "the latest supported".
+    edition: Option<String>,
+    /// Whether the entry belongs to a package with a manifest. An explicit
+    /// file outside a project has no manifest to declare an edition in.
+    has_manifest: bool,
 }
 
 /// Which packages a command operates on when no package is named.
@@ -201,8 +207,13 @@ fn target_from_file(file: &Path) -> Result<Target, String> {
         return Err(format!("cannot find {}", entry.display()));
     }
     let project = manifest::discover(&entry)?;
-    let (root, name) = match project {
-        Some(project) => (project.root, project.manifest.name),
+    let (root, name, edition, has_manifest) = match project {
+        Some(project) => (
+            project.root,
+            project.manifest.name,
+            project.manifest.edition,
+            true,
+        ),
         None => {
             let root = entry
                 .parent()
@@ -213,10 +224,16 @@ fn target_from_file(file: &Path) -> Result<Target, String> {
                 .and_then(|stem| stem.to_str())
                 .unwrap_or("program")
                 .to_string();
-            (root, name)
+            (root, name, None, false)
         }
     };
-    Ok(Target { root, name, entry })
+    Ok(Target {
+        root,
+        name,
+        entry,
+        edition,
+        has_manifest,
+    })
 }
 
 fn targets_from_project(
@@ -297,6 +314,7 @@ fn targets_from_project(
     let mut targets = Vec::new();
     for member in selected {
         let name = member.manifest.name.clone();
+        let edition = member.manifest.edition.clone();
         let entry = member.entry();
         if !entry.is_file() {
             return Err(format!(
@@ -308,6 +326,8 @@ fn targets_from_project(
             root: member.root,
             name,
             entry,
+            edition,
+            has_manifest: true,
         });
     }
     Ok(targets)
@@ -332,10 +352,14 @@ fn new_project(path: &Path) -> Result<ExitCode, String> {
         .and_then(|name| name.to_str())
         .ok_or_else(|| format!("invalid package path `{}`", path.display()))?;
     std::fs::create_dir_all(path).map_err(|e| format!("cannot create {}: {e}", path.display()))?;
-    let manifest = format!(
-        "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nentry = \"main.xulo\"\n",
+    let mut manifest = format!(
+        "[package]\nname = \"{}\"\nversion = \"0.1.0\"\n",
         toml_escape(name)
     );
+    if let Some(edition) = edition::latest() {
+        manifest.push_str(&format!("edition = \"{edition}\"\n"));
+    }
+    manifest.push_str("entry = \"main.xulo\"\n");
     write(&path.join(manifest::MANIFEST_FILE), &manifest)?;
     write(
         &path.join(manifest::DEFAULT_ENTRY),
@@ -392,6 +416,7 @@ fn build(
     let targets = resolve_targets(file, package, Mode::All { all })?;
     let profile = capabilities::Profile::parse(profile_name)
         .ok_or_else(|| format!("unknown profile `{profile_name}`; use `host` or `hostless`"))?;
+    warn_missing_editions(&targets);
     let mut failed = false;
     let backend = select_backend(requested_backend)?;
     let build_profile = if release {
@@ -444,6 +469,7 @@ fn run_project(
     };
     let profile = capabilities::Profile::parse(profile_name)
         .ok_or_else(|| format!("unknown profile `{profile_name}`; use `host` or `hostless`"))?;
+    warn_missing_editions(&targets);
     if !capability_gate(&target.entry, profile) {
         return Ok(ExitCode::FAILURE);
     }
@@ -459,6 +485,7 @@ fn test_project(
     let targets = resolve_targets(file, package, Mode::All { all })?;
     let profile = capabilities::Profile::parse(profile_name)
         .ok_or_else(|| format!("unknown profile `{profile_name}`; use `host` or `hostless`"))?;
+    warn_missing_editions(&targets);
     let mut failed = false;
     for target in &targets {
         if !capability_gate(&target.entry, profile) {
@@ -481,6 +508,7 @@ fn check_project(
     let targets = resolve_targets(file, package, Mode::All { all })?;
     let profile = capabilities::Profile::parse(profile_name)
         .ok_or_else(|| format!("unknown profile `{profile_name}`; use `host` or `hostless`"))?;
+    warn_missing_editions(&targets);
     let mut failed = false;
     for target in &targets {
         if !capability_gate(&target.entry, profile) {
@@ -507,6 +535,18 @@ fn capability_gate(entry: &Path, profile: capabilities::Profile) -> bool {
         }
         None => true,
     }
+}
+
+/// Remind the developer which edition a package without one is compiled as
+/// (docs/toolchain-management.md). Silent until the first edition exists, and
+/// never fails the command.
+fn warn_missing_editions(targets: &[Target]) {
+    let missing: Vec<&str> = targets
+        .iter()
+        .filter(|target| target.has_manifest && target.edition.is_none())
+        .map(|target| target.name.as_str())
+        .collect();
+    let _ = edition::warn_missing(&missing, edition::SUPPORTED, &mut std::io::stderr());
 }
 
 fn exit_status(failed: bool) -> ExitCode {
