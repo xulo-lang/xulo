@@ -278,8 +278,6 @@ pub trait Process {
     fn wait(&self, child: u64) -> PortResult<RunOutput>;
     /// Forcefully terminate a launched child.
     fn kill(&self, child: u64) -> PortResult<()>;
-    /// A launched child's process id; total, spent or not.
-    fn pid(&self, child: u64) -> u64;
 }
 
 /// The OS capability: environment, working directory, and host identity

@@ -571,9 +571,6 @@ impl Process for FakeProcess {
         unimplemented!("not used")
     }
 
-    fn pid(&self, _child: u64) -> u64 {
-        0
-    }
 }
 
 #[test]

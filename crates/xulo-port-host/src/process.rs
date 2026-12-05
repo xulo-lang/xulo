@@ -35,7 +35,6 @@ struct ChildState {
     started: Instant,
     timeout: Option<u64>,
     spent: bool,
-    pid: u32,
     display: String,
 }
 
@@ -229,7 +228,6 @@ impl Process for HostProcess {
                 started: Instant::now(),
                 timeout: spec.timeout,
                 spent: false,
-                pid,
                 display,
             },
         );
@@ -310,14 +308,5 @@ impl Process for HostProcess {
         guard
             .kill()
             .map_err(|e| PortError::new(format!("cannot kill `{display}`: {e}")))
-    }
-
-    fn pid(&self, child: u64) -> u64 {
-        children()
-            .lock()
-            .unwrap()
-            .get(&child)
-            .map(|state| u64::from(state.pid))
-            .unwrap_or(0)
     }
 }

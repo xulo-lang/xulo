@@ -1,12 +1,13 @@
-# 宿主 std 的 platform port 设计（批次 4b）
+# 宿主 std 的 platform port 设计（v2）
 
-**状态**：设计草案（待评审后进入 4c 实现）
+**状态**：与实现对齐（`xulo-port-api` / `xulo-port-host` 已落地）
 **日期**：2026-12-05
-**关联**：`docs/stdlib-layering.md` §4.7、`docs/stdlib-layering-impl-plan.md` 批次 4b
+**关联**：`docs/stdlib-layering.md` §4.7、`docs/stdlib-layering-impl-plan.md` 批次 4
 **范围**：`fs`、`io`、`os`、`net`、`process`、`http` 六个宿主模块的能力接口
 
-> 批次 2 已经把 `entropy`/`clock` 走通（`xulo-port-api` + `xulo-port-host`）。
-> 本文件把其余宿主能力按同一模型设计完，4c 再按 §9 的顺序实现。
+> v2 修正：迁移顺序、`Net` 的字节读取、线程/所有权模型、能力缺失的报告时机、
+> `process` 超时与句柄类型、`FileStat` 数值类型、句柄回收策略、错误消息清单，
+> 以及与实现的签名对齐。设计初稿的 `Http` trait 已废弃（见 §5.6）。
 
 ---
 
@@ -15,147 +16,118 @@
 **目标**
 
 - 宿主 std 的每个成员只通过能力 trait 访问宿主；
-- 纯 std 与 `math`/`time` 不依赖任何宿主实现（4a 的扫描已守住）；
-- 解释器按实例注入能力（D8），AOT 走宿主 shim；
+- 纯 std 与 `math`/`time` 不依赖任何宿主实现（4a 的源扫描守住）；
+- 解释器按实例注入能力，AOT 走宿主 shim；
 - 失败信息与现有 `Result<_, Error>` 的消息保持兼容。
 
-**非目标**
+**非目标（当前阶段）**
 
+- **不做路径沙箱**：`fs` 能力没有根目录限制，程序可读写进程有权限的任何路径；
+- **不做命令白名单**：`CommandSpec::Shell` 把字符串原样交给 `sh -c` / `cmd /C`；
+- **不做异步 I/O**：所有宿主操作阻塞；
 - 不改变语言的 `Result`/`Error` 语义；
-- 不引入异步 I/O；阻塞语义与当前一致；
-- 不实现 hostless 入口/panic/分配（Phase 5）；
-- 不重写纯函数（`path`、`json`、`regex`、`fmt`）。
+- 不实现 hostless 入口/panic/分配（Phase 5）。
+
+这些非目标若将来要收敛，属于单独的能力/port 提案，不在本文档内。
 
 ---
 
-## 2. 现状
+## 2. 实现现状
 
-`xulo-std` 的宿主模块直接调用 Rust `std`：
-
-| 模块 | 直接依赖 |
-|---|---|
-| `fs.rs` | `std::fs`、`SystemTime`、`temp_dir` |
-| `io.rs` | `std::io::{stdin, stdout, stderr}` |
-| `os.rs` | `std::env`、`std::fs`、`std::process`、`std::thread` |
-| `net.rs` | `std::net`、`Instant`、`thread::sleep` |
-| `process.rs` | `std::process::Command`、`Instant`、`thread::sleep` |
-| `http.rs` | 基于 `net` 的 socket；`SystemTime`（`Date` 头） |
-
-`xulo-std/src/host.rs` 是唯一的 AOT shim，目前只处理 `Math::random` 与 `Time::*`。
-`crates/xulo-std/tests/host_boundary.rs` 守住“纯模块不碰宿主、只有 `host.rs` 引用 port”的边界。
+| 模块 | 状态 | 宿主实现 |
+|---|---|---|
+| `os` | 已完成 | `xulo-port-host::HostOs` |
+| `io` | 已完成 | `xulo-port-host::HostIo` |
+| `fs` | 已完成 | `xulo-port-host::HostFs` |
+| `process` | 已完成 | `xulo-port-host::HostProcess`（进程级句柄注册表） |
+| `net` | 已完成 | `xulo-port-host::HostNet`（进程级 socket 注册表） |
+| `http` | 已完成 | **不新增 port**；通过 `Net` 的原始字节读写实现，协议层留在 `xulo-std` |
+| `math`/`time`（确定性部分） | 已完成 | `xulo-std` 纯函数 |
+| `math::random`、`time::*` | 已完成 | `Entropy` / `Clock` 能力 |
 
 ---
 
-## 3. 分层与依赖
+## 3. 所有权与线程模型
 
-```
-xulo-port-api   ←  traits + PortError + 数据记录（无依赖）
-xulo-port-host  ←  HostFs/HostIo/HostOs/HostNet/HostProcess/HostHttp
-xulo-std        ←  宿主模块的语义 + Result 包装（只依赖 port-api）
-xulo-runtime    ←  Interpreter 持有 Capabilities；AOT 经 xulo-std::host
-```
+**能力集不是进程静态量。** `Capabilities` 持有 `Rc<dyn Clock>` 等 trait 对象，
+不是 `Send`/`Sync`，因此：
 
-- 解释器：`Interpreter::with_capabilities` 注入；每个 native 从 `interp.capabilities()` 取 trait 对象。
-- AOT：`xulo-std/src/host.rs` 持有一份宿主 `Capabilities` 静态实例（线程安全只读）。
-- hostless：能力集为空；语义门控在编译期已经报 `capability-unavailable`，
-  运行时不会走到宿主模块。
+- **解释器**：每个 `Interpreter` 实例持有 `Rc<Capabilities>`（`Interpreter::new` 取宿主集，
+  `Interpreter::with_capabilities` 供测试注入）；子解释器/任务共享父实例的 `Rc`。
+- **AOT/`ffi`**：没有解释器上下文，入口按调用构造轻量的端口句柄
+  （`xulo_port_host::os()` 等返回 `Rc<...>`，都是零大小实现的 `Rc::new`）。
+- **共享可变状态**：`net` 与 `process` 的句柄注册表是**进程级** `Mutex<HashMap<..>>`，
+  不随 `Capabilities` 实例走；这样 AOT 每次新建端口句柄也能看到同一批句柄。
+- **RNG**：`xulo-std/src/host.rs` 用 `thread_local!` 保存 AOT 默认随机流；
+  解释器的随机流在 `Interpreter` 里（逐实例）。
+
+**能力缺失的报告时机**
+
+1. **编译期（正常路径）**：`xupm check/build --profile hostless` 与 checker 按清单的
+   模块/成员能力表报 `capability-unavailable`，程序不会进入运行时；
+2. **运行时（AOT/测试）**：只有显式构造 `Capabilities::empty()` 或缺少某项能力时，
+   native 的 `require_*` 才返回同样的 `capability-unavailable` 工具链错误。
+   解释器在 `new()` 里总是装宿主能力集，普通 `xulo run` 不会走到这一分支。
 
 ---
 
 ## 4. 公共类型
 
 ```rust
-/// A port failure: the message becomes the language `Error.message`.
-pub struct PortError {
-    pub message: String,
-}
-
+pub struct PortError { pub message: String }
 pub type PortResult<T> = Result<T, PortError>;
-```
 
-不使用 `std::io::Error` 作为公共错误类型：语言侧只暴露 `Error(message)`，
-而现有测试与示例依赖具体的消息文本。宿主实现负责把 `io::Error` 映射成 `PortError`。
-
-数据记录放在 `xulo-port-api`，因为 trait 的签名需要它们：
-
-```rust
 pub struct FileStat {
+    pub kind: String,   // "file" | "directory"
     pub size: u64,
-    pub modified_ms: i64,
-    pub mode: u32,
-    pub is_dir: bool,
+    pub modified: u64,  // ms since the Unix epoch, 0 when the host will not say
+    pub mode: u64,      // POSIX permission bits, low 12 bits
 }
 
-pub struct RunOutput {
-    pub status: i32,
-    pub stdout: String,
-    pub stderr: String,
+pub enum CommandKind {
+    Shell(String),
+    Direct { program: String, args: Vec<String> },
 }
 
-pub struct ChildHandle { pub id: u64 }
+pub struct CommandSpec {
+    pub kind: CommandKind,
+    pub input: Option<String>,
+    pub cwd: Option<String>,
+    pub envs: Vec<(String, String)>,
+    pub timeout: Option<u64>, // ms; the only timeout source for a child
+}
+pub struct RunOutput { pub stdout: String, pub stderr: String, pub code: i64 }
+pub struct LaunchResult { pub id: u64, pub pid: u64 }
 ```
 
-`http` 的 `Request`/`Response`/`Header` 保持在 `xulo-std`（它们是 std 的类型，
-trait 只传借用视图，见 §5.6）。
+- **没有 `ChildHandle` 这个 API 类型**：`launch` 返回 `LaunchResult`，语言侧的
+  `Child` 由 `xulo-std::process::ChildHandle { id, pid }` 持有（pid 在 launch 时确定，
+  `Child::pid` 永远可答，句柄消耗后也是事实）。
+- **数值类型统一为 `u64`**：`FileStat.size/modified/mode` 与
+  `Fs::set_times(u64)`、`Fs::set_mode(u64)` 一致；`modified` 用毫秒。
+- **句柄类型**：`net` 句柄是 `i64`（沿用语言的数值类型，语言侧传入前已收窄）；
+  `process` 句柄是 `u64`。两者都由 port 分配，语言层只透传。
 
 ---
 
-## 5. 能力 trait
+## 5. 能力 trait（与实现一致）
 
-> **实现注记（2026-12-05）**：实际定义以 `xulo-port-api` 为准。与下方设计初稿的差异：
-> `net` 句柄沿用语言的数值类型 `i64`；`process` 句柄是 `u64`，超时放在
-> `CommandSpec.timeout` 里，`launch` 返回 `LaunchResult { id, pid }`；
-> `read` 返回 `PortResult<Option<String>>`（EOF 是 `None`），`write` 返回
-> `PortResult<i64>`（写入字节数）。
-
-签名以 `std-spec/signature-manifest.toml` 的成员为准；下面给出 trait 方法，
-省略与语言成员同名但仅做类型转换的糖。
-
-### 5.1 `Fs`
+### 5.1 `Clock` / `Entropy`
 
 ```rust
-pub trait Fs {
-    fn read(&self, path: &str) -> PortResult<String>;
-    fn write(&self, path: &str, content: &str, append: bool) -> PortResult<()>;
-    fn read_bytes(&self, path: &str) -> PortResult<Vec<u8>>;
-    fn write_bytes(&self, path: &str, bytes: &[u8], append: bool) -> PortResult<()>;
-    fn create_new(&self, path: &str, contents: &str) -> PortResult<()>;
-    fn exists(&self, path: &str) -> bool;
-    fn remove(&self, path: &str) -> PortResult<()>;
-    fn mkdir(&self, path: &str) -> PortResult<()>;
-    fn remove_dir(&self, path: &str) -> PortResult<()>;
-    fn realpath(&self, path: &str) -> PortResult<String>;
-    fn stat(&self, path: &str) -> PortResult<FileStat>;
-    fn copy(&self, from: &str, to: &str) -> PortResult<()>;
-    fn rename(&self, from: &str, to: &str) -> PortResult<()>;
-    fn read_dir(&self, path: &str) -> PortResult<Vec<String>>;
-    fn walk(&self, path: &str) -> PortResult<Vec<String>>;
-    fn touch(&self, path: &str) -> PortResult<()>;
-    fn set_times(&self, path: &str, modified_ms: u64) -> PortResult<()>;
-    fn set_mode(&self, path: &str, mode: u64) -> PortResult<()>;
-    fn temp_file(&self, dir: Option<&str>, prefix: Option<&str>) -> PortResult<String>;
-    fn temp_dir(&self, dir: Option<&str>, prefix: Option<&str>) -> PortResult<String>;
+pub trait Clock {
+    fn wall_nanos(&self) -> i128;
+    fn monotonic_nanos(&self) -> u128;
+}
+pub trait Entropy {
+    fn fill(&self, buf: &mut [u8]) -> Result<(), MissingCapability>;
 }
 ```
 
-### 5.2 `Io`
+`Rng::from_entropy` 在实例构造时取一次种子；`std::time` 的四个读时钟函数接收
+`&dyn Clock`。
 
-```rust
-pub trait Io {
-    fn write(&self, stream: Stream, text: &str, newline: bool) -> PortResult<()>;
-    fn flush(&self, stream: Stream) -> PortResult<()>;
-    fn read_stdin(&self, max: Option<usize>) -> PortResult<Option<String>>;
-    fn read_line(&self) -> PortResult<Option<String>>;
-    fn is_tty(&self, stream: Stream) -> bool;
-}
-
-pub enum Stream { Stdout, Stderr }
-```
-
-`std::io::read`（无参）与 `read_n(max)` 复用 `read_stdin`；`read_line` 保留独立方法，
-因为它只读到换行。
-
-### 5.3 `Os`
+### 5.2 `Os`
 
 ```rust
 pub trait Os {
@@ -176,138 +148,212 @@ pub trait Os {
 }
 ```
 
-`std::os` 需要 `{os, fs}` 两个能力（`tmp_dir`/`home_dir`/`chdir` 依赖文件系统）；
-`Capabilities::os()` 只在两者都在时返回 `Some`，与 `std-spec` 的模块门控一致。
+**依赖关系**：trait 本身不依赖 `Fs`；`tmp_dir`/`home_dir`/`chdir` 在宿主实现里
+直接用 OS 文件系统 API。清单把 `std::os` 声明为需要 `{os, fs}`，因此编译期门控
+要求两个能力都在；迁移顺序里 `os` 可以先行，不受该门控影响（门控是编译期事实，
+不是 trait 的构造依赖）。
 
-### 5.4 `Net`
+`setenv`/`unsetenv` 的**名称合法性**（非空、不含 `=`、不含 NUL）在 `xulo-std` 校验，
+port 只负责调用；`getenv` 的非法 UTF-8 由 port 报错。
 
-句柄是 port 拥有的 `u64` id（语言层已经是这个模型）：
+### 5.3 `Io`
 
 ```rust
-pub trait Net {
-    fn tcp_listen(&self, addr: &str) -> PortResult<u64>;
-    fn tcp_accept(&self, listener: u64, timeout_ms: Option<u64>) -> PortResult<u64>;
-    fn tcp_connect(&self, addr: &str, timeout_ms: Option<u64>) -> PortResult<u64>;
-    fn read(&self, handle: u64, max: usize, timeout_ms: Option<u64>) -> PortResult<String>;
-    fn write(&self, handle: u64, text: &str, timeout_ms: Option<u64>) -> PortResult<usize>;
-    fn shutdown(&self, handle: u64) -> PortResult<()>;
-    fn shutdown_write(&self, handle: u64) -> PortResult<()>;
-    fn close(&self, handle: u64) -> PortResult<()>;
-    fn local_addr(&self, handle: u64) -> PortResult<String>;
-    fn peer_addr(&self, handle: u64) -> PortResult<String>;
+pub enum Stream { Stdin, Stdout, Stderr }
+pub trait Io {
+    fn write(&self, stream: Stream, text: &str, newline: bool) -> PortResult<()>;
+    fn flush(&self, stream: Stream) -> PortResult<()>;
+    fn read_line(&self) -> PortResult<Option<String>>;
+    fn read_all(&self) -> PortResult<String>;
+    fn read_bytes(&self, max: usize) -> PortResult<Option<Vec<u8>>>;
+    fn is_tty(&self, stream: Stream) -> bool;
 }
 ```
 
-### 5.5 `Process`
+- `read_line`：读到 `\n`（去掉 `\r\n`），`None` 是 EOF；
+- `read_all`：读到 EOF，按 UTF-8 解码；
+- `read_bytes(max)`：最多 `max` 个**原始字节**，`None` 是 EOF。这是 `std::io::read_n`
+  的底层；未完成的 UTF-8 序列由 `xulo-std` 的 `PENDING` 缓冲保留到下一次调用，
+  不会读一行，也不会把 `max` 当行边界。
+
+### 5.4 `Fs`
+
+```rust
+pub trait Fs {
+    fn read(&self, path: &str) -> PortResult<String>;
+    fn write(&self, path: &str, content: &str) -> PortResult<()>;
+    fn append(&self, path: &str, content: &str) -> PortResult<()>;
+    fn exists(&self, path: &str) -> bool;
+    fn create_new(&self, path: &str, contents: &str) -> PortResult<()>;
+    fn touch(&self, path: &str) -> PortResult<()>;
+    fn set_times(&self, path: &str, modified_ms: u64) -> PortResult<()>;
+    fn set_mode(&self, path: &str, mode: u64) -> PortResult<()>;
+    fn remove(&self, path: &str) -> PortResult<()>;
+    fn mkdir(&self, path: &str) -> PortResult<()>;
+    fn realpath(&self, path: &str) -> PortResult<String>;
+    fn stat(&self, path: &str) -> PortResult<FileStat>;
+    fn copy(&self, from: &str, to: &str) -> PortResult<()>;
+    fn rename(&self, from: &str, to: &str) -> PortResult<()>;
+    fn remove_dir(&self, path: &str) -> PortResult<()>;
+    fn read_dir(&self, path: &str) -> PortResult<Vec<String>>;
+    fn walk(&self, path: &str) -> PortResult<Vec<String>>;
+    fn read_bytes(&self, path: &str) -> PortResult<Vec<u8>>;
+    fn write_bytes(&self, path: &str, bytes: &[u8]) -> PortResult<()>;
+    fn append_bytes(&self, path: &str, bytes: &[u8]) -> PortResult<()>;
+    fn temp_file(&self, dir: Option<&str>, prefix: Option<&str>) -> PortResult<String>;
+    fn temp_dir(&self, dir: Option<&str>, prefix: Option<&str>) -> PortResult<String>;
+}
+```
+
+**目录语义**（跨平台一致）：
+
+- `read_dir` 返回目录项的**裸文件名**（不含父路径），排序后返回；
+- `walk` 返回起始路径本身 + 其下所有路径，目录先于其内容；符号链接只列出、
+  不向下遍历（避免环和越界）；每一层都排序；
+- `temp_file`/`temp_dir` 在 `dir`（`None` 用宿主临时目录）下创建唯一空条目，
+  **不会自动清理**，调用方负责删除；`dir` 不存在或不是目录是 `Err`。
+
+### 5.5 `Net`
+
+```rust
+pub trait Net {
+    fn tcp_listen(&self, addr: &str) -> PortResult<i64>;
+    fn tcp_accept(&self, listener: i64, timeout_ms: Option<u64>) -> PortResult<i64>;
+    fn tcp_connect(&self, addr: &str, timeout_ms: Option<u64>) -> PortResult<i64>;
+    fn read(&self, handle: i64, max: usize, timeout_ms: Option<u64>)
+        -> PortResult<Option<String>>;          // lossy UTF-8
+    fn read_bytes(&self, handle: i64, max: usize, timeout_ms: Option<u64>)
+        -> PortResult<Option<Vec<u8>>>;         // raw bytes
+    fn write(&self, handle: i64, text: &str, timeout_ms: Option<u64>) -> PortResult<i64>;
+    fn shutdown(&self, handle: i64) -> PortResult<()>;
+    fn shutdown_write(&self, handle: i64) -> PortResult<()>;
+    fn close(&self, handle: i64) -> PortResult<()>;
+    fn local_addr(&self, handle: i64) -> PortResult<String>;
+    fn peer_addr(&self, handle: i64) -> PortResult<String>;
+}
+```
+
+- `read` 与 `read_bytes` 分工：语言 `std::net::sock_read` 用 `read`（按 UTF-8 lossy 解码，
+  与历史行为一致）；`std::http` 用 `read_bytes` 做字节级协议解析，避免多字节字符被
+  read 边界截断。
+- **句柄类型**：语言侧是 `number`，到 port 收窄为 `i64`；负数和未知句柄都按
+  “socket handle N is not open” 处理。
+- 句柄 id **单调递增、永不复用**（`AtomicI64`），关闭后的旧 id 不会误操作新连接。
+
+### 5.6 `Process`
 
 ```rust
 pub trait Process {
     fn exit(&self, code: i32) -> !;
     fn args(&self) -> Vec<String>;
-    fn run(&self, spec: &CommandSpec, timeout_ms: Option<u64>) -> PortResult<RunOutput>;
-    fn exec(&self, spec: &CommandSpec, timeout_ms: Option<u64>) -> PortResult<RunOutput>;
-    fn launch(&self, spec: &CommandSpec) -> PortResult<u64>;
-    fn wait(&self, child: u64, timeout_ms: Option<u64>) -> PortResult<RunOutput>;
+    fn run(&self, spec: &CommandSpec) -> PortResult<RunOutput>;
+    fn launch(&self, spec: &CommandSpec) -> PortResult<LaunchResult>;
+    fn wait(&self, child: u64) -> PortResult<RunOutput>;
     fn kill(&self, child: u64) -> PortResult<()>;
-    fn pid(&self, child: u64) -> PortResult<i64>;
-}
-
-pub struct CommandSpec {
-    pub shell: bool,
-    pub program: String,
-    pub args: Vec<String>,
-    pub cwd: Option<String>,
-    pub env: Vec<(String, String)>,
-    pub input: Option<String>,
-    pub timeout_ms: Option<u64>,
 }
 ```
 
-`Command`/`Child` 的语言类型在 `xulo-std`，trait 只接收 `CommandSpec` 与句柄 id。
+- **超时只有一处**：`CommandSpec.timeout`；`run`/`exec`/`launch` 的简写把参数写进 spec，
+  trait 方法不再另收 `timeout_ms`。
+- `launch` 返回 `LaunchResult { id, pid }`；语言 `Child::pid` 用保存的 `pid`，句柄消耗后
+  仍是事实。port 状态里不再重复存 pid。
+- `exit` 在宿主实现里先 flush stdout/stderr，再 `std::process::exit`；解释器在调用前
+  先把缓冲的 `print` 行写到 stdout。
+- 句柄 id 单调递增、永不复用；`wait` 后句柄标记为 spent，`kill`/`wait` 再调用都报
+  “child handle is spent”。
 
-### 5.6 `Http`
+### 5.7 `Http`（不是能力）
 
-**实现方式（2026-12-05）**：不新增 `http` 能力。`std::http` 按
-`signature-manifest.toml` 的声明只依赖 `net`，实现上通过 `&dyn Net` 打开 TCP、
-读写原始字节（`Net::read_bytes`）；HTTP 的解析与序列化仍留在 `xulo-std`。
-这与清单一致，也避免把协议层拆成第二个 socket 端口。
+`std::http` 的清单声明是 `capabilities = ["net"]`，因此**不新增 `Http` trait**。
+实现方式：
 
-`Server` 在 `xulo-std` 中只是 `net` 监听器句柄 + 绑定地址；`serve` 循环
-`tcp_accept`，把请求交给语言 handler，写回响应后关闭连接。`Date` 头仍由宿主
-时钟生成（`std::http` 的可选 `clock` 能力），缺失时不写该头。
+- `xulo-std::http::fetch/request` 接收 `&dyn Net`，用 `read_bytes` 做字节级解析；
+- `Server` 只是 `net` 监听器句柄 + 绑定地址；`serve(&dyn Net, handler)` 循环
+  `tcp_accept`，交给语言 handler，写回响应后关闭连接；
+- `Date` 头仍由宿主时钟生成（可选 `clock` 能力），缺失时不写。
 
-原先设想的 `Http` trait（`fetch`/`request`/`accept`/`respond`）**不引入**：
-它会把 HTTP 协议拆到 port，与清单的能力划分不一致。
-
----
-
-## 6. 错误模型
-
-- 宿主失败 → `PortError { message }` → `xulo-std` 包装成语言的 `Result::Err(Error(message: ...))`。
-- 能力缺失 → 在调用宿主 trait 之前由 `Capabilities::require_*` 返回
-  `MissingCapability` → 运行时/工具链报 `capability-unavailable`（无诊断码）。
-- `PortError` 不携带 span；span 由解释器的 native 调用点补上（当前多数 native 用 `0..0`）。
+设想过但**不采用**的 `Http` trait（`fetch`/`request`/`accept`/`respond`）会把 HTTP
+协议拆到 port，和清单的能力划分不一致。
 
 ---
 
-## 7. 阻塞与并发
+## 6. 错误语义
 
-- 所有 trait 方法按当前语义阻塞；`timeout_ms` 原样下传。
-- `std::time::sleep` 留在解释器的任务调度器（`timer` 条目），不进入 port。
-- `process` 的超时轮询目前在 `process.rs` 用 `Instant` + `sleep`；迁移后由 host 实现负责，
-  `Clock` 仍可用于可测试的轮询。
-- 取消/中断不引入；`Child::kill` 保持显式。
+宿主失败 → `PortError { message }` → `xulo-std` 包装成 `Result::Err(Error(message: ...))`。
+能力缺失 → `require_*` 返回 `MissingCapability` → `capability-unavailable`（无诊断码）。
+
+**需要保持的消息文本**（语言侧测试与示例依赖）：
+
+| 模块 | 文本（模板） |
+|---|---|
+| `fs` | `cannot {op} '{path}': {os error}`；`cannot stat '{path}': not a file or directory`；`cannot copy '{from}' onto its own source`；`cannot rename '{from}' onto itself`；`cannot walk '{path}': not a directory`；`cannot remove directory '{path}': not a directory (it is a symbolic link)`；`cannot set mode '{path}': mode {mode} outside 0 …= 4095` |
+| `os` | `cannot read environment variable '{name}': value is not valid UTF-8`；`cannot get current directory: {e}`；`cannot change directory to '{path}': {e}`；`cannot determine the home directory: `{var}` is not set`；`cannot determine the host name`；`cannot determine the user name: `{var}` is not set`；`cannot determine the executable path: {e}` |
+| `os`（std 校验） | `cannot set environment variable: name is empty`；`cannot set environment variable '{name}': name contains '='`；`... contains a NUL byte`；`unset` 同理 |
+| `io` | `cannot write to stdout/stderr: {e}`；`cannot flush stdout/stderr: {e}`；`cannot read from stdin: {e}`；`cannot read from stdin: invalid UTF-8 at byte N`；`std::io::read_n: max must be in 1..=16777216, found {max}` |
+| `net` | `socket handle {h} is not open`；`socket handle {h} is a listener, not a stream`；`socket handle {h} is a stream, not a listener`；`cannot resolve `{addr}`: {e}`；`cannot listen on `{addr}`: {e}`；`accept failed: {e}`；`accept timed out after {timeout:?} ms`；`cannot connect to `{addr}`: {e}`；`read size must be between 1 and 16777216, found {max}`；`read timed out after {timeout:?} ms`；`read failed: {e}`；`write timed out after {timeout:?} ms`；`write failed: {e}`；`shutdown failed: {e}`；`local_addr failed: {e}`；`peer_addr failed: {e}` |
+| `process` | `cannot run `{display}`: {e}`；``{display}` child handle is spent`；``{display}` child has already exited`；`cannot kill `{display}`: {e}`；`cannot wait for `{display}`: {e}`；``{display}` timed out after {ms} ms`；``{display}` output exceeds 16777216 bytes per stream` |
+
+`PortError` 不携带 span；span 由解释器的 native 调用点补（多数为 `0..0`）。
+
+---
+
+## 7. 阻塞、超时与时钟
+
+- 所有宿主操作阻塞；`net`/`http` 的调用级超时通过 trait 参数下传。
+- 子进程超时在 `HostProcess` 里用 `Instant` + 1 ms 轮询；**不注入 `Clock`**，
+  因为超时是 port 的内部实现细节，且 `Clock` 的测试替身会改变 `Instant` 语义。
+- `std::time::sleep` 留在解释器的任务调度器（timer 条目），不进入 port。
+- 取消/中断不引入；`Child::kill` 与 `sock_shutdown*` 是显式操作。
 
 ---
 
 ## 8. 句柄生命周期
 
-- `net` 与 `process` 的句柄由 port 内部注册表持有，语言层只看到 `u64`。
-- `sock_close`/`Child::kill`+`wait` 显式释放；迁移期间保持与现有测试一致。
-- port 被替换或丢弃时释放全部句柄；解释器退出时同样。
-- 跨句柄的 `Rc` 不进入语言值，避免泄漏到 GC。
+- `net` 与 `process` 的注册表是进程级 `Mutex<HashMap<..>>`；`Capabilities` 的
+  端口句柄本身是零大小包装，不持有状态。
+- id 由 `AtomicI64` / `AtomicU64` 单调分配，**永不复用**；关闭后的旧 id 不会
+  命中新连接/新子进程。
+- 释放是显式的：`sock_close`；`Child::wait`（或 `kill` + `wait`）。
+- **没有“port 被丢弃时自动释放”**：注册表不随 `Rc` 析构清空；进程退出时由 OS 回收。
+  解释器/测试若需要批量清理，应显式关闭。
+- `wait` 后 port 仍保留该子进程的状态（用于 `kill` 的 spent 判定和 pid 事实），
+  但不再接受第二次 `wait`。
 
 ---
 
-## 9. 迁移顺序与每步清单
+## 9. 迁移状态与验收
 
-按依赖从少到多：
+六个宿主模块全部完成；每步都保持：
 
-1. `os`（无句柄）
-2. `io`（标准流）
-3. `fs`（无句柄，但成员最多）
-4. `process`（子进程句柄）
-5. `net`（socket 句柄）
-6. `http`（组合 `net` + 可选 `clock`）
-
-每一步：
-
-1. 在 `xulo-port-api` 加 trait 与数据记录；
-2. 在 `xulo-port-host` 加宿主实现；
-3. `xulo-std` 的函数改成接收 `&dyn Trait`（或 `&Capabilities`），语义不变；
-4. 解释器的 native 从 `interp.capabilities()` 取能力；
-5. `xulo-std/src/host.rs` 的 AOT 路径接同一实现；
-6. 语义测试保持通过，新增“能力缺失 → capability-unavailable”用例；
-7. `host_boundary` 扫描扩到该模块：不得再出现直接宿主调用。
+- 解释器 native 从 `interp.capabilities()` 取能力，AOT 经 `xulo_port_host::{os,io,fs,process,net}()`；
+- `xulo-std/tests/host_boundary.rs` 守住：纯模块不碰宿主；已迁移模块不再直接调用
+  宿主 API；只有 `src/host.rs` 引用宿主 port；
+- 每个模块有“能力缺失 → `capability-unavailable`”测试与至少一个能力替身测试；
+- 现有语义测试的消息断言保持不变；
+- AOT differential 与 drift gate 全绿。
 
 ---
 
-## 10. 测试
+## 10. 已决定事项（原开放问题）
 
-- 每个宿主模块至少一个 port 测试替身（内存文件系统、假环境、假进程/网络）；
-- 保留现有 `tests/{fs,io,os,net,process,http}_semantics.rs` 作为端到端语义；
-- 新增能力缺失用例（`Capabilities::empty()` → `capability-unavailable`）；
-- AOT differential 与 drift gate 必须保持绿色；
-- 源扫描：宿主模块只出现 trait 调用，不出现 `std::fs`/`std::process` 等。
+1. **`FileStat`/`CommandSpec` 等数据记录放 `xulo-port-api`**；HTTP 的
+   `Request`/`Response` 留在 `xulo-std`（它们是语言类型，port 不感知协议）。
+2. **不引入 `Http` 能力**：`std::http` 通过 `net` 实现（§5.7）。
+3. **`exit` 返回 `!`**：宿主实现先 flush stdout/stderr；解释器额外先输出缓冲的
+   `print` 行。trait 对象上的 `!` 返回合法。
+4. **`process` 不使用 `Clock`**：超时用 `Instant` 轮询（§7）。
+5. **句柄类型**：`net` 用 `i64`（语言数值），`process` 用 `u64`；都单调递增、不复用。
+6. **数值类型**：`FileStat` 与 `set_times`/`set_mode` 统一为 `u64`（§4）。
+7. **pid 不再有第二个来源**：`LaunchResult.pid` 是唯一来源，trait 不提供
+   `pid(child)`，`Child::pid` 返回 launch 时保存的值。
 
 ---
 
-## 11. 开放问题
+## 11. 剩余开放项
 
-1. `FileStat`/`HttpRequest` 等数据记录放 `xulo-port-api` 还是 `xulo-std`？本稿放在 API，
-   只有 `http` 的借用视图留在 std。
-2. `Http` 是否直接复用 `Net` 的句柄，还是完全独立？本稿独立，宿主实现可内部复用。
-3. `process::exit` 返回 `!` 在 trait 中是否可行？Rust 允许，宿主实现直接调用 `std::process::exit`。
-4. 超时轮询是否改用 `Clock`（可测试）还是保留 `Instant`？倾向 `Clock`，但会多一次动态分派。
-5. 迁移期 `xulo-std` 是否允许同时保留旧签名（默认宿主）与能力参数版本？倾向不保留，
-   一次性改完一个模块，避免双份语义。
+1. **hostless/bare-metal port**（ADR Phase 5）：`memory`/`clock`/`entropy` 的实现与
+   入口/panic 语义，另行提案。
+2. **路径沙箱**：`fs` 的根目录限制、`process` 的命令白名单；当前明确为非目标。
+3. **异步 I/O**：阻塞模型下的 `timeout` 轮询是否有更高效实现。
+4. **句柄表增长**：`process` 保留 spent 状态（pid 事实）会让表随 launch 次数增长；
+   若将来需要，可加“已收集句柄”的压缩策略，但不得复用 id。
