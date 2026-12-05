@@ -2,13 +2,19 @@
 //! capability that gates each host member.
 
 use xulo_std_face::{
-    Profile, STD_LINE, STD_VERSION, member_capability, module_info, resource_for_member,
+    Profile, STD_LINE, STD_VERSION, kernel_range, member_capability, module_info,
+    resource_for_member,
 };
 
 #[test]
 fn the_release_fixes_one_std_line() {
     assert!(STD_VERSION.starts_with(STD_LINE), "{STD_VERSION} not in {STD_LINE}");
     assert_eq!(STD_LINE.split('.').count(), 2);
+}
+
+#[test]
+fn the_manifest_declares_the_kernel_range() {
+    assert_eq!(kernel_range(), Some(">=0.1.0, <0.2.0"));
 }
 
 #[test]

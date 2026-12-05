@@ -6,6 +6,7 @@ use xulo_compiler::aot::{AotBackend, BuildProfile};
 use xulo_core::error::XuloError;
 
 use crate::capabilities;
+use crate::compat;
 use crate::edition;
 use crate::manifest;
 
@@ -420,6 +421,7 @@ fn build(
     profile_name: &str,
     requested_backend: Option<&str>,
 ) -> Result<ExitCode, String> {
+    compat::check()?;
     let targets = resolve_targets(file, package, Mode::All { all })?;
     let profile = capabilities::Profile::parse(profile_name)
         .ok_or_else(|| format!("unknown profile `{profile_name}`; use `host` or `hostless`"))?;
@@ -470,6 +472,7 @@ fn run_project(
     package: Option<&str>,
     profile_name: &str,
 ) -> Result<ExitCode, String> {
+    compat::check()?;
     let targets = resolve_targets(file, package, Mode::Run)?;
     let [target] = targets.as_slice() else {
         return Err("run requires exactly one package".to_string());
@@ -489,6 +492,7 @@ fn test_project(
     all: bool,
     profile_name: &str,
 ) -> Result<ExitCode, String> {
+    compat::check()?;
     let targets = resolve_targets(file, package, Mode::All { all })?;
     let profile = capabilities::Profile::parse(profile_name)
         .ok_or_else(|| format!("unknown profile `{profile_name}`; use `host` or `hostless`"))?;
@@ -512,6 +516,7 @@ fn check_project(
     all: bool,
     profile_name: &str,
 ) -> Result<ExitCode, String> {
+    compat::check()?;
     let targets = resolve_targets(file, package, Mode::All { all })?;
     let profile = capabilities::Profile::parse(profile_name)
         .ok_or_else(|| format!("unknown profile `{profile_name}`; use `host` or `hostless`"))?;

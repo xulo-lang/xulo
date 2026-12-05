@@ -18,6 +18,22 @@ pub const STD_LINE: &str = "0.1";
 /// The default std version shipped with this compiler release.
 pub const STD_VERSION: &str = "0.1.0";
 
+/// The kernel compatibility range the manifest declares (`kernel = "..."`),
+/// if the field has landed (manifest format 2).
+pub fn kernel_range() -> Option<&'static str> {
+    static RANGE: OnceLock<Option<String>> = OnceLock::new();
+    RANGE
+        .get_or_init(|| {
+            MANIFEST.lines().find_map(|raw| {
+                let line = raw.trim();
+                let rest = line.strip_prefix("kernel")?.trim_start();
+                let value = rest.strip_prefix('=')?.trim();
+                Some(unquote(value))
+            })
+        })
+        .as_deref()
+}
+
 /// The std manifest, compiled into the binary. Builds already require the
 /// `std-spec` submodule (`xulo-semantic` includes the same file).
 const MANIFEST: &str = include_str!(concat!(

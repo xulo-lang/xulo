@@ -433,12 +433,17 @@ D5 的测试全部通过；`examples/macros/macros.xulo` 无输出变化。
 
 ## 8. 批次 6：兼容矩阵（§5.2–§5.5，Phase 4）
 
-**阻塞项**：`std-spec` 清单加入 `kernel` 兼容范围（跨仓库 `changes/` 提案）。
-未落地前不排期。
+**前置**：已完成。`std-spec` 的 `add-kernel-compat-range` 已接受
+（`7156d72`），清单为 format 2 + `kernel = ">=0.1.0, <0.2.0"`；本仓库的子模块指针
+已更新到该提交。
 
-**进度（2026-12-05）**：6a 已完成——`xulo-std-face::{STD_LINE, STD_VERSION}` 固定本 release 的
-默认 std 线，`xupm --version` 输出 `xupm <版本>` 与 `std 0.1`，`crates/xupm/tests/cli.rs`
-有集成测试。6b（读取清单的 kernel 范围并在范围外报错）仍等跨仓库字段。
+**进度（2026-12-05）**：6a + 6b 已完成。
+
+- 6a：`xulo-std-face::{STD_LINE, STD_VERSION}` 固定默认 std 线，`xupm --version`
+  输出 `xupm <版本>` 与 `std 0.1`。
+- 6b：`xulo-std-face::kernel_range()` 读取清单范围；`xupm::compat` 在
+  `build`/`run`/`test`/`check` 前校验，范围外报 `std-incompatible` 工具链错误；
+  测试覆盖范围边界与 `(MAJOR, MINOR, PATCH)` 元组比较。
 
 1. 编译器 release 固定默认 std 版本（构建时常量）。
 2. `xupm` 读取 kernel 版本与清单范围；范围不含当前编译器时报 `xupm` 错误
@@ -454,12 +459,14 @@ D5 的测试全部通过；`examples/macros/macros.xulo` 无输出变化。
 已完成（本分支）：
 
 - ADR §7.2 的“本地分支，待合并”改为已合并并归档；
-- ADR 头部兼容表说明改为“仍列 0.1.x，更新需单独的 `std-spec` 变更，F4 只覆盖 platform profiles”。
+- ADR 头部基线更新为 `std-spec` 0.1.0 兼容表（language 0.2.x、kernel 范围，
+  `std-spec@7156d72`）；
+- `std-spec` 的 `add-kernel-compat-range` 已接受并合入 `main`（`7156d72`）：
+  清单 format 2 + `kernel = ">=0.1.0, <0.2.0"`，README §2 规则与表格，
+  校验器解析/交叉检查/`--emit` 保留；本仓库子模块指针已更新到该提交。
 
 未完成：
 
-- `std-spec`：清单加 kernel 兼容范围（批次 6 阻塞项）；
-- `std-spec`：§2 兼容表更新；
 - `spec`：`Time::`/`Task::`/`Math::` 旧名移除后清理沙箱表；
 - **清单资源标签核对（批次 1 前置）**：已核对模块字段
   `profile`/`capabilities`/`optional_capabilities` 与成员字段 `capability`

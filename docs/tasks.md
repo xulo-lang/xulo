@@ -3,7 +3,7 @@
 - **Status**: Living checklist
 - **Date**: 2026-11-17
 - **Companion document**: [`stage1-readiness.md`](stage1-readiness.md) — rationale, evidence, and gate definitions
-- **Normative sources**: `spec@d2ad42d` and `std-spec@b3fa0b2`, as pinned by this repository
+- **Normative sources**: `spec@d2ad42d` and `std-spec@7156d72`, as pinned by this repository
 - **Scope**: the executable checklist for making stage 0 host-ready and bootstrapping stage 1
 
 This file is the execution view of `stage1-readiness.md`. The readiness document
@@ -157,7 +157,7 @@ package or out-of-scope section that tracks it.
 Priority P0 · needed by Gate 1/2 · source: `stage1-readiness.md` §7 WP0, §6.9
 
 - [x] **T7** Add a CI check that `git submodule status` matches the pinned
-      `spec@d2ad42d` and `std-spec@b3fa0b2` commits.
+      `spec@d2ad42d` and `std-spec@7156d72` commits.
       `crates/xulo-cli/tests/submodule_pins.rs`.
 - [x] **T3a** Add a conformance runner that extracts `// ok` blocks from the
       pinned specification and runs them through stage 0.
