@@ -214,7 +214,7 @@ xupm upgrade
 
 # 新建、edition 与临时版本
 xupm new <path>                 # 写入当前最新 edition
-xupm +<ver> build               # 临时指定实现版本，不写 lock
+xupm build --xulo-version <ver> # 临时指定实现版本，不写 lock
 xupm edition                    # 显示 current / available，及缺省解析结果
 xupm edition diff <a> <b>       # 列出破坏性变更
 xupm edition set <year>         # 显式迁移
@@ -228,11 +228,11 @@ xupm edition set <year>         # 显式迁移
   `toolchain-not-installed`；没有单独的 `install` 命令。
 - 通过系统包管理器安装的 xupm，`xupm upgrade` 打印对应包管理器的升级命令，
   不自行替换二进制。
-- `xupm xulo upgrade` 写入当前项目的 `[impl]`；`xupm +<ver> build` 只覆盖本次
-  调用，不写 lock。
-- **版本的三个入口互不重叠**：`edition` 给范围，lock 记结果，`+<ver>` 做一次性
-  覆盖。全局默认固定为“最新已安装版本”，不提供修改命令，避免全局状态与项目
-  lock 互相矛盾。
+- `xupm xulo upgrade` 写入当前项目的 `[impl]`；`--xulo-version <ver>` 只覆盖
+  本次调用，不写 lock，并与 `--locked` 互斥。
+- **版本的三个入口互不重叠**：`edition` 给范围，lock 记结果，`--xulo-version`
+  做一次性覆盖。全局默认固定为“最新已安装版本”，不提供修改命令，避免全局状态
+  与项目 lock 互相矛盾。
 - `xupm xulo use` 校验目标版本支持项目的所有 edition；不支持时报
   `edition-unsupported`，不写 lock。
 
