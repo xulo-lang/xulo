@@ -119,6 +119,19 @@ fn migrated_host_modules_use_only_the_port() {
             "process.rs must not reference `{needle}`; it goes through the `process` capability"
         );
     }
+    let net = source("net.rs");
+    for needle in [
+        "TcpListener",
+        "TcpStream",
+        "ToSocketAddrs",
+        "std::thread",
+        "xulo_port_host",
+    ] {
+        assert!(
+            !net.contains(needle),
+            "net.rs must not reference `{needle}`; it goes through the `net` capability"
+        );
+    }
 }
 
 #[test]

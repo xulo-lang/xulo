@@ -11,14 +11,16 @@ use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use xulo_port_api::{
-    Capabilities, Clock, Entropy, Fs, Io, MissingCapability, Os, PortError, PortResult, Process,
-    Stream,
+    Capabilities, Clock, Entropy, Fs, Io, MissingCapability, Net, Os, PortError, PortResult,
+    Process, Stream,
 };
 
 mod fs;
 pub use fs::HostFs;
 mod process;
 pub use process::HostProcess;
+mod net;
+pub use net::HostNet;
 
 /// The host wall clock and monotonic baseline.
 #[derive(Clone, Copy, Debug, Default)]
@@ -344,6 +346,11 @@ pub fn process() -> Rc<dyn Process> {
     Rc::new(HostProcess)
 }
 
+/// The host TCP socket capability. All instances share one socket registry.
+pub fn net() -> Rc<dyn Net> {
+    Rc::new(HostNet)
+}
+
 /// Every capability the host supplies.
 pub fn capabilities() -> Capabilities {
     Capabilities::empty()
@@ -353,4 +360,5 @@ pub fn capabilities() -> Capabilities {
         .with_io(io())
         .with_fs(fs())
         .with_process(process())
+        .with_net(net())
 }

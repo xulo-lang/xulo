@@ -102,6 +102,12 @@ trait 只传借用视图，见 §5.6）。
 
 ## 5. 能力 trait
 
+> **实现注记（2026-12-05）**：实际定义以 `xulo-port-api` 为准。与下方设计初稿的差异：
+> `net` 句柄沿用语言的数值类型 `i64`；`process` 句柄是 `u64`，超时放在
+> `CommandSpec.timeout` 里，`launch` 返回 `LaunchResult { id, pid }`；
+> `read` 返回 `PortResult<Option<String>>`（EOF 是 `None`），`write` 返回
+> `PortResult<i64>`（写入字节数）。
+
 签名以 `std-spec/signature-manifest.toml` 的成员为准；下面给出 trait 方法，
 省略与语言成员同名但仅做类型转换的糖。
 

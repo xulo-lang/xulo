@@ -10,7 +10,7 @@ use std::rc::Rc;
 use xulo_parser::parse_program;
 use xulo_port_api::{
     Capabilities, Clock, CommandSpec, Entropy, FileStat, Fs, Io, LaunchResult,
-    MissingCapability, Os, PortResult, Process, RunOutput, Stream,
+    MissingCapability, Net, Os, PortResult, Process, RunOutput, Stream,
 };
 use xulo_runtime::interpreter::Interpreter;
 
@@ -616,6 +616,109 @@ fn main() {
     assert!(
         err.message
             .contains("capability-unavailable: std::process::run requires the process capability"),
+        "{}",
+        err.message
+    );
+}
+
+/// A tiny TCP double: one listen handle and one stream handle.
+struct FakeNet;
+
+impl Net for FakeNet {
+    fn tcp_listen(&self, _addr: &str) -> PortResult<i64> {
+        Ok(7)
+    }
+
+    fn tcp_accept(&self, _listener: i64, _timeout_ms: Option<u64>) -> PortResult<i64> {
+        Ok(8)
+    }
+
+    fn tcp_connect(&self, _addr: &str, _timeout_ms: Option<u64>) -> PortResult<i64> {
+        Ok(9)
+    }
+
+    fn read(
+        &self,
+        _handle: i64,
+        _max: usize,
+        _timeout_ms: Option<u64>,
+    ) -> PortResult<Option<String>> {
+        Ok(Some("fake data".to_string()))
+    }
+
+    fn write(&self, _handle: i64, text: &str, _timeout_ms: Option<u64>) -> PortResult<i64> {
+        Ok(text.len() as i64)
+    }
+
+    fn shutdown(&self, _handle: i64) -> PortResult<()> {
+        Ok(())
+    }
+
+    fn shutdown_write(&self, _handle: i64) -> PortResult<()> {
+        Ok(())
+    }
+
+    fn close(&self, _handle: i64) -> PortResult<()> {
+        Ok(())
+    }
+
+    fn local_addr(&self, handle: i64) -> PortResult<String> {
+        Ok(format!("fake:{handle}"))
+    }
+
+    fn peer_addr(&self, handle: i64) -> PortResult<String> {
+        Ok(format!("peer:{handle}"))
+    }
+}
+
+#[test]
+fn the_net_capability_drives_std_net() {
+    let out = run(
+        r#"
+fn main() {
+  match std::net::tcp_listen("127.0.0.1:0") {
+    Result::Ok(handle) => {
+      print(handle)
+      match std::net::sock_local_addr(handle) {
+        Result::Ok(addr) => print(addr),
+        Result::Err(e) => print(e.message),
+      }
+      match std::net::sock_read(handle, 16) {
+        Result::Ok(text) => print(text ?? "eof"),
+        Result::Err(e) => print(e.message),
+      }
+    },
+    Result::Err(e) => print(e.message),
+  }
+}
+"#,
+        Capabilities::empty().with_net(Rc::new(FakeNet)),
+    )
+    .expect("run");
+    assert_eq!(
+        out,
+        vec!["7".to_string(), "fake:7".to_string(), "fake data".to_string()]
+    );
+}
+
+#[test]
+fn missing_net_is_capability_unavailable() {
+    let err = run(
+        r#"
+fn main() {
+  match std::net::tcp_listen("127.0.0.1:0") {
+    Result::Ok(_) => print("ok"),
+    Result::Err(e) => print(e.message),
+  }
+}
+"#,
+        Capabilities::empty(),
+    )
+    .expect_err("net is missing");
+    assert_eq!(err.code(), "");
+    assert!(
+        err.message
+            .contains("capability-unavailable: std::net::tcp_listen requires the net capability"),
         "{}",
         err.message
     );

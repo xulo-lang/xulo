@@ -235,6 +235,25 @@ pub struct LaunchResult {
     pub pid: u64,
 }
 
+/// The TCP socket capability (`std::net`). Sockets are opaque numeric
+/// handles owned by the port: a foreign, closed, or never-opened handle is a
+/// clean error, and `close` releases it.
+pub trait Net {
+    fn tcp_listen(&self, addr: &str) -> PortResult<i64>;
+    fn tcp_accept(&self, listener: i64, timeout_ms: Option<u64>) -> PortResult<i64>;
+    fn tcp_connect(&self, addr: &str, timeout_ms: Option<u64>) -> PortResult<i64>;
+    /// Up to `max` bytes decoded lossily; `None` at end of stream.
+    fn read(&self, handle: i64, max: usize, timeout_ms: Option<u64>)
+        -> PortResult<Option<String>>;
+    /// Write every byte; returns the byte count.
+    fn write(&self, handle: i64, text: &str, timeout_ms: Option<u64>) -> PortResult<i64>;
+    fn shutdown(&self, handle: i64) -> PortResult<()>;
+    fn shutdown_write(&self, handle: i64) -> PortResult<()>;
+    fn close(&self, handle: i64) -> PortResult<()>;
+    fn local_addr(&self, handle: i64) -> PortResult<String>;
+    fn peer_addr(&self, handle: i64) -> PortResult<String>;
+}
+
 /// The process capability (`std::process`): process control and child
 /// processes. Handles are port-owned ids whose lifetime is explicit
 /// (`wait`/`kill`), never RAII across the language boundary.
@@ -288,6 +307,7 @@ pub struct Capabilities {
     io: Option<Rc<dyn Io>>,
     fs: Option<Rc<dyn Fs>>,
     process: Option<Rc<dyn Process>>,
+    net: Option<Rc<dyn Net>>,
 }
 
 impl Capabilities {
@@ -332,6 +352,12 @@ impl Capabilities {
         self
     }
 
+    /// Add the TCP socket capability.
+    pub fn with_net(mut self, net: Rc<dyn Net>) -> Self {
+        self.net = Some(net);
+        self
+    }
+
     /// The clock source, if this target supplies one.
     pub fn clock(&self) -> Option<&dyn Clock> {
         self.clock.as_deref()
@@ -360,6 +386,11 @@ impl Capabilities {
     /// The process capability, if this target supplies one.
     pub fn process(&self) -> Option<&dyn Process> {
         self.process.as_deref()
+    }
+
+    /// The TCP socket capability, if this target supplies one.
+    pub fn net(&self) -> Option<&dyn Net> {
+        self.net.as_deref()
     }
 
     /// The clock source or the capability it is missing.
@@ -395,5 +426,10 @@ impl Capabilities {
     pub fn require_process(&self) -> Result<&dyn Process, MissingCapability> {
         self.process()
             .ok_or(MissingCapability { capability: "process" })
+    }
+
+    /// The TCP socket capability or the capability it is missing.
+    pub fn require_net(&self) -> Result<&dyn Net, MissingCapability> {
+        self.net().ok_or(MissingCapability { capability: "net" })
     }
 }
