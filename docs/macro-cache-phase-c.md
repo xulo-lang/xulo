@@ -84,7 +84,8 @@
 package tree.”。本提案把它理解为**失效与正确性作用域**（条目只对同一包树、同一完整
 键有效），而不是禁止跨编译持久化；但这是规范性解释。进入 C1 前必须与 spec 维护者
 确认。对应 OpenSpec 提案：`spec` 仓库 `changes/add-macro-cache-persistence/`
-（状态 `proposed`）。
+（状态 `proposed`，提交 `a7f9e9a`）。它尚未并入 xulo 的 pinned spec；接受后再更新
+submodule pin 与 readiness 基线。
 
 建议在 `spec/builtins/cache.md` 增加一段（措辞供评审）：
 
