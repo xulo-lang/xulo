@@ -1,4 +1,4 @@
-# 宏展开缓存：相位 C（磁盘缓存）提案（v5）
+# 宏展开缓存：相位 C（磁盘缓存）提案（v6）
 
 **状态**：提案（待评审，未实现）
 **日期**：2026-12-06
@@ -10,6 +10,12 @@
 > 通过环境变量显式开启；缓存只复用 AST，**从不执行缓存内容**；条目按
 > `(可执行文件哈希, compile date)` 隔离，文件名与校验使用 SHA-256；写入原子化，
 > 任何损坏、版本不符、观察不匹配都退化为 miss。安全评审通过前不默认开启。
+
+> **v6 修订（文档口径）**：
+> 1. 清理与 `last-used` 统一为“每个 `MacroCache` 实例最多一次”，不再混用“进程内
+>    最多一次”。
+> 2. 损坏条目删除前用**文件标识**确认（Unix `dev + inode`；Windows 卷序列号 +
+>    文件索引）；标识不可用时才退回 size/mtime。
 
 > **v5 修订（v4 复审）**：
 > 1. 损坏条目的删除只在 `write` 模式；`readonly` 只返回 miss，不修改/删除任何文件。
@@ -334,7 +340,8 @@ macro-cache/
 ```
 
 - 不放进项目目录，避免污染 VCS 与工作树。
-- **清理只在 `write` 模式执行**（进程内最多一次）；`readonly` 不删除任何文件。
+- **清理只在 `write` 模式执行**（每个 `MacroCache` 实例最多一次）；`readonly` 不删除
+  任何文件。
   - 当前 build：删除超过 `XULO_MACRO_CACHE_DAYS`（默认 14）的日期目录；当前 build
     总量超过 `XULO_MACRO_CACHE_BUILD_SIZE`（默认 256 MiB）时按日期从旧到新裁剪。
   - 其他 build：每个 build 目录维护一个 `last-used` 标记。**刷新时机**：每个
@@ -451,9 +458,10 @@ return None
 ```
 
 - 任何 IO/格式/校验/解码错误都视为 miss。**损坏条目的删除只在 `write` 模式**；
-  `readonly` 下只返回 miss，不修改、不删除任何文件。删除前重新读取文件元数据
-  （大小与 mtime）并与校验时比较；若已变化则**不删除**，只返回 miss。接受“删除与
-  重写竞争时最多多一次 miss”的语义。
+  `readonly` 下只返回 miss，不修改、不删除任何文件。删除前用**文件标识**确认是
+  校验时的同一个文件：Unix 比较 `dev + inode`，Windows 比较卷序列号 + 文件索引；
+  标识不可用时退回 size + mtime。已变化或无法确认则**不删除**，只返回 miss。检查与
+  删除之间仍有极短竞争，接受“最多多一次 miss”的语义。
 - **负缓存**：一次编译内记住“查过但不存在/不可用”的键，避免重复 stat/read。
 - 命中后把条目放入进程内 `MacroCache`，后续调用不再读盘。
 - 输出 AST 的 span 做**基本合理性校验**：`start <= end`、
@@ -664,7 +672,8 @@ disk_build_id_elapsed
 - 相对 `XULO_MACRO_CACHE_DIR` → 按当前工作目录转为绝对路径；根目录缺失/不可创建
   → `disk_disabled`，编译继续。
 - `last-used` 通过临时文件 + rename 写入；rename 失败不影响编译。
-- 损坏条目在“校验后、删除前”被替换（size/mtime 变化）→ 不删除，只返回 miss。
+- 损坏条目在“校验后、删除前”被替换（文件标识变化；不可用时 size/mtime）→ 不删除，
+  只返回 miss。
 
 **性能**
 
@@ -752,9 +761,10 @@ disk_build_id_elapsed
    创建时，禁用磁盘层并计入 `disk_disabled`（不 panic，不影响编译）。
 3. **`last-used` 写入**：先写同目录临时文件，再原子 rename 到 `last-used`；失败
    静默跳过。该标记只在 `write` 模式、每 `MacroCache` 实例最多刷新一次。
-4. **损坏条目的删除**：`write` 模式下删除前重新读取文件元数据（大小与 mtime）并与
-   校验时比较；若已变化则**不删除**，只返回 miss。接受“删除与重写竞争时最多多一次
-   miss”的语义；`readonly` 下从不删除。
+4. **损坏条目的删除**：`write` 模式下删除前用**文件标识**确认是校验时的同一文件：
+   Unix `dev + inode`，Windows 卷序列号 + 文件索引；标识不可用时退回 size + mtime。
+   已变化或无法确认则**不删除**，只返回 miss。检查与删除之间仍有极短竞争；接受
+   “最多多一次 miss”的语义。`readonly` 下从不删除。
 
 ### 10.3 外部阻塞
 
@@ -777,7 +787,8 @@ disk_build_id_elapsed
   标记也不自动删除；`last-used` 原子写入；
 - 非法 `XULO_MACRO_CACHE_DISK` 值只关闭并警告一次；相对缓存目录按 CWD 解析；根目录
   不可用时 `disk_disabled` 且编译继续；
-- 损坏条目在删除前被替换时不会被误删（最多多一次 miss）；
+- 损坏条目在删除前被替换时不会被误删（用文件标识确认；不可用时 size/mtime；最多
+  多一次 miss）；
 - Windows 长路径与 reparse point 打开失败只导致 miss；
 - 缓存读路径除目标条目与每 `MacroCache` 实例一次的 `last-used` 外无其他 I/O，且不
   执行任何缓存内容，安全评审清单逐项通过；
