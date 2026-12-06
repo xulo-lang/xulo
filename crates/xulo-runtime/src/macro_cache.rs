@@ -14,6 +14,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
+use std::time::Duration;
 
 use xulo_core::ast::Program;
 
@@ -105,6 +106,17 @@ pub struct CacheStats {
     pub misses: u64,
     pub uncacheable: u64,
     pub evictions: u64,
+}
+
+/// One compilation's macro-cache metrics. The compiler exposes this on the
+/// loaded package so callers can log hit rates and expansion time without the
+/// cache affecting language output.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MacroCacheReport {
+    pub enabled: bool,
+    pub stats: CacheStats,
+    /// Wall time spent in the macro-expansion pass.
+    pub elapsed: Duration,
 }
 
 /// The kinds of module-context query a macro can make (`ast::lookup_*` and

@@ -380,6 +380,36 @@ fn cross_module_macros_expand_through_use() {
 }
 
 #[test]
+fn macro_cache_metrics_are_reported() {
+    let dir = temp_pkg("macro_cache_metrics");
+    write(
+        &dir,
+        "main.xulo",
+        r#"
+        #[macro]
+        fn answer(input: ast::FunctionInput): Result<ast::FunctionOutput, ast::MacroFailure> {
+            return Result::Ok(ast::FunctionOutput(expr: (ast::quote! { 1 })[0]))
+        }
+
+        fn main() {
+            print(answer!())
+        }
+        "#,
+    );
+    let loaded = load_pkg(&dir).unwrap();
+    let report = loaded.macro_cache;
+    // A macro was expanded. When the cache is enabled (the default) the
+    // invocation is at least looked up; a disabled cache reports zero counters.
+    if report.enabled {
+        assert!(
+            report.stats.hits + report.stats.misses > 0,
+            "expected a lookup: {report:?}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn private_macro_import_is_e0602() {
     let dir = temp_pkg("macro_private");
     write(

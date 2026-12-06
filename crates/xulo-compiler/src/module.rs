@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use xulo_core::ast::{ExportItem, PathHead, Program, Statement, UseDecl, UseTarget};
 use xulo_core::error::{ErrorKind, XuloError};
-use xulo_kernel::macro_cache::{ExpansionWorld, MacroCache, ModuleProgram};
+use xulo_kernel::macro_cache::{ExpansionWorld, MacroCache, MacroCacheReport, ModuleProgram};
 use xulo_kernel::macro_system::{ExpansionContext, MacroDef, collect_macros, expand_program_in};
 use xulo_semantic::{
     AnalysisResult, Capabilities, FaceKind, FaceName, ModuleFace, ModuleWorld, UseBinding,
@@ -60,6 +60,8 @@ pub struct LoadedModules {
     /// Faces, manifest path names, and initialization order, as the checker
     /// and the runtime see them.
     pub world: ModuleWorld,
+    /// Macro-expansion cache counters and wall time for this load.
+    pub macro_cache: MacroCacheReport,
 }
 
 impl LoadedModules {
@@ -171,13 +173,14 @@ pub fn load_with_capabilities(
     // final world is rebuilt after expansion so generated declarations are
     // part of every module's interface.
     let raw_world = build_world(&loader)?;
-    expand_macros(&mut loader, &raw_world)?;
+    let macro_cache = expand_macros(&mut loader, &raw_world)?;
     let mut world = build_world(&loader)?;
     world.capabilities = capabilities.clone();
     Ok(LoadedModules {
         modules: loader.modules,
         entry: entry_idx,
         world,
+        macro_cache,
     })
 }
 
@@ -429,7 +432,8 @@ struct ModuleMacros {
 /// (spec `modules/import-export.md`). Runs after preliminary faces exist and
 /// before the final world is built, so generated declarations join the
 /// interface.
-fn expand_macros(loader: &mut Loader, world: &ModuleWorld) -> Result<(), XuloError> {
+fn expand_macros(loader: &mut Loader, world: &ModuleWorld) -> Result<MacroCacheReport, XuloError> {
+    let started = std::time::Instant::now();
     let mut macros: HashMap<String, ModuleMacros> = HashMap::new();
     for module in &loader.modules {
         let registry =
@@ -647,7 +651,12 @@ fn expand_macros(loader: &mut Loader, world: &ModuleWorld) -> Result<(), XuloErr
         )
         .map_err(|e| e.with_file(file))?;
     }
-    Ok(())
+    let report = MacroCacheReport {
+        enabled: macro_cache.borrow().is_enabled(),
+        stats: macro_cache.borrow().stats(),
+        elapsed: started.elapsed(),
+    };
+    Ok(report)
 }
 
 /// The identifiers of `pub fn`s carrying `#[macro]` — the macro names a

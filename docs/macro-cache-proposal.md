@@ -1,11 +1,16 @@
-# 宏展开缓存：实现提案（v9）
+# 宏展开缓存：实现提案（v10）
 
-**状态**：相位 B + 可达实现哈希已实现
-**日期**：2026-12-05
+**状态**：相位 B + 可达实现哈希 + 每次编译度量已实现
+**日期**：2026-12-06
 **关联**：`spec/builtins/cache.md`（规范已接受）、`spec/builtins/execution.md`、
 `docs/stdlib-layering.md` §5.4、§7.2
 **范围**：`xulo-runtime` 的宏展开器（`crates/xulo-runtime/src/macro_system.rs`）及其
 在 `xulo-compiler` 的调用方
+
+> **v10 修订（度量）**：`LoadedModules.macro_cache` 暴露本次装载的
+> `MacroCacheReport { enabled, stats, elapsed }`，包含 hits/misses/uncacheable/
+> evictions 与宏展开墙钟时间。它只用于诊断与测试，不进入语言输出；跨构建累计
+> 仍留给相位 C。
 
 > **v9 修订（可达实现哈希）**：实现哈希从“全部模块”收紧为“定义模块 + 导入/当前
 > 模块”：`exec_base` 只注册定义模块，`ast::lookup_*` 只读 `ctx.base`，`use` 在运行时
@@ -21,12 +26,12 @@
 > 的保守下界）。带 imports 的兼容入口禁用缓存。
 
 > **v6 修订**：写清 `ModuleMacros.raw` 从 `Program` 改为 `Rc<Program>` 的所有构造点
-> （`module.rs:425`、`:455`、`:524`、`:547`、`:593`）；更正 `ModuleWorld` 的描述
-> ——它同样在展开前构建并被 `expand_macros` 使用（`module.rs:173`、`:493`），与
+> （`module.rs:428`、`:459`、`:528`、`:551`、`:597`）；更正 `ModuleWorld` 的描述
+> ——它同样在展开前构建并被 `expand_macros` 使用（`module.rs:175`、`:497`），与
 > `ExpansionWorld` 用途不同、保持分离。
 
 > **v3 修订（保留）**：`ExpansionWorld` 的完整性来自 `xulo-compiler::module::load` 在
-> `expand_macros` 之前完成整棵模块树的解析（`module.rs:174`）；哈希基于
+> `expand_macros` 之前完成整棵模块树的解析（`module.rs:176`）；哈希基于
 > **已解析**而非已检查的 AST，未解析的可达调用目标使宏不可缓存；实现哈希按模块
 > 计算一次、按 world 快照合并；实现哈希碰撞的“无声错误复用”写进风险；身份型结果
 > 动态标记不可缓存；用 `ExpansionContext` 收拢参数。
@@ -50,12 +55,12 @@
 - `QuotaState`（`:465`）记录 step/memory/depth 用量；`compile_date()` 在
   `macro_cache.rs`。
 - **装载顺序**：`load_with_capabilities` 先 `walk` 完整个模块树（`module.rs:127-164`），
-  再调用 `expand_macros`（`module.rs:174`）。因此展开开始时 `ExpansionWorld` 可以
+  再调用 `expand_macros`（`module.rs:176`）。因此展开开始时 `ExpansionWorld` 可以
   包含**全部**模块；此时模块是**已解析、未做类型检查**的 AST（检查在 `analyze` 里，
   晚于展开）。
 - **快照一致性**：执行与哈希都必须取**展开前**快照。`expand_with_registry` 在模块
   展开前用 `prepare_exec_program(program)` 克隆（`macro_system.rs:706`）；导入宏的
-  `exec_base` 来自 `module.rs:455` 的 `raw` 快照。实现时**只保留这一份快照**：
+  `exec_base` 来自 `module.rs:459` 的 `raw` 快照。实现时**只保留这一份快照**：
   `ExpansionWorld` 直接复用这些 `Rc<Program>`，`exec_base` 也指向它，不再另克隆。
 - 规范要求缓存对语言透明；一个包树的一次编译内可以复用，跨编译不要求持久化。
 
@@ -147,14 +152,14 @@ pub fn expand_program_in(
   `expand_program_in`（它看不到导入模块的完整 world），行为与现状一致。
 
 `ExpansionWorld` 由 `xulo-compiler::module::expand_macros` 创建一次，并且**复用**
-现有 `ModuleMacros.raw`（`module.rs:425` 的类型、`:455` 的 `module.program.clone()`）：
+现有 `ModuleMacros.raw`（`module.rs:428` 的类型、`:459` 的 `module.program.clone()`）：
 全系统只有**一份**展开前快照，`raw` 改为指向 `ExpansionWorld` 中同一个
 `Rc<Program>`（不再另克隆）。内容与边界：
 
-- **类型改动清单**：`ModuleMacros.raw: Program` → `Rc<Program>`（`module.rs:425`）；
-  构造点 `:455` 只做一次 `Rc::new(module.program.clone())` 并由 `ExpansionWorld`
-  复用；三处 `exec_base`（`:524`、`:547`、`:593`）从 `Rc::new(raw.clone())` 改为
-  `Rc::clone(&raw)`；`push_qualified`（`:590`）的参数改为 `&Rc<Program>`。
+- **类型改动清单**：`ModuleMacros.raw: Program` → `Rc<Program>`（`module.rs:428`）；
+  构造点 `:459` 只做一次 `Rc::new(module.program.clone())` 并由 `ExpansionWorld`
+  复用；三处 `exec_base`（`:528`、`:551`、`:597`）从 `Rc::new(raw.clone())` 改为
+  `Rc::clone(&raw)`；`push_qualified`（`:594`）的参数改为 `&Rc<Program>`。
 - **包含依赖包**：`load` 先 `walk` 声明依赖的根模块（`module.rs:127-155`），再装载
   入口（`:158-164`）；它们都在 `loader.modules` 里，宏可导入依赖包的宏/helper。
 - **不含 std**：依据 `docs/stdlib-layering.md` §5.4，`std` 是 Rust 实现
@@ -162,8 +167,8 @@ pub fn expand_program_in(
   `loader.modules` 里。它的实现随编译器发布，因此由键里的**编译器版本**覆盖。
 - **只有外部 face 的依赖**（无源码）没有 AST、也没有宏，不参与哈希。
 - **与 `ModuleWorld` 的关系**：`ModuleWorld` 由 `build_world(&loader)` 在
-  `module.rs:173` **展开前**构建（preliminary faces），并在 `expand_macros` 里用于
-  解析宏 `use`（`:493`）；`ExpansionWorld` 是同一时刻的程序快照。两者都在展开前
+  `module.rs:175` **展开前**构建（preliminary faces），并在 `expand_macros` 里用于
+  解析宏 `use`（`:497`）；`ExpansionWorld` 是同一时刻的程序快照。两者都在展开前
   存在、用途不同（faces vs programs），保持分离；若未来要合并必须显式做，不能隐式
   替换。
 
@@ -190,7 +195,7 @@ pub fn expand_program_in(
    只查询 `ctx.base`（当前模块的快照）；这两份程序就是展开结果能到达的全部代码。
    其他模块的改动不再使条目失效。
    - **完整性前提**：`load` 在展开前已 `walk` 完整个模块树（`module.rs:127-164`），
-     随后在 `:174` 调用展开；模块此时是**已解析** AST（类型检查在展开之后）。
+     随后在 `:176` 调用展开；模块此时是**已解析** AST（类型检查在展开之后）。
      world 含依赖包、**不含 std**（std 是 Rust 实现，见 §4.1）；std 的实现随编译器
      发布，由键里的编译器版本覆盖。实现哈希基于语法树而不是 checked body：规范说的
      “checked definition” 在此架构下用解析 AST 近似——任何改变函数体的编辑都会改变
@@ -271,8 +276,9 @@ Entry {
 
 - 环境变量 `XULO_MACRO_CACHE=0`（或 `false`）关闭；默认开启；
 - 默认上限 4096 条目 / 64 MiB（按近似字节）；超出时按插入顺序 FIFO 淘汰；
-- 统计 `hits`/`misses`/`uncacheable`/`evictions`，供测试和将来的 `--verbose`
-  读取；不进入语言输出。
+- 统计 `hits`/`misses`/`uncacheable`/`evictions` 与宏展开墙钟时间，通过
+  `LoadedModules.macro_cache`（`MacroCacheReport`）提供给调用方与测试；不进入语言
+  输出。跨构建累计/报告留给相位 C。
 
 ### 4.8 稳定哈希
 
@@ -314,11 +320,12 @@ Entry {
 - 上下文观察记录/重放/结构比较，查询过上下文的宏可以命中；
 - 嵌套 `ast::call_*` 的子宏独立缓存（父宏依赖调用结果，仍不可缓存）；
 - 缓存条目 4096 / 64 MiB 上限与 FIFO 淘汰；
-- 统计 `hits`/`misses`/`uncacheable`/`evictions`。
+- 统计 `hits`/`misses`/`uncacheable`/`evictions` 与展开耗时，并经
+  `LoadedModules.macro_cache` 暴露。
 
-**后续（可选）：度量与磁盘缓存**
+**后续（可选）：跨构建度量与磁盘缓存**
 
-- 跨模块/跨构建的命中率与耗时度量；
+- 多次编译/磁盘缓存的累计命中率与耗时；
 - **相位 C：磁盘缓存**：稳定哈希 + 强构建标识（git 提交哈希或构建 ID，**不能只用
   crate version**）、编译日期、可达 module 哈希；缓存目录、并发写、损坏恢复；单独的
   提案与安全评审（只复用 AST，不执行缓存内容）。
@@ -360,6 +367,8 @@ Entry {
     不同 `Rc` 实例视为一致。
 13. **嵌套缓存**：父宏调用 `ast::call_*` 时父宏不可缓存，子宏第二次命中，AST 不变。
 14. **容量**：上限为 1 时写入两条，最旧条目被淘汰，另一条仍命中；`evictions` 递增。
+15. **度量**：`LoadedModules.macro_cache` 报告 `enabled`、hits/misses/uncacheable/
+    evictions 与展开耗时；禁用时计数为零。
 
 ---
 
@@ -407,11 +416,11 @@ Entry {
 8. **快照一致性**：哈希与执行都用 `ExpansionWorld` 的展开前快照；导入宏的
    `exec_base` 也指向该快照，不使用展开后的 `loader.modules[idx].program`。全系统
    只有**一份**快照：`ModuleMacros.raw` 从 `Program` 改为 `Rc<Program>`
-   （`module.rs:425`、构造 `:455`），三处 `exec_base`（`:524`、`:547`、`:593`）与
-   `push_qualified`（`:590`）改成 `Rc::clone`。
+   （`module.rs:428`、构造 `:459`），三处 `exec_base`（`:528`、`:551`、`:597`）与
+   `push_qualified`（`:594`）改成 `Rc::clone`。
 9. **world 边界**：含依赖包（`walk` 先装载），不含 std（依据 ADR §5.4：std 是 Rust
    实现、`stdlib/` 未接入；std 由编译器版本键覆盖）。
-   `ModuleWorld`（`:173` 构建的 preliminary faces，`:493` 用于解析宏 `use`）与
+   `ModuleWorld`（`:175` 构建的 preliminary faces，`:497` 用于解析宏 `use`）与
    `ExpansionWorld`（程序快照）都在展开前存在、用途不同，保持分离，不隐式替换。
 
 **开放问题**
@@ -436,5 +445,6 @@ Entry {
 - 嵌套子宏可独立命中，父宏不因缓存改变结果；
 - 容量上限生效，淘汰后可继续正确展开；
 - 缓存禁用时行为与现状一致；
+- `LoadedModules.macro_cache` 提供命中/未命中/不可缓存/淘汰计数与展开耗时；
 - 不改变宏沙箱、quota、诊断码或 std 分层；
-- 有命中率/淘汰数据，足以评估后续是否进入磁盘缓存。
+- 有命中率/淘汰/耗时数据，足以评估后续是否进入磁盘缓存。
