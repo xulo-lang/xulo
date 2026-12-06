@@ -1,4 +1,4 @@
-# 宏展开缓存：相位 C（磁盘缓存）提案（v3）
+# 宏展开缓存：相位 C（磁盘缓存）提案（v4）
 
 **状态**：提案（待评审，未实现）
 **日期**：2026-12-06
@@ -10,6 +10,22 @@
 > 通过环境变量显式开启；缓存只复用 AST，**从不执行缓存内容**；条目按
 > `(可执行文件哈希, compile date)` 隔离，文件名与校验使用 SHA-256；写入原子化，
 > 任何损坏、版本不符、观察不匹配都退化为 miss。安全评审通过前不默认开启。
+
+> **v4 修订（第三轮评审）**：
+> 1. **exe 哈希成本 spike**：C0 已对现有 debug 二进制实测（18.1 MB → 18.3 ms
+>    热态，约 990 MB/s）；release 未构建但更小。结论：opt-in 磁盘层可接受；C1
+>    只做 Rust `sha2` 的复核，不再把“成本测量”作为 C1 前置。
+> 2. **`last-used` 时机**：采用“每进程最多刷新一次，仅 `write` 模式，且是读路径
+>    唯一例外”；`readonly` 不刷新、不自动删除。
+> 3. **统一预算**：编码与解码共用 200k 节点；单值 4 MiB；整个条目 8 MiB。写路径
+>    在写盘前按**完整条目**预计算字节/节点，写成功的条目一定能读。
+> 4. **Windows**：`FILE_FLAG_OPEN_REPARSE_POINT` + `MetadataExt::file_attributes()`
+>    常量即可，不需要 `windows-sys`；`libc` 仅用于 Unix `O_NOFOLLOW`。
+> 5. **长路径**：不默认加 `\\?\`；先把缓存根转为绝对路径，依赖标准库的 Windows
+>    长路径支持，用 >260 字符测试验证；失败再考虑前缀。
+> 6. **C1 拆分**：`refactor/macro-cache-sha256-postcard`（不动磁盘）与
+>    `feat/macro-cache-disk` 两个分支，符合“一个分支只做一件事”。
+> 7. 修正 “Debug/大二进制” 笔误；明确 `set_compile_date` 的签名变化。
 
 > **v3 修订（第二轮评审）**：
 > 1. **编码预算**：规范编码增加节点/字节上限，共享 DAG 不得指数展开；超限只放弃
@@ -188,8 +204,10 @@ git -C spec ls-tree -r --name-only a7f9e9a changes/add-macro-cache-persistence
   根目录/build/date 延迟打开一次。
 - **编译日期一致性**：`MacroCache` 只保留一个 `compile_date` 字段；键与磁盘目录都
   从它派生。`set_compile_date`（测试钩子）只允许在首次磁盘访问前调用；首次访问后
-  调用必须返回错误或要求新建 `MacroCache`。测试用 `MacroCache::with_compile_date`
-  构造，避免“键日期已变、目录未变”的状态。
+  调用返回错误。**签名变化**：从 `()` 改为
+  `Result<(), CompileDateLocked>`（`CompileDateLocked` 为零大小错误类型）；目前只有
+  测试调用它，C1a 同步更新。测试也可用 `MacroCache::with_compile_date` 构造，避免
+  “键日期已变、目录未变”的状态。
 
 ### 4.2 构建标识（build id）
 
@@ -207,16 +225,17 @@ git -C spec ls-tree -r --name-only a7f9e9a changes/add-macro-cache-persistence
   弱 id；这样最多失去复用，不会错误复用。
 - 测试可用 `MacroCache::with_build_id([u8; 32])` 注入固定值；生产路径不接受外部
   覆盖，避免开发 shell 固定 id 导致误复用。
-- **成本（C0 决策项）**：只在磁盘层启用时计算一次；默认（磁盘关闭）为零。Debug/
-  大二进制约几十到上百 MB，流式 SHA-256 可能给每次启动增加数百毫秒。C1 必须把这段
-  时间计入 `disk_build_id_elapsed` 并做基准；若小项目的编译收益被抵消，C0 可在以下
-  退路中重新选择：
+- **成本 spike（C0 已完成）**：在 Windows 上用 PowerShell/.NET SHA-256 对现有
+  debug 二进制流式计算：`xulo.exe` 18.1 MB → 热态 18.3 ms（min 18.0），
+  `xupm.exe` 25.1 MB → 25.3 ms，约 990 MB/s。release 二进制在本次审查的 checkout
+  中未构建，但通常更小，成本不会高于 debug。结论：opt-in 磁盘层可以接受；C1 用
+  Rust `sha2` 复核并记录 `disk_build_id_elapsed`，不再把“成本测量”列为 C1 前置。
+  若 C1 实测出现 >2× 回归，再评估以下退路：
   - （弱）`路径 + 文件大小 + mtime`：开销低，但 mtime 可被保留或伪造，理论上可能让
     不同构建共享 id；只能作为测量后的退路，并额外结合编译日期与版本字符串；
   - （强）构建时注入 `XULO_BUILD_ID`：需要可靠的 CI/构建脚本注入，且必须防止开发
     shell 固定值；只有在其可靠性高于 exe 哈希时采用；
-  - 不接受“便宜但不隔离构建”的方案。若 exe 哈希成本不可接受，在 C0 重新评审，
-    而不是静默忽略。
+  - 不接受“便宜但不隔离构建”的方案。
 - 动态库注意：当前编译器代码静态链接进可执行文件；若未来引入可热替换的动态编译器
   插件，需要把插件文件哈希也加入 build id。
 - 不采用 `git rev-parse HEAD` + `rustc` 组合作为主方案；它无法覆盖未提交改动，且
@@ -231,9 +250,17 @@ git -C spec ls-tree -r --name-only a7f9e9a changes/add-macro-cache-persistence
   - 观察结果：`postcard(CachedValue)`；
   - 输出：`postcard(CachedValue)`。
 - 键路径不再使用 `format!("{:?}")`；这解决跨构建不稳定与过度失效问题。
-- **编码预算**：模块/输入/观察/输出的规范编码都必须有节点与字节上限（建议 200k
-  节点 / 8 MiB）。共享 DAG（如 `[x, x]` 嵌套）不得指数展开；超限只放弃缓存，不改变
-  展开。磁盘条目上限检查发生在编码**之后**，因此编码器必须先有自己的预算。
+- **预算（统一单位）**：
+  - `MAX_VALUE_NODES = 200_000`：单个输入/观察/输出值在编码与解码时使用**同一**
+    节点计数（`encode_value` 与 `CachedValue` 共用）。
+  - `MAX_VALUE_BYTES = 4 MiB`：单个值的规范字节上限。
+  - `MAX_ENTRY_BYTES = 8 MiB`：完整条目文件上限，含 magic/header/key/input/
+    variants/checksum。
+  - 写路径在落盘前按**完整条目**预计算节点与字节；只有 `nodes <= MAX_VALUE_NODES`
+    且 `entry_len <= MAX_ENTRY_BYTES` 才写。读路径使用同一组上限，因此写成功的条目
+    一定能读，不会出现“写入成功、读取永久超限”的状态。
+  - 编码器的 per-value 预算只是早期拒绝；条目预检是权威。共享 DAG 不得指数展开；
+    超限只放弃缓存，不改变展开。
 - **模块指纹包含 span**：这是刻意的，因为 `ast::quote!` 的输出 span 来自定义模块
   源码；源码位置移动会改变生成 span，复用旧条目会违反 span 透明性。代价是注释/
   空白改动可能使整模块失效；C1 度量命中率，必要时再讨论更细的指纹（不能简单去掉
@@ -249,8 +276,9 @@ git -C spec ls-tree -r --name-only a7f9e9a changes/add-macro-cache-persistence
 ```
 
 - `<build-id-16>` 只取完整 32 字节 build id 的前 16 字节（32 个十六进制字符），
-  降低 Windows 260 字符路径限制的风险；完整 build id 仍在键和条目头部。若根目录
-  本身很长，Windows 上使用 `\\?\` 前缀。
+  降低 Windows 260 字符路径限制的风险；完整 build id 仍在键和条目头部。缓存根
+  若是相对路径，先转换为绝对路径；默认不加 `\\?\`（它会关闭路径规范化），依赖
+  标准库的 Windows 长路径支持，并用 >260 字符的测试路径验证；测试失败再考虑前缀。
 - 前 2 位分片避免单目录过大；文件名碰撞只造成覆盖/miss，完整键比较负责正确性。
 - 编译日期取 `MacroCache.compile_date`（UTC）；同一 `MacroCache` 内固定。
 - 输入包含 span 的 `file` 字符串，因此不同绝对路径不会共享条目；这是规范要求，
@@ -281,10 +309,13 @@ macro-cache/
 - **清理在磁盘层打开时尽力执行**（进程内最多一次）：
   - 当前 build：删除超过 `XULO_MACRO_CACHE_DAYS`（默认 14）的日期目录；当前 build
     总量超过 `XULO_MACRO_CACHE_BUILD_SIZE`（默认 256 MiB）时按日期从旧到新裁剪。
-  - 其他 build：每个 build 目录维护一个 `last-used` 标记（打开或写入时刷新）。
+  - 其他 build：每个 build 目录维护一个 `last-used` 标记。**刷新时机**：每个进程
+    最多刷新一次，且只在 `write` 模式；`readonly` 模式不刷新、也不自动删除任何
+    build（清理需要写权限）。这是读路径唯一的写例外；其余读操作只读取目标条目文件。
     删除 `last-used`（若缺失则用目录内最新文件 mtime，再缺失则用目录 mtime）超过
-    `XULO_MACRO_CACHE_BUILD_DAYS`（默认 30）的整个 build 目录。活跃 build 因写入
-    刷新标记，不会被误删。
+    `XULO_MACRO_CACHE_BUILD_DAYS`（默认 30）的整个 build 目录。活跃 build 因
+    `last-used` 刷新不会被误删；纯读取且超过 30 天的 build 会被清理，这是接受的
+    语义（下次写入会重建）。
   - 可选全局上限 `XULO_MACRO_CACHE_SIZE`（默认 1 GiB）：超过时从最旧的 build 目录
     开始裁剪，但**永不删除当前 build**。
 - 可执行文件哈希意味着每次重新链接都会产生新的 build 目录；按 `last-used` 清理
@@ -325,8 +356,10 @@ checksum         [u8; 32]     // SHA-256 of everything above
 - `kind` 当前写入 `type/function/variable/fields`；`current_span`/`span_of` 保留值
   但当前不写入（它们由输入覆盖）。读取端遇到未知/不支持的 `kind` 视为损坏。
 - `flags` 的未知非零位视为损坏。
-- 上限：文件 ≤ `XULO_MACRO_CACHE_MAX_ENTRY`（默认 8 MiB）、变体 ≤ 16、观察 ≤ 1024、
-  单字符串 ≤ 4 MiB、解码递归深度 ≤ 256、节点数 ≤ 1,000,000。超限即视为损坏。
+- 上限（**读写共用同一组单位**）：文件 ≤ `XULO_MACRO_CACHE_MAX_ENTRY`（默认 8 MiB）、
+  单值 ≤ 4 MiB、变体 ≤ 16、观察 ≤ 1024、单字符串 ≤ 4 MiB、解码递归深度 ≤ 256、
+  节点数 ≤ 200,000（与 `encode_value` 相同）。写路径按完整条目预检，超限即不写；
+  读路径使用同样的上限，因此写成功的条目一定能读。
 - `format_version` 变更时整体换目录/版本；不与旧格式混读。
 
 ### 4.6 编解码选择（建议）
@@ -343,9 +376,12 @@ checksum         [u8; 32]     // SHA-256 of everything above
   拒绝真正的环；与 `encode_value` 的修复保持一致。
 - 格式由 `postcard` 固定；所有长度由外层 frame 限制，解码时用有界 reader。
 - 新增依赖：`serde`（core，可选）、`postcard`、`sha2`（runtime）；Unix 的
-  `O_NOFOLLOW` 需要 `libc`（或硬编码常量），Windows 的
-  `FILE_FLAG_OPEN_REPARSE_POINT`/`windows-sys` 常量需要 `windows-sys`，二者按平台
-  条件依赖。相比手写整套 `Statement`/`Expression` 编解码，派生方案的维护面小得多。
+  `O_NOFOLLOW` 需要 `libc`（各平台常量不同，不能硬编码）。Windows 不需要额外
+  crate：用 `std::os::windows::fs::OpenOptionsExt::custom_flags` 传入
+  `FILE_FLAG_OPEN_REPARSE_POINT`（`0x0020_0000`），再用
+  `MetadataExt::file_attributes()` 检查 `FILE_ATTRIBUTE_REPARSE_POINT`
+  （`0x0000_0400`）。相比手写整套 `Statement`/`Expression` 编解码，派生方案的维护
+  面小得多。
 
 **备选：手写二进制编解码**
 
@@ -391,7 +427,8 @@ return None
   `end <= max(定义模块源长, 当前模块源长)`。这只是拒绝明显越界的值，不证明 span 在
   语义上正确；正确性仍由完整键、观察重放与构建标识保证。
 - 命中后按现有逻辑计入 quota；解码失败不得部分使用。
-- 读路径除读取该条目文件外，不进行其他 I/O/网络/进程调用。
+- 读路径除读取该条目文件外，不进行其他 I/O/网络/进程调用；唯一例外是 §4.4 的
+  `last-used` 标记（每进程最多一次，且只在 `write` 模式）。
 
 ### 4.8 写路径
 
@@ -442,13 +479,16 @@ rename tmp -> final
 - **路径安全**：
   - Unix：用 `O_NOFOLLOW` 打开（通过 `OpenOptionsExt::custom_flags` + `libc`），
     避免 `symlink_metadata` 与 open 之间的 TOCTOU；
-  - Windows：用 `FILE_FLAG_OPEN_REPARSE_POINT` 打开，再通过句柄
-    （`GetFileInformationByHandle` / `GetFileInformationByHandleEx`）检查 reparse
-    属性；只做“打开前检查”仍有 TOCTOU。需要 `windows-sys` 或等价 FFI。
+  - Windows：用 `OpenOptionsExt::custom_flags` 传
+    `FILE_FLAG_OPEN_REPARSE_POINT`（`0x0020_0000`）打开，再用
+    `MetadataExt::file_attributes()` 检查 `FILE_ATTRIBUTE_REPARSE_POINT`
+    （`0x0000_0400`）；标准库即可，不需要 `windows-sys`。只做“打开前检查”仍有
+    TOCTOU，按句柄检查才是可靠的。
   - 若平台无法可靠检查，TOCTOU 的后果最多是 miss 或读取一个攻击者本就可读的文件，
     不会把未校验内容当作可信；内容仍要过键、校验和与解码检查。
-  - **路径长度**：build 目录名只取 32 个十六进制字符；若根目录 + 相对路径接近
-    Windows 260 字符限制，使用 `\\?\` 前缀。打开失败按 miss 处理，不 panic。
+  - **路径长度**：build 目录名只取 32 个十六进制字符；缓存根先转绝对路径，默认
+    不加 `\\?\`，用 >260 字符测试路径验证标准库的长路径支持；失败再按测试结果
+    决定。打开失败按 miss 处理，不 panic。
 - **权限**：Unix 上目录 `0700`、文件 `0600`；Windows 使用用户缓存目录默认 ACL。
 - **拒绝路径**：任何解析失败都返回 miss，不 panic、不部分信任。
 - **威胁模型**：能写用户缓存目录的攻击者通常已能影响该用户环境；本设计仍保证
@@ -499,7 +539,7 @@ disk_build_id_elapsed
 | 并发写损坏 | 临时文件 + 原子 rename；Windows rename 失败跳过 |
 | 读者/写者冲突（Windows） | 写者静默跳过；读者保留完整旧文件；专项测试 |
 | 符号链接 TOCTOU | Unix `O_NOFOLLOW`；Windows 用 reparse 标志打开后按句柄检查；最坏是 miss |
-| Windows 路径过长 | build 目录名取 32 hex；必要时 `\\?\`；打开失败即 miss |
+| Windows 路径过长 | build 目录名取 32 hex；根转绝对路径；依赖标准库长路径；测试验证后再考虑 `\\?\`；失败即 miss |
 | exe 哈希启动开销 | C1 计入 `disk_build_id_elapsed` 并基准；过高则 C0 重评退路 |
 | 陈旧 build 目录累积 | `last-used` 标记/最新 mtime；自动删除超过 30 天的其他 build |
 | 模块指纹含 span 导致过度失效 | 这是 span 透明性所需；C1 度量命中率，不简单去掉 span |
@@ -530,6 +570,8 @@ disk_build_id_elapsed
 - `[x, x]` 嵌套 60 层的共享 DAG → 在预算内返回 `None`，不耗尽时间/内存。
 - 超大字符串/超长字段 → 拒绝，且不在拒绝前复制超过字节上限。
 - 预算内的大输出仍能编码并命中；预算值可通过测试钩子调小验证。
+- **条目边界**：完整条目刚好在 8 MiB / 200k 节点内 → 写入成功且可读；略超 →
+  不写、不产生读取错误；写成功的条目一定能读。
 
 **观察结果跨进程稳定**
 
@@ -568,8 +610,10 @@ disk_build_id_elapsed
     即 miss，不 panic。
 24. 只读文件系统/无权限目录 → 静默降级。
 25. 陈旧 build 目录：构造超过 `XULO_MACRO_CACHE_BUILD_DAYS` 的 `last-used` → 自动
-    删除；当前 build 的 `last-used` 刚刷新 → 不删除。
-26. 读路径除读取目标条目文件外无其他 I/O/网络/进程调用（审计 + 测试）。
+    删除；当前 build 的 `last-used` 刚刷新 → 不删除；`readonly` 模式不刷新标记、
+    不自动删除；`write` 模式每进程最多刷新一次。
+26. 读路径除读取目标条目文件外无其他 I/O/网络/进程调用（审计 + 测试）；唯一例外
+    是每进程最多一次、仅 `write` 模式的 `last-used` 刷新。
 
 **性能**
 
@@ -582,11 +626,13 @@ disk_build_id_elapsed
 ## 8. 分阶段与评审门槛
 
 - **C0（本提案）**：设计评审 + 安全评审；确定编解码、哈希、路径、日期策略、
-  编码预算值、exe 哈希成本/退路、清理保留期；完成规范澄清。
-- **C1 读写实现**：SHA-256 + 结构化编码、可执行文件 build id、`CachedValue`/AST
-  编解码、环/预算检测、读路径、原子写、负缓存、`last-used` 清理、度量。
-  **同时实现读写**（否则只读模式没有条目可读）；`readonly` 作为验证/评估模式，
-  不是单独代码阶段。
+  编码预算值、exe 哈希成本结论（spike 已完成，见 §4.2）、清理保留期；完成规范
+  澄清。
+- **C1a `refactor/macro-cache-sha256-postcard`**：把**内存层**的模块/输入/观察/
+  输出编码迁移到 SHA-256 + `postcard` + 结构化 AST；不涉及磁盘、build id 或清理。
+  `set_compile_date` 的签名变化在此落地。它只改变内部键格式，不改变语言。
+- **C1b `feat/macro-cache-disk`**：可执行文件 build id、磁盘读/写、完整条目预算
+  预检、原子写、`last-used` 清理、度量。依赖 C1a 合入。
 - **C2 加固**：损坏处理、权限/符号链接/reparse、Windows 并发与长路径、fuzz、
   跨进程测试、陈旧 build 清理。
 - **C3 安全签字**：威胁模型、路径/解码审计、只读文件系统、缓存投毒测试。
@@ -594,16 +640,18 @@ disk_build_id_elapsed
   单独记录。
 - 嵌套宏的磁盘条目（当前建议先只做进程内）留在 C4 之后单独评估。
 
-**进入 C1 的前置条件**
+**进入 C1a/C1b 的前置条件**
 
 - 编解码方案（serde/postcard vs 手写）获批；
 - SHA-256 迁移与结构化模块指纹获批（内部键格式变化，不影响语言）；
-- 可执行文件 build id 方案获批（包括动态库/失败降级与成本测量）；
+- 可执行文件 build id 方案获批（包括动态库/失败降级）；C0 的 spike 已给出成本
+  结论，C1b 只做 `sha2` 复核，不再等待成本测量；
 - 编码节点/字节预算值获批；
-- 缓存根目录/清理策略（含 `last-used` 与其他 build 保留期）获批；
+- 缓存根目录/清理策略（含 `last-used` 语义与其他 build 保留期）获批；
 - `spec/builtins/cache.md` 的“单次编译作用域”澄清为允许可选持久化（或完成 spec
   变更）；
-- 循环值检测（`8fcdaa5`）与编码预算（`0238422`）已合入。
+- 循环值检测（`8fcdaa5`）与编码预算（`0238422`）已合入；
+- C1a 合入后才能开始 C1b。
 
 ---
 
@@ -629,25 +677,29 @@ disk_build_id_elapsed
 3. **编译日期**：规范当前要求日期始终在键里；是否要**修改规范**，只在宏实际查询
    `ast::compile_date` 时才把日期计入？在规范修改前，C1 按“始终计入”实现。
 4. **缓存根目录**：OS 缓存目录（建议）还是项目内/显式路径？
-5. **清理**：14 天 / 每 build 256 MiB 的默认值是否合适？跨 build 清理是否只保留
-   CLI？
+5. **清理**：当前 build 14 天 / 256 MiB；其他 build 30 天 / 全局 1 GiB 是否合适？
+   是否需要保留 CLI 清理命令？
 6. **父宏缓存**：当前保守地不缓存调用 `ast::call_*` 的父宏；是否在 C4 后用命中率
    数据放开（可达哈希 + 观察重放已具备条件）？
 7. **嵌套宏**：磁盘层是否也缓存 `ast::call_*` 的子宏（本提案建议先不做）？
 8. **源码哈希**：是否在键中额外加入“模块源码全文哈希”作为防御性措施？规范只要求
    结构化输入，加入会过度失效；建议不加，但记录理由。
-9. **build id**：接受“可执行文件哈希”导致的“重新链接即失效”吗？C1 测量
-   `disk_build_id_elapsed` 后，若成本过高，是采用“路径+大小+mtime”退路还是构建时
-   注入？发布流程是否记录 git/rustc 供诊断（不参与键）？
+9. **build id**：接受“可执行文件哈希”导致的“重新链接即失效”吗？C0 spike 已显示
+   18 MB debug 二进制约 18 ms；C1b 用 Rust `sha2` 复核并记录
+   `disk_build_id_elapsed`，只有 >2× 回归才重评退路。发布流程是否记录 git/rustc
+   供诊断（不参与键）？
 10. **规范澄清（阻塞）**：`cache.md` 的 “one compilation” 是否允许可选的跨编译
     持久化？若不允许，先修改 spec 再实施。
-11. **编码预算**：200k 节点 / 8 MiB 是否合适？是否需要按输入/输出区分？
-12. **陈旧 build 清理**：其他 build 保留 30 天、全局 1 GiB 是否合适？`last-used`
-    刷新频率（每次打开/写入）是否足够？
-13. **Windows 路径**：32 hex 的 build 目录名是否足够避开 260 限制？是否默认加
-    `\\?\` 前缀？reparse point 用 `windows-sys` 还是其他 FFI？
+11. **编码预算**：建议 200k 节点 / 单值 4 MiB / 条目 8 MiB；是否接受？是否需要
+    按输入/输出区分？
+12. **`last-used` 语义**：建议每进程最多刷新一次、仅 `write` 模式；`readonly` 不
+    刷新也不自动删除。是否接受“纯读取且超过 30 天的 build 会被清理”？
+13. **Windows 路径**：32 hex 的 build 目录名是否足够避开 260 限制？是否先依赖
+    标准库长路径（不默认 `\\?\`）？reparse point 用标准库常量是否足够？
 14. **模块指纹与 span**：接受注释/空白改动导致模块失效的命中率成本吗？是否需要
     在 C4 度量后提出更细的指纹提案？
+15. **C1 拆分**：是否接受先 `refactor/macro-cache-sha256-postcard`、再
+    `feat/macro-cache-disk` 的两个分支？
 
 ---
 
@@ -658,10 +710,13 @@ disk_build_id_elapsed
 - 观察/quota/日期/build id/格式版本任一不匹配都不命中；
 - 循环值、共享 DAG、身份型值、未知 flags/kind、损坏、截断、超大、符号链接、
   reparse point、无权限目录都只导致 miss，不 panic、不改变编译结果；
-- 预算内的大输出仍可编码；超预算不耗尽时间/内存；
-- 陈旧 build 目录按 `last-used` 自动清理，当前 build 不会被误删；
+- 预算内的大输出仍可编码；超预算不耗尽时间/内存；写成功的条目一定能读（同一组
+  节点/字节上限），边界值有测试；
+- 陈旧 build 目录按 `last-used` 自动清理，当前 build 不会被误删；`readonly` 不写
+  标记也不自动删除；
 - Windows 长路径与 reparse point 打开失败只导致 miss；
-- 缓存读路径不执行任何缓存内容，安全评审清单逐项通过；
+- 缓存读路径除目标条目与每进程一次的 `last-used` 外无其他 I/O，且不执行任何缓存
+  内容，安全评审清单逐项通过；
 - `MacroCacheReport` 提供磁盘命中/写入/跳过/损坏/禁用/字节/耗时与
   `build_id` 耗时数据；
 - 默认关闭；只有性能与安全数据都达标后才讨论默认开启。
