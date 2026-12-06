@@ -42,6 +42,7 @@ impl<'a, 'ctx> Emitter<'a, 'ctx> {
         }
 
         if is_entry {
+            self.call_runtime("xulo_init_host", &[])?;
             let strings: Vec<String> = self.ir.strings.clone();
             for s in &strings {
                 let ptr = self.string_ptr(s)?;

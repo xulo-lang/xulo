@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
+use std::rc::Rc;
 
 use crate::value::format_number;
 
@@ -39,6 +40,21 @@ pub use scalar::*;
 pub use string::*;
 pub use task::*;
 pub use time::*;
+
+fn host_clock() -> Rc<dyn xulo_port_api::Clock> {
+    Rc::new(xulo_port_host::HostClock)
+}
+
+fn host_entropy() -> Rc<dyn xulo_port_api::Entropy> {
+    Rc::new(xulo_port_host::HostEntropy)
+}
+
+/// Install the process host port before a compiled program calls `std::time`
+/// or `std::math` (the AOT/JIT entry calls this once).
+#[unsafe(no_mangle)]
+pub extern "C" fn xulo_init_host() {
+    xulo_std::host::install_ports(host_clock, host_entropy);
+}
 
 /// 字符串方法（`repeat` / `pad_start` / `pad_end`）的重复/宽度上限：编译路径
 /// 超过即报错退出（对齐 `to_fixed` 的越界约定），解释路径转成 RunError。

@@ -1,11 +1,18 @@
 # 标准库分层：代码实现计划
 
-**状态**：计划 v4（已按第三轮评审修订）
-**日期**：2026-12-05
+**状态**：计划 v5（AOT host registry 收尾）
+**日期**：2026-12-06
 **关联**：`docs/stdlib-layering.md`（架构决策记录，下称“ADR”）、`docs/std-signature-manifest.md`（F3）
 **范围**：ADR 中尚未落地的**代码**部分（§10 Phase 1、3、4，以及 §7.1/§7.2 的宏沙箱与缓存键）
 **不在范围**：语言规范与 std 规范的改动（在 `spec/`、`std-spec` 独立仓库推进）；Phase 5 hostless 运行时
 
+> **v5 修订（2026-12-06）**
+> 1. 批次 2 的 AOT host shim 依赖已移除：`xulo-std` 正常依赖只剩 `xulo-port-api`；
+>    `xulo-runtime::runtime::xulo_init_host` 在 JIT/AOT 入口注册 `HostClock`/`HostEntropy`。
+> 2. `cargo tree -p xulo-std --edges normal` 不再包含 `xulo-port-host`（dev-dependencies 仍
+>    用它做 std 语义测试）。
+> 3. 宏缓存键状态更新：进程内相位 A/B 已实现，磁盘相位 C 经 C0 spike 终止。
+>
 > **v4 修订**
 > 1. D5 补构造点清单与反向测试；批次 1 增加“清单字段核对”和“构造点穷举”两个前置/验收项。
 > 2. D8 补能力生命周期：子解释器共享 `Rc`，宏展开用宿主能力集。
@@ -349,12 +356,16 @@ D5 的测试全部通过；`examples/macros/macros.xulo` 无输出变化。
 - 构造后立即调用与先做其他工作再调用，第一个值相同（种子在构造时确定）；
 - 不提供 `Entropy` → `capability-unavailable`，`abs`/`floor` 正常；
 - 注入假 `Clock` → `time` 成员使用注入值；
-- `cargo tree -p xulo-std` 不含宿主实现 crate。
+- `cargo tree -p xulo-std --edges normal` 不含宿主实现 crate（dev-dependencies 仍可用
+  `xulo-port-host` 做 std 语义测试，不影响依赖它的程序）。
 
 **验收**：`math.rs`/`time.rs` 不出现宿主调用（`std::fs`、`std::time::SystemTime`、
 `xulo_port_host`）；纯模块同样不出现；宿主默认路径只在 `src/host.rs`。源扫描测试守住这一条。
-（`xulo-std` 的依赖图里仍会看到 `xulo-port-host`，这是 AOT shim 的依赖；彻底移除随批次 3/4a
-把 `ffi` 上移到内核接口时完成。）
+
+**进度（2026-12-06）**：`xulo-std` 的正常依赖已移除 `xulo-port-host`。AOT 默认路径改为
+运行时机注册：`xulo-runtime::runtime::xulo_init_host` 把 `HostClock`/`HostEntropy` 的
+构造函数注册到 `xulo_std::host`，JIT/AOT 入口在运行用户代码前调用一次；`xulo-std` 只
+依赖 `xulo-port-api`。测试覆盖 `std::time::now` 与 `std::math::random` 的 JIT/AOT 路径。
 
 ---
 
@@ -477,7 +488,8 @@ D5 的测试全部通过；`examples/macros/macros.xulo` 无输出变化。
 
 另记：
 
-- ADR §7.2 的宏缓存键（可达定义哈希）在本仓库**没有实现**，建议单独立项。
+- ADR §7.2 的宏缓存键：**进程内相位 A/B 已实现**（键可达哈希、观察重放、嵌套子宏、
+  度量）；磁盘相位 C 经 C0 spike 判定语料不足而终止，见 `docs/macro-cache-phase-c.md`。
 - `ast::call_function` 指向普通函数时返回 `E1005`：已确认符合规范（名字不解析到宏）；
   指向另一类宏（如 derive 的 `Model`）返回 `E1006`。已在 `macro_system.rs` 加回归测试。
 

@@ -468,6 +468,13 @@ impl CodeGen {
         builder.append_block_params_for_function_params(entry_block);
         builder.switch_to_block(entry_block);
 
+        // Install the process host port before any `std::time`/`std::math`
+        // entry point runs; the AOT/JIT entry executes this once.
+        if is_entry && let Some(&init_id) = self.runtime_func_ids.get("xulo_init_host") {
+            let fref = self.backend.declare_func_in_func(init_id, builder.func);
+            builder.ins().call(fref, &[]);
+        }
+
         // 注册所有字符串指针到运行时（用于自动类型检测）；只需在入口执行一次。
         if is_entry && let Some(&reg_id) = self.runtime_func_ids.get("xulo_register_string") {
             let fref = self.backend.declare_func_in_func(reg_id, builder.func);

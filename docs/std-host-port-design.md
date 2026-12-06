@@ -1,9 +1,14 @@
-# 宿主 std 的 platform port 设计（v2）
+# 宿主 std 的 platform port 设计（v3）
 
-**状态**：与实现对齐（`xulo-port-api` / `xulo-port-host` 已落地）
-**日期**：2026-12-05
+**状态**：与实现对齐（`xulo-port-api` / `xulo-port-host` 已落地；AOT 宿主端口改为运行时机注册）
+**日期**：2026-12-06
 **关联**：`docs/stdlib-layering.md` §4.7、`docs/stdlib-layering-impl-plan.md` 批次 4
 **范围**：`fs`、`io`、`os`、`net`、`process`、`http` 六个宿主模块的能力接口
+
+> v3 修正：AOT 默认路径不再让 `xulo-std` 直接依赖 `xulo-port-host`。`xulo-std/src/host.rs`
+> 只保存运行时机注册的端口构造函数；`xulo-runtime::runtime::xulo_init_host` 在 JIT/AOT
+> 入口注册 `HostClock`/`HostEntropy`。`xulo-port-host` 仅留在 `xulo-std` 的 dev-dependencies
+> 供语义测试。
 
 > v2 修正：迁移顺序、`Net` 的字节读取、线程/所有权模型、能力缺失的报告时机、
 > `process` 超时与句柄类型、`FileStat` 数值类型、句柄回收策略、错误消息清单，
@@ -17,7 +22,7 @@
 
 - 宿主 std 的每个成员只通过能力 trait 访问宿主；
 - 纯 std 与 `math`/`time` 不依赖任何宿主实现（4a 的源扫描守住）；
-- 解释器按实例注入能力，AOT 走宿主 shim；
+- 解释器按实例注入能力，AOT 通过运行时机注册的宿主端口；
 - 失败信息与现有 `Result<_, Error>` 的消息保持兼容。
 
 **非目标（当前阶段）**
@@ -339,7 +344,7 @@ pub trait Process {
   `Capabilities::os()`/`io()`/`fs()`/`process()`/`net()`，缺失时 `require_*` 报
   `capability-unavailable`；AOT 经 `xulo_port_host::{os,io,fs,process,net}()` 构造端口句柄；
 - `xulo-std/tests/host_boundary.rs` 守住：纯模块不碰宿主；已迁移模块不再直接调用
-  宿主 API；只有 `src/host.rs` 引用宿主 port；
+  宿主 API；`src/host.rs` 只依赖 `xulo-port-api`，宿主端口由 runtime 注册；
 - 每个模块有“能力缺失 → `capability-unavailable`”测试与至少一个能力替身测试；
 - 现有语义测试的消息断言保持不变；
 - AOT differential 与 drift gate 全绿。

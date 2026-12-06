@@ -393,6 +393,12 @@ pub(crate) const RUNTIME_FNS: &[RuntimeFnDesc] = &[
         params: &[I64],
         returns: &[],
     },
+    RuntimeFnDesc {
+        name: "xulo_init_host",
+        addr: xulo_kernel::abi::xulo_init_host as *const u8,
+        params: &[],
+        returns: &[],
+    },
     // 闭包运行时：捕获单元 / 环境 / 闭包值
     RuntimeFnDesc {
         name: "xulo_alloc_cell",
