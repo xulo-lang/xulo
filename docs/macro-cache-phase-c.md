@@ -1,4 +1,4 @@
-# 宏展开缓存：相位 C（磁盘缓存）提案（v7）
+# 宏展开缓存：相位 C（磁盘缓存）提案（v8）
 
 **状态**：提案（待评审，未实现）
 **日期**：2026-12-06
@@ -11,13 +11,24 @@
 > `(可执行文件哈希, compile date)` 隔离，文件名与校验使用 SHA-256；写入原子化，
 > 任何损坏、版本不符、观察不匹配都退化为 miss。安全评审通过前不默认开启。
 
+> **v8 修订（第五轮评审）**：
+> 1. **跨模块可达守卫**：静态分析若发现调用目标在定义模块之外，该宏**不缓存**
+>    （`cross_module_rejected`），避免未来加入 `use`/跨模块调用时静默漏算。
+> 2. **Windows 根目录**：C1 只接受默认用户缓存根；`XULO_MACRO_CACHE_DIR` 在 Windows
+>    被拒绝并禁用磁盘层（标准库无法验证任意 ACL）；测试用 feature-gated API。
+> 3. **变体淘汰明确为 FIFO（按写入时间，不是 LRU）**，新增
+>    `disk_variant_evictions`；`variant16` 只用于写侧去重，读路径必须列目录并重放。
+> 4. 负缓存覆盖“目录缺失/全部候选失败”；扫描上限 64、读取上限 16 的关系写明。
+> 5. **计费确定性**成为前提：同一输入两次执行的 step/memory/depth 必须一致；
+>    否则存最大用量或禁用缓存。
+
 > **v7 修订（第四轮评审）**：
 > 1. **安全承诺修正**：缓存目录写权限等价于控制编译输入；无密钥校验和只防损坏、
 >    不防伪造；目录必须用户私有，其他用户可写的目录禁用。
 > 2. **实现指纹收紧到可达函数粒度**：逐可达函数 `postcard(FnDef)` 哈希后组合；
 >    不可解析目标回退整模块；无关函数改动不再使宏失效。
 > 3. **诊断约束**：成功展开不得产生诊断；未来 warning 必须参与输出/键或禁用缓存。
-> 4. **多变体改为每变体一个文件**，每键 16 个、mtime 淘汰；绝对路径不共享列为
+> 4. **多变体改为每变体一个文件**，每键 16 个、按写入时间 FIFO 淘汰；绝对路径不共享列为
 >    已知限制；全局 1 GiB 上限默认生效；明确三个可执行文件各自独立缓存。
 > 5. 度量增加 `disk_replay_elapsed` / `disk_observations_replayed`；`format_version`
 >    说明为兜底检查。
@@ -64,7 +75,8 @@
 > 4. **Windows**：reparse point 用 `FILE_FLAG_OPEN_REPARSE_POINT` 打开后按句柄
 >    检查；build 目录名只取 32 个十六进制字符，完整 build id 保存在条目/键中，
 >    避免 260 字符路径限制。
-> 5. 依赖清单补 `libc`（Unix）与 `windows-sys`（Windows）；修正
+> 5. 依赖清单补 `libc`（Unix）；Windows 的 reparse 用标准库常量。后续 Windows 改为
+>    仅默认用户缓存根，不再需要 `windows-sys` ACL。修正
 >    `lookup_variable` 的返回值描述；补充 spec 提交 `a7f9e9a`（后续 `bbe7667`
 >    修订信任边界）的核实方式。
 > 6. 模块指纹包含 span 的风险量化；测试清单增加 DAG 预算、exe 哈希耗时、Windows
@@ -239,6 +251,11 @@ git -C spec ls-tree -r --name-only bbe7667 changes/add-macro-cache-persistence
 - `XULO_MACRO_CACHE_DIR=<path>` 覆盖缓存根目录（测试与受限环境）。相对路径按
   编译器进程的**当前工作目录**解析，并在初始化时转为绝对路径；无法规范化时禁用
   磁盘层。
+- **Windows 根目录限制**：标准库无法可靠检查任意目录的 ACL，因此 C1 在 Windows
+  **只接受默认的用户缓存根**；设置 `XULO_MACRO_CACHE_DIR` 时禁用磁盘层并每进程
+  最多警告一次。测试通过 feature-gated 的 `MacroCache::with_disk_root_for_test`
+  （不在生产环境变量中暴露）使用临时目录。若将来必须支持 Windows 自定义根，需
+  撤销“无 `windows-sys`”的限制并做 ACL 检查（见 §10）。
 - 平台缓存目录（`LOCALAPPDATA` / `XDG_CACHE_HOME` / 平台对应目录）缺失或无法创建
   时，禁用磁盘层并计入 `disk_disabled`；不 panic，不影响编译。
 - 磁盘层与进程内层共存：**先查进程内，再查磁盘**；磁盘命中后填入进程内；miss 时
@@ -326,6 +343,11 @@ git -C spec ls-tree -r --name-only bbe7667 changes/add-macro-cache-persistence
   - **可达关系**：复用检查器的静态调用图。当前执行器不解析 `use`，`exec_base` 只
     注册定义模块，因此可达函数在定义模块内。顶层 `let`/常量保守地全部计入（宏可能
     读取其初始化结果）。
+  - **跨模块守卫（fail closed）**：若静态分析发现任何调用目标解析到定义模块之外
+    （含 import/reexport、其他 module 的函数/宏），该宏**不缓存**，计入
+    `cross_module_rejected`；不会只用定义模块指纹继续缓存。这样未来一旦加入
+    `use`/跨模块调用，也不会静默漏掉可达代码。若将来实现跨模块可达哈希，再移除
+    该守卫。
   - **保守回退**：不可静态解析的目标（函数值、方法派发、未知 callee）→ 该宏回退到
     **整模块**指纹；宁可多失效，不静默漏掉可达代码。
   - **导入/当前模块**不再整体计入实现哈希：`ast::lookup_*` 的答案由观察重放覆盖，
@@ -346,9 +368,12 @@ git -C spec ls-tree -r --name-only bbe7667 changes/add-macro-cache-persistence
 - `key16` = `SHA-256(key_bytes)` 的前 16 字节（32 个十六进制字符），作为该键的
   目录；`variant16` = `SHA-256(canonical observations)` 的前 16 字节，每个观察组合
   一个独立文件。完整键与观察保存在条目内，目录/文件名碰撞由完整比较裁决。
-- 每个变体独立原子写入：同一键的不同观察组合不会互相挤出；同一观察组合重写时
-  内容确定相同。每个键最多保留 16 个变体，`write` 模式按 mtime 淘汰最旧；`readonly`
-  只读取最新的 16 个，不删除。
+- 每个变体独立原子写入：同一键的不同观察组合不会互相挤出。每个键最多保留 16 个
+  变体，`write` 模式按**写入时间 FIFO** 淘汰最旧（读取不更新 mtime，不是 LRU）；
+  `readonly` 只读取最新的 16 个，不删除。`variant16` 只是写入侧的去重文件名，
+  **不能用于查找**：读路径必须列 `key16` 目录并逐个重放（§4.7）。
+- 同一观察组合重写映射到同一文件；只有计费（step/memory/depth）确定时字节才相同。
+  若计费不确定，最后写入者胜出，且必须存保守（最大）用量或禁用该宏（§4.8）。
 - `<build-id-16>` 只取完整 32 字节 build id 的前 16 字节（32 个十六进制字符），
   降低 Windows 260 字符路径限制的风险；完整 build id 仍在键和条目头部。缓存根
   若是相对路径，先转换为绝对路径；默认不加 `\\?\`（它会关闭路径规范化），依赖
@@ -424,7 +449,8 @@ checksum         [u8; 32]     // SHA-256 of everything above
 ```
 
 - 一个文件只保存一个观察组合；同一键的其他变体是同目录下的其他文件。文件名中的
-  `variant16` 只用于分桶，命中仍以完整观察序列 + 重放结果为准。
+  `variant16` 只用于写侧去重，**不能用于查找**：读路径必须列 `key16` 目录并逐个
+  重放（§4.7），命中仍以完整观察序列 + 重放结果为准。
 - 观察结果只存规范字节；命中时重放并重新编码比较，不需要反序列化观察结果。
 - 输出用 `postcard` + `CachedValue` 序列化；只接受可缓存的值（无函数/宿主句柄/
   `Ptr`/Promise 等身份型值，且无环）。
@@ -438,7 +464,7 @@ checksum         [u8; 32]     // SHA-256 of everything above
   8 MiB）、单值 ≤ 4 MiB、每个键最多 16 个变体文件、观察 ≤ 1024、单字符串 ≤ 4 MiB、
   解码递归深度 ≤ 256、节点数 ≤ 200,000（与 `encode_value` 相同）。写路径按完整
   条目预检，超限即不写；读路径使用同样的上限，因此写成功的条目一定能读。
-- **变体淘汰**：每键最多 16 个文件；`write` 模式写入新变体前/后按 mtime 删除最旧的
+- **变体淘汰**：每键最多 16 个文件；`write` 模式写入新变体前/后按写入时间 FIFO 删除最旧的
   超额文件；`readonly` 只读取最新的 16 个，不删除。淘汰只影响缓存命中，不影响正确性。
 - `format_version` 变更时整体换目录/版本；不与旧格式混读。由于 build id（可执行文件
   哈希）已覆盖 AST/编码变化，`format_version` 是兜底检查而不是唯一隔离手段。
@@ -505,16 +531,20 @@ negative.add(key)
 return None
 ```
 
-- 每个变体一个文件；读取按 mtime 从新到旧尝试，最多 16 个，目录扫描上限 64 个，
-  防止被塞入海量文件拖慢。
+- 每个变体一个文件；读取时**列 `key16` 目录**，最多 64 项（更多时只保留最新的 64 项
+  参与排序），按 mtime 从新到旧最多尝试 16 个，防止被塞入海量文件拖慢。
+- `variant16` 只用于写入去重，**不用于查找**：读路径在重放前不知道观察结果，必须列
+  目录并逐个重放。
 - 一个变体不匹配（quota/观察/校验）不会阻止同键的其他变体；全部不匹配才 miss。
+- 负缓存记录“目录不存在”与“16 个候选全部失败”，同一次编译内不再重复列目录。
 
 - 任何 IO/格式/校验/解码错误都视为 miss。**损坏条目的删除只在 `write` 模式**；
   `readonly` 下只返回 miss，不修改、不删除任何文件。删除前用**文件标识**确认是
   校验时的同一个文件：Unix 比较 `dev + inode`，Windows 比较卷序列号 + 文件索引；
   标识不可用时退回 size + mtime。已变化或无法确认则**不删除**，只返回 miss。检查与
   删除之间仍有极短竞争，接受“最多多一次 miss”的语义。
-- **负缓存**：一次编译内记住“查过但不存在/不可用”的键，避免重复 stat/read。
+- **负缓存**：目录不存在，或最多 16 个候选全部失败时记录 key；同一次编译内再次调用
+  不再列举目录/读取文件，避免重复 miss 的 I/O。
 - 命中后把条目放入进程内 `MacroCache`，后续调用不再读盘。
 - 输出 AST 的 span 做**基本合理性校验**：`start <= end`、
   `end <= max(定义模块源长, 当前模块源长)`。这只是拒绝明显越界的值，不证明 span 在
@@ -545,8 +575,12 @@ write tmp; sync_all (best effort)
 rename tmp -> final
 ```
 
-- 每个变体独立文件；写入不会覆盖/挤出同键的其他观察组合。同一观察组合重写时
-  内容确定相同，rename 幂等。
+- 每个变体独立文件；写入不会覆盖/挤出同键的其他观察组合。同一观察组合映射到同一
+  文件；计费确定时字节相同，rename 幂等；计费不确定时最后写入者胜出，且必须存保守
+  （最大）用量或禁用该宏。
+- **计费确定性前提**：同一实现/输入/观察下，解释器的 `step_used` / `memory_used` /
+  `depth_used` 必须确定；否则不能声称重写幂等，也不能用偏低的历史用量放行命中。
+  测试见 §7；违反时存最大值或禁用缓存。
 - `prune_variants` 只在 `write` 模式执行；`readonly` 在函数开头已返回。
 - 写入是**尽力而为**：磁盘满、权限不足、只读文件系统、rename 失败都静默跳过。
 - **Windows**：`std::fs::rename` 在目标被另一个进程打开（未带 `FILE_SHARE_DELETE`）
@@ -554,7 +588,7 @@ rename tmp -> final
   计数 `disk_write_skipped`。
 - Unix：rename 原子替换；读者只看到完整旧文件或完整新文件。
 - 不写“未命中”标记；负缓存只在进程内。
-- 同键多观察变体：每个变体独立文件，互不覆盖；每键最多 16 个，按 mtime 淘汰最旧。
+- 同键多观察变体：每个变体独立文件，互不覆盖；每键最多 16 个，按写入时间 FIFO 淘汰最旧。
   丢失变体只导致 miss，不影响正确性。
 - 失败展开不写入（规范）。
 
@@ -603,7 +637,9 @@ rename tmp -> final
     - **路径长度**：build 目录名只取 32 个十六进制字符；缓存根先转绝对路径，默认
       不加 `\\?\`，用 >260 字符测试路径验证标准库的长路径支持；失败再按测试结果
       决定。打开失败按 miss 处理，不 panic。
-  - **权限**：Unix 上目录 `0700`、文件 `0600`；Windows 使用用户缓存目录默认 ACL。
+  - **权限**：Unix 上目录 `0700`、文件 `0600`，并检查不是其他用户可写；Windows
+    **只使用默认用户缓存根**（依赖用户 profile 的 ACL），`XULO_MACRO_CACHE_DIR`
+    在 Windows 被拒绝并禁用磁盘层；不做无法验证的 ACL 猜测。
   - **拒绝路径**：任何解析失败都返回 miss，不 panic、不部分信任。损坏条目的删除只在
     `write` 模式执行；`readonly` 下保持文件不变。
 - **威胁模型**：在用户私有的缓存目录内，损坏/陈旧数据最多导致 miss；若攻击者能写
@@ -617,9 +653,12 @@ rename tmp -> final
 ```text
 disk_hits, disk_misses, disk_writes, disk_write_skipped, disk_corrupt,
 disk_disabled, disk_bytes_read, disk_bytes_written, disk_elapsed,
-disk_build_id_elapsed, disk_replay_elapsed, disk_observations_replayed
+disk_build_id_elapsed, disk_replay_elapsed, disk_observations_replayed,
+disk_variant_evictions, cross_module_rejected
 ```
 
+- `disk_variant_evictions`：FIFO 淘汰的变体数，供 C4 判断是否要改成 LRU。
+- `cross_module_rejected`：因静态分析发现定义模块之外的调用目标而放弃缓存的宏数。
 - `disk_replay_elapsed` / `disk_observations_replayed` 用于 C4 评估“观察很多的宏”是否
   把命中收益吃掉；只在诊断中输出。
 
@@ -632,7 +671,8 @@ disk_build_id_elapsed, disk_replay_elapsed, disk_observations_replayed
 
 - `MacroCache` 仍是唯一入口；磁盘层作为它的后端，不改变 `invoke_macro` 的语义。
 - `ExpansionWorld` 增加每模块 `source_len`（span 校验）、函数索引/可达图与 SHA-256
-  函数指纹；现有 128 位路径迁移到 256 位。C1a 把实现哈希从整模块收紧到可达函数。
+  函数指纹；现有 128 位路径迁移到 256 位。C1a 把实现哈希从整模块收紧到可达函数，
+  并对定义模块外的已解析目标执行 fail-closed 守卫。
 - `encode_value` 的环检测（`8fcdaa5`）与节点/字节预算（`0238422`）已落地；磁盘
   DTO 复用同样的路径栈与预算策略。
 - 成功展开无诊断是当前前提；若新增 warning 通道，必须纳入输出/键或禁用缓存。
@@ -662,9 +702,12 @@ disk_build_id_elapsed, disk_replay_elapsed, disk_observations_replayed
 | Windows 路径过长 | build 目录名取 32 hex；根转绝对路径；依赖标准库长路径；测试验证后再考虑 `\\?\`；失败即 miss |
 | exe 哈希启动开销 | C1 计入 `disk_build_id_elapsed` 并基准；过高则 C0 重评退路 |
 | 陈旧 build 目录累积 | `last-used` 标记/最新 mtime；自动删除超过 30 天的其他 build |
-| 可达函数粒度 | 只哈希静态可达函数；不可解析目标回退整模块，保守失效 |
+| 可达函数粒度 | 只哈希静态可达函数；不可解析目标回退整模块；定义模块外的已解析目标不缓存 |
+| 跨模块静默漏算 | 静态分析发现定义模块外目标 → fail closed（`cross_module_rejected`） |
+| Windows 自定义目录 ACL 无法验证 | C1 只接受默认用户缓存根；`DIR` 在 Windows 拒绝并禁用 |
 | 绝对路径进入键 | 不同 worktree/checkout/移动目录不共享缓存；列为已知限制，不做路径归一化 |
-| 多变体互相挤出 | 每变体独立文件；每键 16 个，按 mtime 淘汰；`readonly` 不删除 |
+| 多变体互相挤出 | 每变体独立文件；每键 16 个，按写入时间 FIFO 淘汰；`readonly` 不删除 |
+| 计费不确定 | step/memory/depth 必须确定；否则存最大值或禁用缓存 |
 | 成功展开产生诊断 | 当前无 warning 通道；未来必须把诊断纳入输出/键，或禁用缓存 |
 | 磁盘膨胀/互相清理 | 当前 build 限额 + 其他 build 按 last-used 清理；全局上限默认 1 GiB |
 | 每日失效 | 规范要求日期在键里；接受同日内复用，跨日重算 |
@@ -707,10 +750,12 @@ disk_build_id_elapsed, disk_replay_elapsed, disk_observations_replayed
 
 **跨进程 / 跨构建**
 
-9. 同一进程两次 `load` 同一包、同一 `XULO_MACRO_CACHE_DIR`：第一次 `disk_writes > 0`，
-   第二次 `disk_hits > 0`，两次 AST/诊断一致。
+9. 同一进程两次 `load` 同一包、同一缓存根（Unix 用 `XULO_MACRO_CACHE_DIR`；Windows
+   用 feature-gated 的临时根 API）：第一次 `disk_writes > 0`，第二次 `disk_hits > 0`，
+   两次 AST/诊断一致。
 10. 子进程测试：启动两次编译器（同一可执行文件、同一缓存目录），第二次命中；模拟
-    不同 build id/日期目录，确认不命中。
+    不同 build id/日期目录，确认不命中。Windows 用带测试 feature 的 helper 传递
+    临时根，不使用生产环境变量。
 11. build id：同一进程内重复读取得到相同哈希；`current_exe` 不可读时磁盘层禁用
     （注入失败路径）。
 12. **build id 成本基准**：Debug/Release 二进制各测一次 `disk_build_id_elapsed`；
@@ -721,9 +766,13 @@ disk_build_id_elapsed, disk_replay_elapsed, disk_observations_replayed
 **多变体**
 
 - 同一键、两个不同的观察组合 → 两个文件，均可命中，互不覆盖。
-- 每键上限 16：写入第 17 个变体时，`write` 模式按 mtime 删除最旧；`readonly` 只读
-  最新 16 个，不删除。
-- 同一变体重写是幂等的（内容确定相同，rename 覆盖）。
+- 每键上限 16：写入第 17 个变体时，`write` 模式**按写入时间 FIFO**删除最旧；读取
+  不更新 mtime，因此不是 LRU；`disk_variant_evictions` 递增。
+- `readonly` 只读最新 16 个，不删除。
+- 同一观察组合重写映射到同一文件；若计费确定，字节相同；若计费不确定，按 §4.8
+  的规则处理（最后写入者胜出，usage 取保守值）。
+- **负缓存**：目录不存在或最多 16 个候选全部失败时记录 key；同一次编译内再次调用
+  不再列举目录/读取文件（用测试计数器验证）。
 
 **诊断**
 
@@ -731,9 +780,16 @@ disk_build_id_elapsed, disk_replay_elapsed, disk_observations_replayed
 - 若将来加入成功时的 warning 通道，测试必须保证 warning 参与输出/键，或该宏禁用
   缓存；否则命中会静默丢失诊断。
 
+**计费确定性**
+
+- 同一宏、输入、观察执行两次，`step_used`/`memory_used`/`depth_used` 完全一致；
+  否则缓存必须存最大值（保守）或禁用该宏，不能存可能偏低的用量。
+
 **失效**
 
 - 改**可达** helper/宏定义 → 实现哈希不同 → miss。
+- 宏的调用目标解析到定义模块之外 → **不缓存**（`cross_module_rejected`），第二次仍
+  不命中；这是未来 `use`/跨模块调用的失败即关闭守卫。
 - 改同一模块中**无关函数** → 仍命中（可达粒度）。
 - 改不可解析调用目标所在模块的无关函数 → 因整模块回退而 miss（保守但正确）。
 - 改导入模块中被 `ast::lookup_*` 查询的声明 → 观察重放不匹配 → miss。
@@ -765,9 +821,12 @@ disk_build_id_elapsed, disk_replay_elapsed, disk_observations_replayed
 - `XULO_MACRO_CACHE_DISK=yes`（未知值）→ 关闭并只警告一次。
 - 相对 `XULO_MACRO_CACHE_DIR` → 按当前工作目录转为绝对路径；根目录缺失/不可创建
   → `disk_disabled`，编译继续。
+- **Windows**：设置 `XULO_MACRO_CACHE_DIR` → 禁用磁盘层并警告一次；默认用户缓存根
+  可用；测试用 feature-gated 的临时根 API（不走环境变量）。
 - `last-used` 通过临时文件 + rename 写入；rename 失败不影响编译。
 - 损坏条目在“校验后、删除前”被替换（文件标识变化；不可用时 size/mtime）→ 不删除，
   只返回 miss。
+- 负缓存：目录缺失或 16 个候选全部失败后，同一编译内不重复列目录。
 
 **性能**
 
@@ -785,12 +844,13 @@ disk_build_id_elapsed, disk_replay_elapsed, disk_observations_replayed
   编码预算值、exe 哈希成本结论（spike 已完成，见 §4.2）、清理保留期；完成规范
   澄清。
 - **C1a `refactor/macro-cache-sha256-postcard`**：把**内存层**的模块/输入/观察/
-  输出编码迁移到 SHA-256 + `postcard` + 结构化 AST；增加**可达函数静态索引/调用图**，
-  实现指纹改为可达函数粒度（span 包含在函数体内）；不涉及磁盘、build id 或清理。
-  `set_compile_date` 的签名变化与诊断约束测试在此落地。它只改变内部键格式，不改变
-  语言。
+  输出编码迁移到 SHA-256 + `postcard` + 结构化 AST；增加**可达函数静态索引/调用图**
+  与**跨模块失败即关闭守卫**，实现指纹改为可达函数粒度（span 包含在函数体内）；
+  不涉及磁盘、build id 或清理。`set_compile_date` 的签名变化、诊断约束与计费确定性
+  测试在此落地。它只改变内部键格式，不改变语言。
 - **C1b `feat/macro-cache-disk`**：可执行文件 build id、磁盘读/写、完整条目预算
-  预检、原子写、多变体文件、`last-used` 清理、度量。依赖 C1a 合入。
+  预检、原子写、多变体文件、FIFO 淘汰、`last-used` 清理、Windows 默认根限制、
+  度量。依赖 C1a 合入。
 - **C2 加固**：损坏处理、权限/符号链接/reparse、Windows 并发与长路径、fuzz、
   跨进程测试、陈旧 build 清理。
 - **C3 安全签字**：威胁模型（目录权限是信任边界）、路径/解码审计、只读文件系统、
@@ -837,10 +897,13 @@ disk_build_id_elapsed, disk_replay_elapsed, disk_observations_replayed
 | 规范 | 先提案：spec 允许可选持久化，接受后才能进入阶段 2 |
 | 编解码 | `serde` + `postcard`；`xulo-core` 增加可选 `serde` feature |
 | 哈希 | 全部迁移到 SHA-256 |
-| 实现指纹 | **可达函数粒度**；span 包含在函数体内；不可解析目标回退整模块 |
+| 实现指纹 | **可达函数粒度**；span 包含在函数体内；不可解析目标回退整模块；定义模块外的已解析目标 → **不缓存** |
 | 信任边界 | 缓存目录写权限等价于控制编译输入；校验和只防损坏；目录必须用户私有 |
+| Windows 根 | 只接受默认用户缓存根；`XULO_MACRO_CACHE_DIR` 在 Windows 拒绝并禁用；
+  不引入 `windows-sys` ACL |
 | 诊断 | 成功展开不得产生诊断；未来 warning 必须参与输出/键，或禁用缓存 |
-| 多变体 | 每个观察组合一个文件；每键 16 个，`write` 按 mtime 淘汰 |
+| 多变体 | 每个观察组合一个文件；每键 16 个，`write` 按**写入时间 FIFO**淘汰（非 LRU） |
+| 计费 | 同一输入两次执行的 step/memory/depth 必须确定；否则存最大值或禁用 |
 | 绝对路径 | 进入键；不同 worktree/checkout/移动目录不共享（已知限制） |
 | 可执行文件 | `xulo`/`xupm`/`xulo-analyzer` 各自独立 build id 与缓存；这是有意隔离 |
 | 源码哈希 | 不加 |
@@ -850,7 +913,7 @@ disk_build_id_elapsed, disk_replay_elapsed, disk_observations_replayed
 | 缓存目录 | 操作系统缓存目录 |
 | 预算 | 200k 节点，单值 4 MiB，条目 8 MiB |
 | 清理 | 当前 build 14 天 / 256 MiB；其他 build 30 天；全局 1 GiB 默认生效；提供 CLI |
-| Windows | 依赖标准库长路径；build 目录名 32 位十六进制；reparse 用标准库常量 |
+| Windows | 依赖标准库长路径；build 目录名 32 位十六进制；reparse 用标准库常量；**自定义根仅 Unix**，Windows 只接受默认用户缓存根（不引入 `windows-sys` ACL） |
 | 分支 | C1 拆为 `refactor/macro-cache-sha256-postcard` 与 `feat/macro-cache-disk` |
 
 这些决定替代了前一版的开放问题（编解码、哈希、日期、目录、清理、父宏/嵌套、
@@ -860,7 +923,8 @@ disk_build_id_elapsed, disk_replay_elapsed, disk_observations_replayed
 
 1. **相对 `XULO_MACRO_CACHE_DIR` 的基准**：相对路径按**编译器进程的当前工作目录**
    解析，并在初始化时转为绝对路径；无法规范化时禁用磁盘层。非法值（例如
-   `XULO_MACRO_CACHE_DISK=yes`）视为关闭，并每进程最多给一次警告。
+   `XULO_MACRO_CACHE_DISK=yes`）视为关闭，并每进程最多给一次警告。**Windows 上该
+   变量本身不被接受**：禁用磁盘层并警告，避免无法验证的 ACL。
 2. **根目录不可用**：`LOCALAPPDATA` / `XDG_CACHE_HOME` / 平台缓存目录缺失或不可
    创建时，禁用磁盘层并计入 `disk_disabled`（不 panic，不影响编译）。
 3. **`last-used` 写入**：先写同目录临时文件，再原子 rename 到 `last-used`；失败
@@ -885,10 +949,13 @@ disk_build_id_elapsed, disk_replay_elapsed, disk_observations_replayed
 - 改**可达**函数/宏定义失效；改同一模块中无关函数仍命中；不可解析目标回退整模块；
 - 改导入模块中被查询的声明 → 观察不匹配 → miss；未被查询的函数改动仍命中；
 - 观察/quota/日期/build id/格式版本任一不匹配都不命中；
-- 多个观察变体各自成文件、可同时命中；每键 16 个上限按 mtime 淘汰；`readonly`
-  不淘汰；
+- 多个观察变体各自成文件、可同时命中；每键 16 个上限**按写入时间 FIFO** 淘汰
+  （不是 LRU），`disk_variant_evictions` 记录；`readonly` 不淘汰；
 - 成功展开无诊断；若未来增加 warning，测试保证其参与缓存或禁用缓存；
 - 缓存目录权限是信任边界：其他用户可写的目录不得使用；校验和只声明为损坏检测；
+- Unix 自定义根可用；Windows 只接受默认用户缓存根，设置 `DIR` 时禁用并警告；
+- 宏的调用目标解析到定义模块之外 → 不缓存（`cross_module_rejected`）；
+- 计费（step/memory/depth）对同一输入确定；否则存最大值或禁用该宏；
 - 循环值、共享 DAG、身份型值、未知 flags/kind、损坏、截断、超大、符号链接、
   reparse point、无权限目录都只导致 miss，不 panic、不改变编译结果；
 - 预算内的大输出仍可编码；超预算不耗尽时间/内存；写成功的条目一定能读（同一组
@@ -902,8 +969,9 @@ disk_build_id_elapsed, disk_replay_elapsed, disk_observations_replayed
 - Windows 长路径与 reparse point 打开失败只导致 miss；
 - 不同 worktree/checkout/移动目录因绝对路径进入键而不共享缓存（已知限制，文档记录）；
 - 全局 1 GiB 上限默认生效；当前 build 与 `readonly` 不会被误删；
-- 缓存读路径除目标条目与每 `MacroCache` 实例一次的 `last-used` 外无其他 I/O，且不
-  执行任何缓存内容，安全评审清单逐项通过；
+- 缓存读路径除目标键目录与最多 16 个变体文件、每 `MacroCache` 实例一次的
+  `last-used` 外无其他 I/O，且不执行任何缓存内容，安全评审清单逐项通过；
 - `MacroCacheReport` 提供磁盘命中/写入/跳过/损坏/禁用/字节/耗时、
-  `disk_build_id_elapsed`、`disk_replay_elapsed`、`disk_observations_replayed` 数据；
+  `disk_build_id_elapsed`、`disk_replay_elapsed`、`disk_observations_replayed`、
+  `disk_variant_evictions`、`cross_module_rejected` 数据；
 - 默认关闭；只有性能与安全数据都达标后才讨论默认开启。
