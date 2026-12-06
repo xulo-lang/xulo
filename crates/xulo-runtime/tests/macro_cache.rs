@@ -61,6 +61,29 @@ fn identity_values_are_uncacheable() {
 }
 
 #[test]
+fn cyclic_values_are_uncacheable() {
+    let list = Rc::new(std::cell::RefCell::new(Vec::new()));
+    list.borrow_mut().push(Value::List(Rc::clone(&list)));
+    assert_eq!(encode_value(&Value::List(list)), None);
+
+    let object = Rc::new(std::cell::RefCell::new(Vec::new()));
+    object
+        .borrow_mut()
+        .push(("self".to_string(), Value::Object(Rc::clone(&object))));
+    assert_eq!(encode_value(&Value::Object(object)), None);
+}
+
+#[test]
+fn shared_acyclic_subvalues_still_encode() {
+    let shared = Rc::new(std::cell::RefCell::new(vec![Value::Int(1)]));
+    let outer = Rc::new(std::cell::RefCell::new(vec![
+        Value::List(Rc::clone(&shared)),
+        Value::List(shared),
+    ]));
+    assert!(encode_value(&Value::List(outer)).is_some());
+}
+
+#[test]
 fn structurally_equal_values_ignore_identity() {
     let a = Value::List(Rc::new(std::cell::RefCell::new(vec![Value::Int(1)])));
     let b = Value::List(Rc::new(std::cell::RefCell::new(vec![Value::Int(1)])));

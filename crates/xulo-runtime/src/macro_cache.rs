@@ -524,11 +524,14 @@ fn write_bytes(out: &mut Vec<u8>, value: &[u8]) {
 /// Canonical encoding of a macro input or context answer.
 ///
 /// Returns `None` for values that cannot be compared structurally
-/// (functions, native closures, promises, FFI handles, string builders); a
-/// macro that produces one is not cacheable.
+/// (functions, native closures, promises, FFI handles, string builders) or
+/// that contain a reference cycle; such a macro is not cacheable. Shared
+/// (acyclic) sub-values are allowed: the detector tracks the current encoding
+/// path, not every visited allocation, so a DAG still encodes.
 pub fn encode_value(value: &Value) -> Option<Vec<u8>> {
     let mut out = Vec::new();
-    encode_into(value, &mut out)?;
+    let mut path = Vec::new();
+    encode_into(value, &mut out, &mut path)?;
     Some(out)
 }
 
@@ -541,7 +544,7 @@ fn bytes(out: &mut Vec<u8>, value: &[u8]) {
     out.extend_from_slice(value);
 }
 
-fn encode_into(value: &Value, out: &mut Vec<u8>) -> Option<()> {
+fn encode_into(value: &Value, out: &mut Vec<u8>, path: &mut Vec<*const ()>) -> Option<()> {
     match value {
         Value::Int(n) => {
             tag(out, 0);
@@ -569,6 +572,10 @@ fn encode_into(value: &Value, out: &mut Vec<u8>) -> Option<()> {
         }
         Value::Null => tag(out, 6),
         Value::List(items) | Value::Set(items) => {
+            let ptr = Rc::as_ptr(items) as *const ();
+            if path.contains(&ptr) {
+                return None;
+            }
             tag(
                 out,
                 if matches!(value, Value::List(_)) {
@@ -577,20 +584,28 @@ fn encode_into(value: &Value, out: &mut Vec<u8>) -> Option<()> {
                     8
                 },
             );
+            path.push(ptr);
             let items = items.borrow();
             out.extend_from_slice(&(items.len() as u64).to_le_bytes());
             for item in items.iter() {
-                encode_into(item, out)?;
+                encode_into(item, out, path)?;
             }
+            path.pop();
         }
         Value::Object(fields) => {
+            let ptr = Rc::as_ptr(fields) as *const ();
+            if path.contains(&ptr) {
+                return None;
+            }
             tag(out, 9);
+            path.push(ptr);
             let fields = fields.borrow();
             out.extend_from_slice(&(fields.len() as u64).to_le_bytes());
             for (name, item) in fields.iter() {
                 bytes(out, name.as_bytes());
-                encode_into(item, out)?;
+                encode_into(item, out, path)?;
             }
+            path.pop();
         }
         Value::Enum {
             enum_name,
@@ -603,7 +618,7 @@ fn encode_into(value: &Value, out: &mut Vec<u8>) -> Option<()> {
             match payload {
                 Some(item) => {
                     tag(out, 1);
-                    encode_into(item, out)?;
+                    encode_into(item, out, path)?;
                 }
                 None => tag(out, 0),
             }
@@ -626,7 +641,7 @@ fn encode_into(value: &Value, out: &mut Vec<u8>) -> Option<()> {
             out.extend_from_slice(&(node.fields.len() as u64).to_le_bytes());
             for (name, item) in &node.fields {
                 bytes(out, name.as_bytes());
-                encode_into(item, out)?;
+                encode_into(item, out, path)?;
             }
             match &node.repr {
                 AstNodeRepr::Statement(statement) => {
