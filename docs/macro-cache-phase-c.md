@@ -1,4 +1,4 @@
-# 宏展开缓存：相位 C（磁盘缓存）提案（v9）
+# 宏展开缓存：相位 C（磁盘缓存）提案（v10）
 
 **状态**：提案（待评审，未实现）
 **日期**：2026-12-06
@@ -11,10 +11,17 @@
 > `(可执行文件哈希, compile date)` 隔离，文件名与校验使用 SHA-256；写入原子化，
 > 任何损坏、版本不符、观察不匹配都退化为 miss。安全评审通过前不默认开启。
 
+> **v10 修订（第七轮评审）**：
+> 1. 删除 §4.5 残留的“存保守（最大）用量”；计费不确定 → 该宏不可缓存。
+> 2. **按原因统计 `disk_uncacheable{reason}`**（cross_module、unresolved_target、
+>    nondeterministic_billing、identity_value、cycle、encode_budget、other）。
+> 3. C1a 合入前用现有宏语料填充 §4.12 的占比表；fail-closed 合计 >25% 或单因 >10%
+>    时先复审守卫范围，不等默认开启。
+
 > **v9 修订（第六轮评审）**：
 > 1. **不可解析目标也 fail closed**：函数值/方法派发/未知 callee → 该宏不缓存
->    （`unresolved_target_rejected`）；删除“回退整模块指纹”的旧规则，避免漏算
->    定义模块之外的代码。
+>    （`disk_uncacheable{unresolved_target}`）；删除“回退整模块指纹”的旧规则，避免
+>    漏算定义模块之外的代码。
 > 2. **目录上限语义**：写路径保证每键 ≤16 文件；读路径若目录条目 >64，整个目录视为
 >    损坏/不可用（miss + `disk_corrupt`），不挑选“最新 64 项”子集。
 > 3. **计费不确定 → 不可缓存**：删除“存最大值”的不可实现方案；计费不确定的宏
@@ -23,8 +30,8 @@
 
 > **v8 修订（第五轮评审）**：
 > 1. **跨模块可达守卫**：静态分析若发现调用目标在定义模块之外，该宏**不缓存**
->    （`cross_module_rejected`）；不可解析目标同样 fail closed
->    （`unresolved_target_rejected`），不回退整模块。
+>    （`disk_uncacheable{cross_module}`）；不可解析目标同样 fail closed
+>    （`disk_uncacheable{unresolved_target}`），不回退整模块。
 > 2. **Windows 根目录**：C1 只接受默认用户缓存根；`XULO_MACRO_CACHE_DIR` 在 Windows
 >    被拒绝并禁用磁盘层（标准库无法验证任意 ACL）；测试用 feature-gated API。
 > 3. **变体淘汰明确为 FIFO（按写入时间，不是 LRU）**，新增
@@ -356,10 +363,11 @@ git -C spec ls-tree -r --name-only bbe7667 changes/add-macro-cache-persistence
     读取其初始化结果）。
   - **跨模块守卫（fail closed）**：若静态分析发现任何调用目标解析到定义模块之外
     （含 import/reexport、其他 module 的函数/宏），该宏**不缓存**，计入
-    `cross_module_rejected`；不会只用定义模块指纹继续缓存。
+    `disk_uncacheable{cross_module}`；不会只用定义模块指纹继续缓存。
   - **不可解析目标（fail closed）**：函数值、方法派发、未知 callee 等无法静态确定
-    的目标，可能指向其他模块；该宏同样**不缓存**，计入 `unresolved_target_rejected`。
-    不回退到整模块指纹，因为整模块指纹仍可能漏掉定义模块之外的代码。
+    的目标，可能指向其他模块；该宏同样**不缓存**，计入
+    `disk_uncacheable{unresolved_target}`。不回退到整模块指纹，因为整模块指纹仍可能
+    漏掉定义模块之外的代码。
   - **整模块指纹不用于缓存**：`SHA-256(postcard(Program))` 只在诊断/调试中保留，
     不能作为“不可解析目标”的保守回退。只有静态可达集合完整时才会计算并缓存。
   - **导入/当前模块**不再整体计入实现哈希：`ast::lookup_*` 的答案由观察重放覆盖，
@@ -383,7 +391,7 @@ git -C spec ls-tree -r --name-only bbe7667 changes/add-macro-cache-persistence
   `readonly` 只读取最新的 16 个，不删除。`variant16` 只是写入侧的去重文件名，
   **不能用于查找**：读路径必须列 `key16` 目录并逐个重放（§4.7）。
 - 同一观察组合重写映射到同一文件；只有计费（step/memory/depth）确定时字节才相同。
-  若计费不确定，最后写入者胜出，且必须存保守（最大）用量或禁用该宏（§4.8）。
+  若计费不确定，该宏**不可缓存**（内存与磁盘都不读写），不保存任何用量（§4.8）。
 - `<build-id-16>` 只取完整 32 字节 build id 的前 16 字节（32 个十六进制字符），
   降低 Windows 260 字符路径限制的风险；完整 build id 仍在键和条目头部。缓存根
   若是相对路径，先转换为绝对路径；默认不加 `\\?\`（它会关闭路径规范化），依赖
@@ -668,18 +676,51 @@ rename tmp -> final
 disk_hits, disk_misses, disk_writes, disk_write_skipped, disk_corrupt,
 disk_disabled, disk_bytes_read, disk_bytes_written, disk_elapsed,
 disk_build_id_elapsed, disk_replay_elapsed, disk_observations_replayed,
-disk_variant_evictions, cross_module_rejected, unresolved_target_rejected
+disk_variant_evictions, disk_uncacheable_total
+disk_uncacheable{reason}:
+  cross_module, unresolved_target, nondeterministic_billing,
+  identity_value, cycle, encode_budget, other
 ```
 
 - `disk_variant_evictions`：FIFO 淘汰的变体数，供 C4 判断是否要改成 LRU。
-- `cross_module_rejected`：因定义模块之外的已解析目标而放弃缓存的宏数。
-- `unresolved_target_rejected`：因函数值/方法派发/未知 callee 无法静态解析而放弃
-  缓存的宏数。
+- `disk_uncacheable{reason}`：按原因统计成功但没有缓存的展开，用于评估 fail-closed
+  守卫的命中面。`disk_uncacheable_total` 是各原因之和。
 - `disk_replay_elapsed` / `disk_observations_replayed` 用于 C4 评估“观察很多的宏”是否
   把命中收益吃掉；只在诊断中输出。
 
 - `XULO_MACRO_CACHE_REPORT=1` 时在 stderr 打印一行 JSON 摘要，供集成测试与用户观测。
 - 默认静默；不影响诊断码或 stdout。
+
+### 4.12 命中面与不可缓存原因测量
+
+fail-closed 守卫可能让真实宏的磁盘命中面变得很小；必须在 C1a 合入前量化，而不是等
+默认开启时才发现。
+
+- **计数器**：每次成功但未缓存的展开按原因加一：
+  `cross_module`、`unresolved_target`、`nondeterministic_billing`、`identity_value`、
+  `cycle`、`encode_budget`、`other`。
+- **测量语料**：仓库现有的宏测试与示例（`crates/xulo-runtime/tests/macro_system.rs`、
+  `crates/xulo-compiler/tests/module_system.rs` 的宏夹具、`crates/xulo-examples` 中的
+  derive/function/attribute 宏、spec conformance 中的 `// ok` 宏示例）。
+- **记录位置**：C1a 合入前把下表填进本提案（当前为占位）：
+
+| 原因 | 次数 | 占成功展开比例 |
+|---|---:|---:|
+| `cross_module` | TBD | TBD |
+| `unresolved_target` | TBD | TBD |
+| `nondeterministic_billing` | TBD | TBD |
+| `identity_value` | TBD | TBD |
+| `cycle` | TBD | TBD |
+| `encode_budget` | TBD | TBD |
+| `other` | TBD | TBD |
+| **合计不可缓存** | TBD | TBD |
+
+- **复审阈值（建议，C0 确认）**：若 fail-closed 原因合计 >25% 的成功展开，或单一原因
+  >10%，在 C4 之前重新评审守卫范围。可选方向：
+  - 对**已解析**的跨模块目标实现跨模块可达哈希（把目标模块的可达函数并入实现指纹），
+    然后放开 `cross_module`；不可解析目标仍 fail closed；
+  - 暂不放开，只记录数据并降低默认开启预期。
+- 该测量只影响诊断与提案，不改变编译结果。
 
 ---
 
@@ -719,7 +760,7 @@ disk_variant_evictions, cross_module_rejected, unresolved_target_rejected
 | exe 哈希启动开销 | C1 计入 `disk_build_id_elapsed` 并基准；过高则 C0 重评退路 |
 | 陈旧 build 目录累积 | `last-used` 标记/最新 mtime；自动删除超过 30 天的其他 build |
 | 可达函数粒度 | 只哈希静态可达函数；不可解析目标或定义模块外的已解析目标 → 不缓存 |
-| 跨模块静默漏算 | 静态分析发现定义模块外目标 → fail closed（`cross_module_rejected`） |
+| 跨模块静默漏算 | 静态分析发现定义模块外目标 → fail closed（`disk_uncacheable{cross_module}`） |
 | Windows 自定义目录 ACL 无法验证 | C1 只接受默认用户缓存根；`DIR` 在 Windows 拒绝并禁用 |
 | 绝对路径进入键 | 不同 worktree/checkout/移动目录不共享缓存；列为已知限制，不做路径归一化 |
 | 多变体互相挤出 | 每变体独立文件；每键 16 个，按写入时间 FIFO 淘汰；`readonly` 不删除 |
@@ -801,14 +842,20 @@ disk_variant_evictions, cross_module_rejected, unresolved_target_rejected
 - 同一宏、输入、观察执行两次，`step_used`/`memory_used`/`depth_used` 完全一致；
   否则该宏不可缓存（内存与磁盘都不读写）；不采用“存最大值”的不可实现方案。
 
+**多样本命中面**
+
+- 为每种不可缓存原因各构造一个宏，断言对应 `disk_uncacheable{reason}` 加一，
+  `disk_uncacheable_total` 为各原因之和。
+- C1a 合入前运行现有宏语料，填充 §4.12 的占比表；若触发复审阈值，先评审守卫范围。
+
 **失效**
 
 - 改**可达** helper/宏定义 → 实现哈希不同 → miss。
-- 宏的调用目标解析到定义模块之外 → **不缓存**（`cross_module_rejected`），第二次仍
+- 宏的调用目标解析到定义模块之外 → **不缓存**（`disk_uncacheable{cross_module}`），第二次仍
   不命中；这是未来 `use`/跨模块调用的失败即关闭守卫。
 - 改同一模块中**无关函数** → 仍命中（可达粒度）。
 - 不可解析调用目标（函数值/方法派发/未知 callee）→ **不缓存**
-  （`unresolved_target_rejected`），第二次仍不命中。
+  （`disk_uncacheable{unresolved_target}`），第二次仍不命中。
 - 改导入模块中被 `ast::lookup_*` 查询的声明 → 观察重放不匹配 → miss。
 - 改导入模块中未被查询的函数 → 仍命中。
 - 改完全无关的模块 → 仍命中。
@@ -864,9 +911,10 @@ disk_variant_evictions, cross_module_rejected, unresolved_target_rejected
   澄清。
 - **C1a `refactor/macro-cache-sha256-postcard`**：把**内存层**的模块/输入/观察/
   输出编码迁移到 SHA-256 + `postcard` + 结构化 AST；增加**可达函数静态索引/调用图**
-  与**跨模块失败即关闭守卫**，实现指纹改为可达函数粒度（span 包含在函数体内）；
-  不涉及磁盘、build id 或清理。`set_compile_date` 的签名变化、诊断约束与计费确定性
-  测试在此落地。它只改变内部键格式，不改变语言。
+  与**跨模块/不可解析目标的 fail-closed 守卫**，实现指纹改为可达函数粒度（span 包含
+  在函数体内）；新增按原因统计的 `disk_uncacheable{reason}`，并在合入前用现有宏语料
+  填充 §4.12 的命中面表。不涉及磁盘、build id 或清理。`set_compile_date` 的签名变化、
+  诊断约束与计费确定性测试在此落地。
 - **C1b `feat/macro-cache-disk`**：可执行文件 build id、磁盘读/写、完整条目预算
   预检、原子写、多变体文件、FIFO 淘汰、`last-used` 清理、Windows 默认根限制、
   度量。依赖 C1a 合入。
@@ -889,6 +937,8 @@ disk_variant_evictions, cross_module_rejected, unresolved_target_rejected
 - `spec/builtins/cache.md` 的“单次编译作用域”澄清为允许可选持久化（或完成 spec
   变更）；
 - 循环值检测（`8fcdaa5`）与编码预算（`0238422`）已合入；
+- C1a 合入前必须完成 §4.12 的原因统计；若 fail-closed 占比触发复审阈值，先评审
+  守卫范围；
 - C1a 合入后才能开始 C1b。
 
 ---
@@ -923,6 +973,7 @@ disk_variant_evictions, cross_module_rejected, unresolved_target_rejected
 | 诊断 | 成功展开不得产生诊断；未来 warning 必须参与输出/键，或禁用缓存 |
 | 多变体 | 每个观察组合一个文件；每键 16 个，`write` 按**写入时间 FIFO**淘汰（非 LRU） |
 | 计费 | 同一输入两次执行的 step/memory/depth 必须确定；否则该宏不可缓存 |
+| 命中面 | C1a 合入前按原因统计 `disk_uncacheable{reason}`；fail-closed 合计 >25% 或单因 >10% 时先复审守卫范围 |
 | 绝对路径 | 进入键；不同 worktree/checkout/移动目录不共享（已知限制） |
 | 可执行文件 | `xulo`/`xupm`/`xulo-analyzer` 各自独立 build id 与缓存；这是有意隔离 |
 | 源码哈希 | 不加 |
@@ -974,7 +1025,8 @@ disk_variant_evictions, cross_module_rejected, unresolved_target_rejected
 - 成功展开无诊断；若未来增加 warning，测试保证其参与缓存或禁用缓存；
 - 缓存目录权限是信任边界：其他用户可写的目录不得使用；校验和只声明为损坏检测；
 - Unix 自定义根可用；Windows 只接受默认用户缓存根，设置 `DIR` 时禁用并警告；
-- 宏的调用目标解析到定义模块之外 → 不缓存（`cross_module_rejected`）；
+- 宏的调用目标解析到定义模块之外或不可解析 → 不缓存；C1a 合入前完成 §4.12 的
+  原因占比统计，触发阈值时先复审；
 - 计费（step/memory/depth）对同一输入确定；否则该宏不可缓存（不读写）；
 - 循环值、共享 DAG、身份型值、未知 flags/kind、损坏、截断、超大、符号链接、
   reparse point、无权限目录都只导致 miss，不 panic、不改变编译结果；键目录 >64
@@ -994,5 +1046,6 @@ disk_variant_evictions, cross_module_rejected, unresolved_target_rejected
   `last-used` 外无其他 I/O，且不执行任何缓存内容，安全评审清单逐项通过；
 - `MacroCacheReport` 提供磁盘命中/写入/跳过/损坏/禁用/字节/耗时、
   `disk_build_id_elapsed`、`disk_replay_elapsed`、`disk_observations_replayed`、
-  `disk_variant_evictions`、`cross_module_rejected` 数据；
+  `disk_variant_evictions`、`disk_uncacheable_total` 与按原因的
+  `disk_uncacheable{reason}` 数据；
 - 默认关闭；只有性能与安全数据都达标后才讨论默认开启。
