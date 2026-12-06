@@ -1,11 +1,16 @@
-# 宏展开缓存：实现提案（v10）
+# 宏展开缓存：实现提案（v11）
 
-**状态**：相位 B + 可达实现哈希 + 每次编译度量已实现
+**状态**：相位 B + 可达实现哈希 + 每次编译度量已实现；**相位 C 已终止**
 **日期**：2026-12-06
 **关联**：`spec/builtins/cache.md`（规范已接受）、`spec/builtins/execution.md`、
 `docs/stdlib-layering.md` §5.4、§7.2
 **范围**：`xulo-runtime` 的宏展开器（`crates/xulo-runtime/src/macro_system.rs`）及其
 在 `xulo-compiler` 的调用方
+
+> **v11 修订（相位 C 终止）**：C0 命中面 spike 在整个 workspace 测试语料上只有
+> 37 次成功展开（2 次 nested，约 5.4%），语料规模不足；按预定终止线，磁盘层项目
+> 终止，spec 提案 `add-macro-cache-persistence` 归档为 rejected。进程内缓存保持
+> 不变；详见 `docs/macro-cache-phase-c.md`。
 
 > **v10 修订（度量）**：`LoadedModules.macro_cache` 暴露本次装载的
 > `MacroCacheReport { enabled, stats, elapsed }`，包含 hits/misses/uncacheable/
@@ -326,9 +331,9 @@ Entry {
 **后续（可选）：跨构建度量与磁盘缓存**
 
 - 多次编译/磁盘缓存的累计命中率与耗时；
-- **相位 C：磁盘缓存**：设计见 `docs/macro-cache-phase-c.md`；稳定哈希 + 强构建标识
-  （git 提交哈希或构建 ID，**不能只用 crate version**）、编译日期、可达 module 哈希；
-  缓存目录、并发写、损坏恢复；单独的提案与安全评审（只复用 AST，不执行缓存内容）。
+- **相位 C：磁盘缓存（已终止）**：设计见 `docs/macro-cache-phase-c.md`；C0 命中面
+  spike 在现有语料上只有 37 次成功展开，语料不足，按终止线放弃磁盘层；spec 提案
+  归档为 rejected。进程内缓存保持。
 
 ---
 
