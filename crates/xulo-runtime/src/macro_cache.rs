@@ -524,16 +524,28 @@ fn write_bytes(out: &mut Vec<u8>, value: &[u8]) {
 /// Canonical encoding of a macro input or context answer.
 ///
 /// Returns `None` for values that cannot be compared structurally
-/// (functions, native closures, promises, FFI handles, string builders) or
-/// that contain a reference cycle; such a macro is not cacheable. Shared
-/// (acyclic) sub-values are allowed: the detector tracks the current encoding
-/// path, not every visited allocation, so a DAG still encodes.
+/// (functions, native closures, promises, FFI handles, string builders),
+/// values that contain a reference cycle, or values that exceed the encoding
+/// budget. Such a macro is not cacheable. Shared (acyclic) sub-values are
+/// allowed: the detector tracks the current encoding path, not every visited
+/// allocation, so a DAG still encodes.
+///
+/// The node/byte budget is what keeps a shared DAG from expanding
+/// exponentially: `[x, x]` nested 60 deep has 2^60 paths but is rejected after
+/// `MAX_CANONICAL_NODES` visits. Exceeding the budget only forfeits caching;
+/// the expansion itself still runs.
 pub fn encode_value(value: &Value) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut path = Vec::new();
-    encode_into(value, &mut out, &mut path)?;
+    let mut nodes = 0usize;
+    encode_into(value, &mut out, &mut path, &mut nodes)?;
     Some(out)
 }
+
+/// The maximum number of values visited while encoding one input/output.
+const MAX_CANONICAL_NODES: usize = 200_000;
+/// The maximum canonical size; larger values are simply not cached.
+const MAX_CANONICAL_BYTES: usize = 8 * 1024 * 1024;
 
 fn tag(out: &mut Vec<u8>, tag: u8) {
     out.push(tag);
@@ -544,7 +556,39 @@ fn bytes(out: &mut Vec<u8>, value: &[u8]) {
     out.extend_from_slice(value);
 }
 
-fn encode_into(value: &Value, out: &mut Vec<u8>, path: &mut Vec<*const ()>) -> Option<()> {
+/// Reject a single field/string that is already larger than the whole budget
+/// before copying it into the output buffer.
+fn check_len(len: usize) -> Option<()> {
+    if len > MAX_CANONICAL_BYTES {
+        None
+    } else {
+        Some(())
+    }
+}
+
+fn encode_into(
+    value: &Value,
+    out: &mut Vec<u8>,
+    path: &mut Vec<*const ()>,
+    nodes: &mut usize,
+) -> Option<()> {
+    *nodes += 1;
+    if *nodes > MAX_CANONICAL_NODES {
+        return None;
+    }
+    encode_body(value, out, path, nodes)?;
+    if out.len() > MAX_CANONICAL_BYTES {
+        return None;
+    }
+    Some(())
+}
+
+fn encode_body(
+    value: &Value,
+    out: &mut Vec<u8>,
+    path: &mut Vec<*const ()>,
+    nodes: &mut usize,
+) -> Option<()> {
     match value {
         Value::Int(n) => {
             tag(out, 0);
@@ -563,6 +607,7 @@ fn encode_into(value: &Value, out: &mut Vec<u8>, path: &mut Vec<*const ()>) -> O
             out.extend_from_slice(&n.to_bits().to_le_bytes());
         }
         Value::String(s) => {
+            check_len(s.len())?;
             tag(out, 4);
             bytes(out, s.as_bytes());
         }
@@ -588,7 +633,7 @@ fn encode_into(value: &Value, out: &mut Vec<u8>, path: &mut Vec<*const ()>) -> O
             let items = items.borrow();
             out.extend_from_slice(&(items.len() as u64).to_le_bytes());
             for item in items.iter() {
-                encode_into(item, out, path)?;
+                encode_into(item, out, path, nodes)?;
             }
             path.pop();
         }
@@ -602,8 +647,9 @@ fn encode_into(value: &Value, out: &mut Vec<u8>, path: &mut Vec<*const ()>) -> O
             let fields = fields.borrow();
             out.extend_from_slice(&(fields.len() as u64).to_le_bytes());
             for (name, item) in fields.iter() {
+                check_len(name.len())?;
                 bytes(out, name.as_bytes());
-                encode_into(item, out, path)?;
+                encode_into(item, out, path, nodes)?;
             }
             path.pop();
         }
@@ -612,18 +658,22 @@ fn encode_into(value: &Value, out: &mut Vec<u8>, path: &mut Vec<*const ()>) -> O
             tag: variant,
             payload,
         } => {
+            check_len(enum_name.len())?;
+            check_len(variant.len())?;
             tag(out, 10);
             bytes(out, enum_name.as_bytes());
             bytes(out, variant.as_bytes());
             match payload {
                 Some(item) => {
                     tag(out, 1);
-                    encode_into(item, out, path)?;
+                    encode_into(item, out, path, nodes)?;
                 }
                 None => tag(out, 0),
             }
         }
         Value::AstNode(node) => {
+            check_len(node.kind.len())?;
+            check_len(node.span.file.len())?;
             tag(out, 11);
             bytes(out, node.kind.as_bytes());
             bytes(out, node.span.file.as_bytes());
@@ -633,6 +683,7 @@ fn encode_into(value: &Value, out: &mut Vec<u8>, path: &mut Vec<*const ()>) -> O
             out.extend_from_slice(&node.span.column.to_le_bytes());
             match &node.text {
                 Some(text) => {
+                    check_len(text.len())?;
                     tag(out, 1);
                     bytes(out, text.as_bytes());
                 }
@@ -640,17 +691,22 @@ fn encode_into(value: &Value, out: &mut Vec<u8>, path: &mut Vec<*const ()>) -> O
             }
             out.extend_from_slice(&(node.fields.len() as u64).to_le_bytes());
             for (name, item) in &node.fields {
+                check_len(name.len())?;
                 bytes(out, name.as_bytes());
-                encode_into(item, out, path)?;
+                encode_into(item, out, path, nodes)?;
             }
             match &node.repr {
                 AstNodeRepr::Statement(statement) => {
+                    let debug = format!("{statement:?}");
+                    check_len(debug.len())?;
                     tag(out, 0);
-                    bytes(out, format!("{statement:?}").as_bytes());
+                    bytes(out, debug.as_bytes());
                 }
                 AstNodeRepr::Expression(expression) => {
+                    let debug = format!("{expression:?}");
+                    check_len(debug.len())?;
                     tag(out, 1);
-                    bytes(out, format!("{expression:?}").as_bytes());
+                    bytes(out, debug.as_bytes());
                 }
                 AstNodeRepr::Constructed => tag(out, 2),
             }

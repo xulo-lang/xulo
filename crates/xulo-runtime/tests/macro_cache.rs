@@ -84,6 +84,17 @@ fn shared_acyclic_subvalues_still_encode() {
 }
 
 #[test]
+fn a_deep_shared_dag_hits_the_encoding_budget() {
+    // `[x, x]` nested 60 deep has ~2^60 paths. The budget must reject it
+    // quickly instead of expanding the whole DAG.
+    let mut value = Value::List(Rc::new(std::cell::RefCell::new(vec![Value::Int(1)])));
+    for _ in 0..60 {
+        value = Value::List(Rc::new(std::cell::RefCell::new(vec![value.clone(), value])));
+    }
+    assert_eq!(encode_value(&value), None);
+}
+
+#[test]
 fn structurally_equal_values_ignore_identity() {
     let a = Value::List(Rc::new(std::cell::RefCell::new(vec![Value::Int(1)])));
     let b = Value::List(Rc::new(std::cell::RefCell::new(vec![Value::Int(1)])));
