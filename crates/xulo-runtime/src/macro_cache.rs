@@ -544,8 +544,11 @@ pub fn encode_value(value: &Value) -> Option<Vec<u8>> {
 
 /// The maximum number of values visited while encoding one input/output.
 const MAX_CANONICAL_NODES: usize = 200_000;
-/// The maximum canonical size; larger values are simply not cached.
-const MAX_CANONICAL_BYTES: usize = 8 * 1024 * 1024;
+/// The maximum canonical size for one value; larger values are not cached.
+/// The disk layer's whole-entry cap (8 MiB) is larger than this, so a value
+/// accepted here always fits an empty entry; the entry preflight is still
+/// authoritative.
+const MAX_CANONICAL_BYTES: usize = 4 * 1024 * 1024;
 
 fn tag(out: &mut Vec<u8>, tag: u8) {
     out.push(tag);
