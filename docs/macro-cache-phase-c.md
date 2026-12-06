@@ -204,11 +204,16 @@ git -C spec ls-tree -r --name-only a7f9e9a changes/add-macro-cache-persistence
 ### 4.1 开关、作用域与编译日期
 
 - 现有 `XULO_MACRO_CACHE=0` 继续关闭**全部**缓存。
-- 新增 `XULO_MACRO_CACHE_DISK`：
+- `XULO_MACRO_CACHE_DISK`：
   - 未设置或 `0`：磁盘层关闭；
   - `1` 或 `write`：读写；
-  - `readonly`：只读已有条目（验证/评估用）。
-- `XULO_MACRO_CACHE_DIR=<path>` 覆盖缓存根目录（测试与受限环境）。
+  - `readonly`：只读已有条目（验证/评估用）；
+  - 其他取值（例如 `yes`）：视为关闭，每进程最多给一次警告；不猜测未知模式。
+- `XULO_MACRO_CACHE_DIR=<path>` 覆盖缓存根目录（测试与受限环境）。相对路径按
+  编译器进程的**当前工作目录**解析，并在初始化时转为绝对路径；无法规范化时禁用
+  磁盘层。
+- 平台缓存目录（`LOCALAPPDATA` / `XDG_CACHE_HOME` / 平台对应目录）缺失或无法创建
+  时，禁用磁盘层并计入 `disk_disabled`；不 panic，不影响编译。
 - 磁盘层与进程内层共存：**先查进程内，再查磁盘**；磁盘命中后填入进程内；miss 时
   正常执行，成功且可缓存时同时写两层。
 - 一次包树装载共享一个 `MacroCache`（现有行为）；磁盘层在该 `MacroCache` 上按
@@ -334,10 +339,11 @@ macro-cache/
     总量超过 `XULO_MACRO_CACHE_BUILD_SIZE`（默认 256 MiB）时按日期从旧到新裁剪。
   - 其他 build：每个 build 目录维护一个 `last-used` 标记。**刷新时机**：每个
     `MacroCache` 实例最多刷新一次，且只在 `write` 模式。这是读路径的写例外之一；
-    另一个是 `write` 模式下删除损坏条目（§4.7）。删除 `last-used`（若缺失则用目录
-    内最新文件 mtime，再缺失则用目录 mtime）超过 `XULO_MACRO_CACHE_BUILD_DAYS`
-    （默认 30）的整个 build 目录。活跃 build 因 `last-used` 刷新不会被误删；纯读取
-    且超过 30 天的 build 会被清理，这是接受的语义（下次写入会重建）。
+    另一个是 `write` 模式下删除损坏条目（§4.7）。标记先写同目录临时文件，再原子
+    rename 到 `last-used`；失败静默跳过。删除 `last-used`（若缺失则用目录内最新
+    文件 mtime，再缺失则用目录 mtime）超过 `XULO_MACRO_CACHE_BUILD_DAYS`（默认 30）
+    的整个 build 目录。活跃 build 因 `last-used` 刷新不会被误删；纯读取且超过 30 天
+    的 build 会被清理，这是接受的语义（下次写入会重建）。
   - 可选全局上限 `XULO_MACRO_CACHE_SIZE`（默认 1 GiB）：超过时从最旧的 build 目录
     开始裁剪，但**永不删除当前 build**。
 - 可执行文件哈希意味着每次重新链接都会产生新的 build 目录；按 `last-used` 清理
@@ -445,7 +451,9 @@ return None
 ```
 
 - 任何 IO/格式/校验/解码错误都视为 miss。**损坏条目的删除只在 `write` 模式**；
-  `readonly` 下只返回 miss，不修改、不删除任何文件。
+  `readonly` 下只返回 miss，不修改、不删除任何文件。删除前重新读取文件元数据
+  （大小与 mtime）并与校验时比较；若已变化则**不删除**，只返回 miss。接受“删除与
+  重写竞争时最多多一次 miss”的语义。
 - **负缓存**：一次编译内记住“查过但不存在/不可用”的键，避免重复 stat/read。
 - 命中后把条目放入进程内 `MacroCache`，后续调用不再读盘。
 - 输出 AST 的 span 做**基本合理性校验**：`start <= end`、
@@ -650,6 +658,14 @@ disk_build_id_elapsed
     是每 `MacroCache` 实例最多一次、仅 `write` 模式的 `last-used` 刷新，以及
     `write` 模式的损坏条目删除。
 
+**配置与清理**
+
+- `XULO_MACRO_CACHE_DISK=yes`（未知值）→ 关闭并只警告一次。
+- 相对 `XULO_MACRO_CACHE_DIR` → 按当前工作目录转为绝对路径；根目录缺失/不可创建
+  → `disk_disabled`，编译继续。
+- `last-used` 通过临时文件 + rename 写入；rename 失败不影响编译。
+- 损坏条目在“校验后、删除前”被替换（size/mtime 变化）→ 不删除，只返回 miss。
+
 **性能**
 
 27. 宏密集包冷/热两次装载，记录 `disk_hits`、`disk_elapsed`、`disk_build_id_elapsed`、
@@ -704,37 +720,47 @@ disk_build_id_elapsed
 
 ---
 
-## 10. 待评审决策
+## 10. 决策记录
 
-1. **编解码**：serde + postcard（建议）还是手写二进制？若选 serde，是否接受
-   `xulo-core` 增加可选 feature 与 `serde` 依赖？
-2. **哈希**：是否把整个缓存键迁移到 SHA-256（建议），还是磁盘层单独用 SHA-256？
-3. **编译日期**：规范当前要求日期始终在键里；是否要**修改规范**，只在宏实际查询
-   `ast::compile_date` 时才把日期计入？在规范修改前，C1 按“始终计入”实现。
-4. **缓存根目录**：OS 缓存目录（建议）还是项目内/显式路径？
-5. **清理**：当前 build 14 天 / 256 MiB；其他 build 30 天 / 全局 1 GiB 是否合适？
-   是否需要保留 CLI 清理命令？
-6. **父宏缓存**：当前保守地不缓存调用 `ast::call_*` 的父宏；是否在 C4 后用命中率
-   数据放开（可达哈希 + 观察重放已具备条件）？
-7. **嵌套宏**：磁盘层是否也缓存 `ast::call_*` 的子宏（本提案建议先不做）？
-8. **源码哈希**：是否在键中额外加入“模块源码全文哈希”作为防御性措施？规范只要求
-   结构化输入，加入会过度失效；建议不加，但记录理由。
-9. **build id**：接受“可执行文件哈希”导致的“重新链接即失效”吗？C0 spike 已显示
-   18.1 MiB debug 二进制约 18 ms；C1b 用 Rust `sha2` 复核并记录
-   `disk_build_id_elapsed`，只有 >2× 回归才重评退路。发布流程是否记录 git/rustc
-   供诊断（不参与键）？
-10. **规范澄清（阻塞）**：`cache.md` 的 “one compilation” 是否允许可选的跨编译
-    持久化？若不允许，先修改 spec 再实施。
-11. **编码预算**：建议 200k 节点 / 单值 4 MiB / 条目 8 MiB；是否接受？是否需要
-    按输入/输出区分？
-12. **`last-used` 语义**：建议每 `MacroCache` 实例最多刷新一次、仅 `write` 模式；
-    `readonly` 不刷新也不自动删除。是否接受“纯读取且超过 30 天的 build 会被清理”？
-13. **Windows 路径**：32 hex 的 build 目录名是否足够避开 260 限制？是否先依赖
-    标准库长路径（不默认 `\\?\`）？reparse point 用标准库常量是否足够？
-14. **模块指纹与 span**：接受注释/空白改动导致模块失效的命中率成本吗？是否需要
-    在 C4 度量后提出更细的指纹提案？
-15. **C1 拆分**：是否接受先 `refactor/macro-cache-sha256-postcard`、再
-    `feat/macro-cache-disk` 的两个分支？
+### 10.1 已决定（2026-12-06）
+
+| 项 | 决定 |
+|---|---|
+| 规范 | 先提案：spec 允许可选持久化，接受后才能进入阶段 2 |
+| 编解码 | `serde` + `postcard`；`xulo-core` 增加可选 `serde` feature |
+| 哈希 | 全部迁移到 SHA-256 |
+| 模块指纹 | 包含 span |
+| 源码哈希 | 不加 |
+| 编译日期 | 始终计入键 |
+| 父宏/嵌套宏 | C1 不缓存磁盘条目（父宏仍按现有规则；子宏只在进程内） |
+| build id | 可执行文件的 SHA-256；git/rustc 信息只作诊断 |
+| 缓存目录 | 操作系统缓存目录 |
+| 预算 | 200k 节点，单值 4 MiB，条目 8 MiB |
+| 清理 | 当前 build 14 天 / 256 MiB；其他 build 30 天；全局 1 GiB；提供 CLI |
+| Windows | 依赖标准库长路径；build 目录名 32 位十六进制；reparse 用标准库常量 |
+| 分支 | C1 拆为 `refactor/macro-cache-sha256-postcard` 与 `feat/macro-cache-disk` |
+
+这些决定替代了前一版的开放问题（编解码、哈希、日期、目录、清理、父宏/嵌套、
+源码哈希、build id、预算、`last-used`、Windows、span、C1 拆分）。
+
+### 10.2 待明确规定（阶段 1 补入）
+
+1. **相对 `XULO_MACRO_CACHE_DIR` 的基准**：相对路径按**编译器进程的当前工作目录**
+   解析，并在初始化时转为绝对路径；无法规范化时禁用磁盘层。非法值（例如
+   `XULO_MACRO_CACHE_DISK=yes`）视为关闭，并每进程最多给一次警告。
+2. **根目录不可用**：`LOCALAPPDATA` / `XDG_CACHE_HOME` / 平台缓存目录缺失或不可
+   创建时，禁用磁盘层并计入 `disk_disabled`（不 panic，不影响编译）。
+3. **`last-used` 写入**：先写同目录临时文件，再原子 rename 到 `last-used`；失败
+   静默跳过。该标记只在 `write` 模式、每 `MacroCache` 实例最多刷新一次。
+4. **损坏条目的删除**：`write` 模式下删除前重新读取文件元数据（大小与 mtime）并与
+   校验时比较；若已变化则**不删除**，只返回 miss。接受“删除与重写竞争时最多多一次
+   miss”的语义；`readonly` 下从不删除。
+
+### 10.3 外部阻塞
+
+`spec` 的 `add-macro-cache-persistence` 提案（`a7f9e9a`）仍是 `proposed`；在 spec
+维护者接受并更新 submodule pin 之前，**不得开始阶段 2**。阶段 1 的决策记录与门禁
+可以在接受前完成。
 
 ---
 
@@ -748,7 +774,10 @@ disk_build_id_elapsed
 - 预算内的大输出仍可编码；超预算不耗尽时间/内存；写成功的条目一定能读（同一组
   节点/字节上限），边界值有测试；
 - 陈旧 build 目录按 `last-used` 自动清理，当前 build 不会被误删；`readonly` 不写
-  标记也不自动删除；
+  标记也不自动删除；`last-used` 原子写入；
+- 非法 `XULO_MACRO_CACHE_DISK` 值只关闭并警告一次；相对缓存目录按 CWD 解析；根目录
+  不可用时 `disk_disabled` 且编译继续；
+- 损坏条目在删除前被替换时不会被误删（最多多一次 miss）；
 - Windows 长路径与 reparse point 打开失败只导致 miss；
 - 缓存读路径除目标条目与每 `MacroCache` 实例一次的 `last-used` 外无其他 I/O，且不
   执行任何缓存内容，安全评审清单逐项通过；
